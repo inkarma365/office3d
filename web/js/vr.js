@@ -1,5 +1,5 @@
 /* ---------- VR ---------- */
-// Experimental: nobody has tried this on a real headset yet, only in an emulator (see docs/vr.md).
+// Experimental: nobody has tried this on a real headset yet, only in an emulator (only the demo offers it).
 // Headset browsers start VR only on a secure address. The office listens on this computer alone, so a Quest reaches it
 // as localhost over a USB cable (adb reverse), which counts as secure and keeps everything off the network.
 let vrBusy = false;

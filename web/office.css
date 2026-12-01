@@ -127,7 +127,6 @@ button{font:inherit;color:inherit}
 .roster{display:flex;flex-direction:column;gap:2px}
 .setup-card{margin:8px 0;padding:16px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel-2);font:400 var(--fs-body-lg)/20px var(--font-b);color:var(--muted);display:flex;flex-direction:column;gap:8px}
 .setup-card b{color:var(--ink);font-size:var(--fs-body-lg)}
-.setup-card .btns{display:flex;flex-wrap:wrap;gap:8px}
 .connect-list{display:flex;flex-direction:column;gap:4px}
 .connect-row{display:flex;align-items:center;justify-content:space-between;gap:12px;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r-md)}
 .connect-row .state{font-size:var(--fs-body);color:var(--muted)}
@@ -192,12 +191,6 @@ button{font:inherit;color:inherit}
 .city-card[aria-busy="true"]::after{content:"Loading…";margin-left:auto;font:400 var(--fs-body)/16px var(--font-b);color:var(--muted)}
 .city-card:focus:not(:focus-visible){outline:none}
 .city-views{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.pack-field{display:grid;grid-template-columns:88px minmax(0,1fr);gap:12px;align-items:center;margin:0 8px;font:500 var(--fs-body)/16px var(--font-b);color:var(--ink-2)}
-.pack-field select{width:100%;min-width:0}
-.pack-intro,.pack-where{margin:0 8px 8px;font:400 var(--fs-body)/18px var(--font-b);color:var(--muted)}
-.pack-where{margin:8px 8px 0}
-.pack-where code{display:block;margin:2px 0;font:500 var(--fs-caption)/16px var(--font-m);overflow-wrap:anywhere;color:var(--ink-2)}
-.pack-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 8px 0}
 details.cust-agent{border:0;padding:0;border-radius:var(--r-md)}
 /* details slots its content through a UA shadow root, so it would inherit content-box and the inputs overflow */
 details.cust-agent>*{box-sizing:border-box}
@@ -243,12 +236,6 @@ details.cust-agent[open] summary::after{transform:rotate(180deg)}
 .city-picker .themes{grid-template-columns:1fr;padding:0}
 .city-picker .city-card{height:40px}
 .welcome{width:min(480px,calc(100% - 32px))}
-.whats-new{width:min(440px,calc(100% - 32px))}
-.wn-body{max-height:50vh;overflow:auto;margin:8px 0 16px;font:400 14px/21px var(--font-b);color:var(--ink-2)}
-.wn-body ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:10px}
-.wn-body p{margin:0 0 10px;color:var(--ink-2);font:inherit}
-.wn-body b{color:var(--ink)}
-.wn-body a{color:inherit}
 .crew-choices{display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-3);margin:20px 0}
 .crew-choice{padding:20px 12px;border:2px solid var(--line);border-radius:var(--r-lg);background:var(--panel-2);cursor:pointer;text-align:center}
 .crew-choice[aria-pressed="true"]{border-color:var(--accent);background:var(--panel-3)}
@@ -434,11 +421,6 @@ body.live .speed-top, body.live .demo-only{display:none}
 .toasts{position:absolute;top:var(--top);right:calc(var(--panel-w) + 32px);display:flex;flex-direction:column;gap:8px;z-index:7;align-items:flex-end;pointer-events:none;max-width:min(460px,calc(100% - var(--panel-w) - 48px))}
 #app.panel-off .toasts{top:112px}
 #app.has-needs .toasts{top:calc(var(--top) + var(--needs-h,0px) + 8px)}
-.update-toast{position:absolute;right:calc(var(--panel-w) + 32px);bottom:16px;z-index:8;width:min(340px,calc(100% - var(--panel-w) - 48px));padding:12px 40px 12px 14px;border-radius:var(--r-lg);box-shadow:var(--e-2);display:flex;flex-direction:column;gap:10px;animation:tin .25s ease-out}
-.update-toast p{margin:0;display:flex;flex-direction:column;gap:2px;font:400 var(--fs-body)/16px var(--font-b);color:var(--muted)}
-.update-toast b{font:600 var(--fs-body-lg)/18px var(--font-b);color:var(--ink)}
-.update-actions{display:flex;gap:8px;justify-content:flex-end}
-.update-close{position:absolute;top:8px;right:8px}
 .toast{pointer-events:auto;display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 8px 8px 12px;border-radius:var(--r-lg);box-shadow:var(--e-2);font:400 var(--fs-body-lg)/18px var(--font-b);animation:tin .25s ease-out}
 .toast>span:not(.toast-av){flex:1;min-width:0}
 .toast-text{display:flex;flex-direction:column;min-width:0}
@@ -471,7 +453,6 @@ body.live .speed-top, body.live .demo-only{display:none}
   .empty{top:38%;left:50%;width:calc(100% - 32px)}
   .panel.collapsed ~ .city-credit{bottom:56px}   /* follow the folded sheet down */
   .panel.collapsed ~ .toasts{bottom:84px}
-  .update-toast{left:16px;right:16px;width:auto;bottom:calc(44% + 36px)}
   .lift{top:var(--top);left:16px;right:16px;width:auto;height:48px;max-height:none;padding:2px 4px;overflow:hidden;display:flex;align-items:center}
   .lift-head{height:auto;padding-left:4px;flex:none}
   .lift-title{display:none}
@@ -503,9 +484,9 @@ body.o3d .o3d-only{display:inline-flex}
 body.o3d-lobby .lobby-only,body.o3d-session .session-only{display:block}
 body:not(.o3d-lobby) .lobby-only,body:not(.o3d-session) .session-only{display:none!important}
 /* What a hosted office can't do: local music, VR, model packs, connecting coding tools, the demo controls, approvals. */
-body.o3d #music-btn,body.o3d .speed-top,body.o3d #vr-btn,body.o3d #pack-setting,body.o3d #connect-title,body.o3d #connect-list,
-body.o3d #setup-card,body.o3d #roster-group,body.o3d #d-open,body.o3d #d-spawn,body.o3d #d-form,body.o3d #d-defer,body.o3d #chg-open,
-body.o3d #empty,body.o3d #update-toast,body.o3d .demo-only,body.o3d #mode-switch,body.o3d #replay-guide,body.o3d #opt-code,
+body.o3d #music-btn,body.o3d .speed-top,body.o3d #vr-btn,body.o3d #connect-title,body.o3d #connect-list,
+body.o3d #roster-group,body.o3d #d-open,body.o3d #d-spawn,body.o3d #d-form,body.o3d #d-defer,body.o3d #chg-open,
+body.o3d #empty,body.o3d .demo-only,body.o3d #mode-switch,body.o3d #replay-guide,body.o3d #opt-code,
 body.o3d .cust .city-views,body.o3d #d-perm,body.o3d .o3d-hide{display:none!important}
 body.o3d .cust .city-views:has(#milan-duomo:not([hidden])){display:flex!important}
 .o3d-pane{display:flex;flex-direction:column}

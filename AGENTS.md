@@ -1,12 +1,15 @@
 # Instructions for coding agents
 
-This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and others) that work on Agent Office. People can read it too. [CONTRIBUTING.md](CONTRIBUTING.md) is the full guide. This file gives the rules that agents most often break.
+This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and others) that work on Office3D. People can read it too. This file gives the rules that agents most often break.
 
 ## Project map
 
 | Path | What it is |
 |---|---|
 | `web/` | The office page: `index.html`, `office.css` and the scripts in `web/js/` (`office3d.js`: lobby, Nina's chat, client project) |
+| `web/js/` | Scripts in load order: `auth.js`, `core.js`, `world.js`, `party.js`, `skyline*.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`, `ui.js`, `layout.js`, `vr.js`, `live.js`, `watchdogs.js`, `outcomes.js`, `changes.js`, `events.js`, `recap.js`, `tour.js`, `office3d.js`, `connection.js`, `boot.js` |
+| `web/js/skyline*.js` | `skyline.js`: shared city helpers. `skyline-milan.js`: Milan and its landmarks. `skyline-cities.js`: atmosphere, `buildRealCity`, `CITIES`, `setCity`. `skyline-life.js`: clouds, helicopter, roof lights. The floor grid is at the end of `world.js`. |
+| `web/cities/` | Baked city data (`milan.json`, `sf.json`, `gangnam.json`). See `web/cities/README.md`. |
 | `server/` | The Office3D server (`npm start`): many client offices, onboarding chat, admin API |
 | `tests/` | Browser tests (Playwright) |
 | `scripts/`, `server/*.test.js` | Unit tests and tools (`sessions.mjs`, `simulate.mjs`, `deploy.sh`, `bake-city.mjs`) |
@@ -19,7 +22,21 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 3. **Add or update a test for each change.** Put browser behavior in `tests/*.spec.mjs` and server logic in a unit test.
 4. **Use the same style as the code near your change.** Write comments that tell why, in plain words.
 5. **Do not add dependencies, build steps or CDN scripts** unless the maintainer agrees first.
-6. **Keep the security rules.** The office listens only on `127.0.0.1` by default. No user data leaves the computer. Hooks never block or change what an agent does. New `/api/` routes need the page key, like the others.
+6. **Keep the security rules.** Office3D is an online service behind nginx (https://office.inkarma.it). The server listens only on `127.0.0.1:3047`. Chat text goes to OpenRouter and the emails go through SMTP. Do not send user data anywhere else. Each office has separate tokens for the visitor and for the orchestrator. The database keeps only their hashes (SQLite). Secrets stay in `.env` only. Never put them in code, tests or logs. The server checks the `Host` and `Origin` headers. A new `/api/` route must check the right token: the visitor token, the orchestrator token or `ADMIN_TOKEN`. Never leave a route open.
+
+## Script order
+
+`web/index.html` loads the scripts with plain `<script>` tags. They share one global scope. A script can use at load time only what an earlier script declared. The order is a rule, not a style choice.
+
+1. `auth.js` and `core.js` load first. `auth.js` sets `STATIC_WEB`, `O3D_SESSION` and `HOSTED_OFFICE`. `core.js` sets `$`, `scene` and the shared materials. Every other script needs them.
+2. The scene files come next: `world.js`, `party.js`, `skyline.js`, `skyline-milan.js`, `skyline-cities.js`, `skyline-life.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`. Each `skyline-*.js` file loads after `skyline.js`.
+3. `ui.js` and `watchdogs.js` define `toast` and `chime`. `office3d.js` replaces both for the lobby, so it must load after them.
+4. `live.js` needs `auth.js`. `events.js` needs `live.js`, `watchdogs.js` and `outcomes.js`.
+5. `boot.js` loads last. It starts the office.
+6. Code that runs at load time (not inside a function) belongs only in `boot.js`. The exception is the small setup that a script needs for its own constants.
+7. If you add a script, put it after every script it uses. Do not move a tag without a reason.
+
+The test `scripts/load-order.test.mjs` runs the scripts in this order in a sandbox. It fails at the first `ReferenceError` or temporal dead zone error. Run `npm test` after you change the order.
 
 ## Design tokens
 
@@ -39,6 +56,14 @@ The top of `web/office.css` defines the design tokens, for light and dark mode. 
 - `npm test` fails if `web/office.css` gets more raw values than it has now.
 - The 3D scene (furniture, the city, agent colors) is art, not interface. These rules do not apply to it.
 
+## Browser performance
+
+Treat browser performance as a requirement for every change. Optimize furniture, avatars, scenery, effects, and every element the browser renders. Use the least geometry, texture memory, draw calls, and per-frame work needed for the intended result.
+
+- Reuse geometry, materials, and textures. Batch or instance repeated objects where it reduces draw calls. Use simpler geometry, smaller textures, and fewer shadow casters where the difference is hard to see.
+- Skip work for hidden, off-screen, or unchanged elements when possible. Release unused GPU resources when removing or replacing assets.
+- Profile changes that affect rendering in a representative scene with several avatars and on modest hardware when available. Compare frame times, draw calls, and memory with the baseline. Fix avoidable regressions before calling the change complete.
+
 ## Check your work
 
 Run all of these. All must pass.
@@ -52,7 +77,7 @@ If you change something on screen, take a screenshot before and after the change
 
 ## Words
 
-- Write user documentation in Simplified Technical English. See [CONTRIBUTING.md](CONTRIBUTING.md#8-rules-for-documents).
+- Write user documentation in Italian, with short and simple sentences. Write this file in Simplified Technical English.
 - Write text in the office for a person, not a developer. Say what happens and what to do next. Do not show internal names, error codes or file formats if a plain description is possible.
 
 ## Branches
@@ -73,6 +98,6 @@ If you change something on screen, take a screenshot before and after the change
 ## Pull requests
 
 - One pull request does one thing.
-- Fill in every section of [the template](.github/pull_request_template.md): Why, What changed, Screenshots and How it was tested.
-- In **How it was tested**, check only the boxes for the tests that you really ran. Write down what you did not test.
+- In the description, tell why you made the change, what changed and how you tested it. Add screenshots for changes on screen.
+- Tell which tests you really ran. Write down what you did not test.
 - Say which AI agent helped to write the change.

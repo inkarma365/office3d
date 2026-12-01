@@ -248,7 +248,7 @@ function renderUI() {
   attnBtn.hidden = !attn && !attentionOnly;
   $('#attn-count').textContent = attn;
   const html = rosterHtml(mains);
-  if (html !== rosterEl._html) { rosterEl.innerHTML = html; rosterEl._html = html; renderSetup(); }
+  if (html !== rosterEl._html) { rosterEl.innerHTML = html; rosterEl._html = html; }
   const subs = agents.length - mains.length, waiting = agents.filter(a => a.state === 'waiting').length;
   const active = mains.filter(a => a.busy && a.state !== 'waiting').length;
   const repoCount = new Set(mains.map(a => a.floor)).size;

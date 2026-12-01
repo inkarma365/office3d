@@ -49,7 +49,7 @@ if (MODE !== 'demo') { uiPrefs.crew = 'robots'; uiPrefs.guideDone = true; if (!O
 setLiftOpen(uiPrefs.lift !== false); if (uiPrefs.panel === false) setPanelOpen(false);
 showDetailTab(uiPrefs.detailTab === 'activity' ? 'activity' : 'chat');
 setShowLabels(uiPrefs.labels !== false); setGridVisible(uiPrefs.grid === true);
-applyScene(uiPrefs.theme in SCENES ? uiPrefs.theme : 'auto'); buildCustomize(); layout(); loadPacks();
+applyScene(uiPrefs.theme in SCENES ? uiPrefs.theme : 'auto'); buildCustomize(); layout();
 if (Object.hasOwn(CITIES, uiPrefs.city)) setCity(uiPrefs.city);
 setView('3d'); Object.assign(cam, { theta: goal.theta, phi: goal.phi, radius: goal.radius }); cam.target.copy(goal.target); applyCam();
 if (MODE === 'demo' || !/^https?:$/.test(location.protocol)) startDemo(); else if (O3D_MODE === 'lobby') o3dStartLobby(); else officeAuth.ready.then(connectLive);

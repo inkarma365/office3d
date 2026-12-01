@@ -5,7 +5,7 @@ function connectLive() {
   catch (_) { startDemo(); return; }
   const fallback = setTimeout(() => { if (!live.everConnected) { try { ws.close(); } catch (_) {} explainLocked(); } }, 8000);
   live.ws = ws;
-  ws.onopen = () => { live.connected = live.everConnected = true; clearTimeout(fallback); setModeLine(); sendPresence(); loadSetup();
+  ws.onopen = () => { live.connected = live.everConnected = true; clearTimeout(fallback); setModeLine(); sendPresence();
     if (musicOn) ws.send(JSON.stringify({ type: 'music', on: true }));
     if (uiPrefs.code === false) ws.send(JSON.stringify({ type: 'code', show: false })); };
   ws.onmessage = m => { let msg; try { msg = JSON.parse(m.data); } catch (_) { return; }
@@ -13,8 +13,6 @@ function connectLive() {
     else if (msg.type === 'focus-result') toast(msg.message);
     else if (msg.type === 'code') setCodeOn(!!msg.show);
     else if (msg.type === 'music') music = musicOn && msg.music || null;
-    else if (msg.type === 'setup') loadSetup();
-    else if (msg.type === 'rescanned') rescanned();
     else if (msg.type === 'approval') onApproval(msg.approval, true); else if (msg.type === 'approval-resolved') onApprovalResolved(msg); else if (msg.type === 'hooks-outdated') onOutdatedHooks(msg.hooks); };
   ws.onclose = () => {
     clearTimeout(fallback);

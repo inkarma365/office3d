@@ -308,3 +308,9 @@ function updateShell() {
   shellMats.forEach(m => { if (m.transparent === solid) { m.transparent = !solid; m.depthWrite = solid; m.needsUpdate = true; } });
   mats.window.opacity = .1 + .18 * t;
 }
+
+// floor grid
+const gridMat = new THREE.LineBasicMaterial({ color:'#888', transparent:true, opacity:.22 });
+const grid = (() => { const pts = []; for (let x = -14; x <= 14; x++) pts.push(x, .014, -9, x, .014, 9); for (let z = -9; z <= 9; z++) pts.push(-14, .014, z, 14, .014, z);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  const l = new THREE.LineSegments(g, gridMat); l.visible = false; scene.add(l); return l; })();

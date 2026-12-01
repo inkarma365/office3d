@@ -9,6 +9,8 @@ L'ufficio digitale di inKarma, in 3D, in un palazzo nel centro di Milano. Online
 - **Squadra fissa** (`server/team.json`): Paolo (direzione lavori), Giulio (commerciale), Sara (marketing), Alessi
   (amministrazione), Marta (design e UX), Luca (frontend), Davide (backend), Elena (test e qualità), Nina (accoglienza).
 
+Tutte le funzioni, spiegate in breve: [docs/features.md](docs/features.md).
+
 Basato su [agent-office](https://github.com/regisBafutwabo/agent-office) di Regis Bafutwabo (licenza MIT, vedi `LICENSE`):
 scena 3D, robot, arredi e pannelli vengono da lì. Città: edifici © contributori OpenStreetMap (ODbL), monumenti modellati a mano.
 

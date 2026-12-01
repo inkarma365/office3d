@@ -1,208 +1,195 @@
-# Features
+# Funzioni
 
-Everything the office does, in detail. For setup, see the [README](../README.md#quick-start) and [INSTALL.md](../INSTALL.md).
+Tutto quello che fa Office3D, in breve. Per installare e avviare, vedi il [README](../README.md). Per il deploy, vedi [deploy.md](deploy.md).
 
-- [Agents and subagents](#agents-and-subagents)
-- [Characters](#characters)
-- [Everything that needs you](#everything-that-needs-you)
-- [Approving from the office](#approving-from-the-office)
-- [While you were away](#while-you-were-away)
-- [Heads-ups](#heads-ups)
-- [Reactions and desk memories](#reactions-and-desk-memories)
-- [Reviewing what changed](#reviewing-what-changed)
-- [Jumping to an agent's chat](#jumping-to-an-agents-chat)
-- [Day, night and cities](#day-night-and-cities)
-- [Rooftop DJ](#rooftop-dj)
-- [App logos](#app-logos)
-- [Model packs](#model-packs)
-- [Other coding agents](#other-coding-agents)
+- [Lobby e Nina](#lobby-e-nina)
+- [Ufficio del cliente](#ufficio-del-cliente)
+- [La squadra](#la-squadra)
+- [Cosa fanno i robot](#cosa-fanno-i-robot)
+- [Avvisi della squadra](#avvisi-della-squadra)
+- [Reazioni e ricordi della scrivania](#reazioni-e-ricordi-della-scrivania)
+- [Mentre eri via](#mentre-eri-via)
+- [Giorno, notte e città](#giorno-notte-e-città)
+- [Terrazza in festa](#terrazza-in-festa)
+- [Demo](#demo)
+- [API per l'orchestratore](#api-per-lorchestratore)
 
-## Agents and subagents
+## Lobby e Nina
 
-Every session you run becomes an agent with a desk on its project's floor.
+Chi apre **https://office.inkarma.it** entra nella lobby. La squadra lavora nell'ufficio di Milano. Nina, all'accoglienza, parla con il visitatore nel pannello a destra.
 
-- **Arriving:** it rides up in the lift and takes a desk. A session that ends and resumes keeps its desk.
-- **Working:** it walks to the library after three or more file reads in a row, to the lounge for web research, and to the war room in plan mode.
-- **Needing you:** it raises a hand and its floor pulses amber.
-- **Done:** it takes a break after 45 seconds, then drifts between the lounge, the coffee bar, the basketball machines, the arcade and the rooftop.
-- **Café chats:** agents on a break sometimes meet at the café counter and chat. The one talking moves its hands, and the others nod.
-- **Called back:** send a prompt to an agent on a break and it sprints back to its desk in a cloud of dust and slides into its chair. From the rooftop it sprints to the lift first.
-- **Subagents:** they show up as smaller teammates. When one finishes, it stays at its desk while its main agent walks over to review the work, then lets it go. Subagents already at work when you open the office come back with their main agent.
-- **Teams across tools:** when an agent in T3 Code hands a task to another agent, in the same tool or another one, that agent sits with it as its subagent. It wears its own tool's badge and reports back when its task is done. If the agent that asked isn't in the office, it gets a desk of its own.
+- Nina fa poche domande, una alla volta: nome, cosa serve, obiettivi, tempi, budget ed email.
+- Prima di salvare, riepiloga la richiesta e chiede conferma dell'email.
+- Quando il cliente conferma, Nina salva la richiesta (strumento `salva_brief`). Il server controlla i dati, apre l'ufficio personale del cliente e gli manda il link per email.
+- Nina non dà prezzi né tempi di consegna. Il preventivo arriva da Giulio, via email.
+- Se il visitatore parla d'altro, Nina riporta la conversazione sul progetto.
+- Le risposte di Nina vengono da OpenRouter. Il server limita le richieste per evitare abusi (`server/onboarding.js`).
+- Se le email non sono attive (`SMTP_HOST` vuoto), il link appare solo a schermo nella chat.
 
-The placement rules live in `web/js/live.js` (search for "Placement rules").
+Nella lobby i robot non fanno suonare avvisi e non mostrano notifiche: contano solo Nina e il visitatore.
 
-## Characters
+## Ufficio del cliente
 
-Agents are small robots with a screen for a face. The face shows what the agent is doing:
+Ogni cliente ha il suo ufficio, all'indirizzo `/s/<id>#k=<chiave>`. Si apre solo con il link personale.
 
-| Face | Meaning |
+- La chiave sta dopo il `#`, quindi non viene mandata al server nell'indirizzo. La pagina la usa per collegarsi.
+- La prima scheda del pannello si chiama **Progetto**. Mostra la richiesta del cliente e la fase del lavoro.
+- La lavagna della sala riunioni mostra la stessa richiesta.
+- Le fasi sono: preventivo in preparazione, preventivo inviato, preventivo accettato, pagamento ricevuto, lavori in corso, in revisione, consegnato.
+- Il cliente vede la squadra lavorare in tempo reale, mentre l'orchestratore manda gli eventi.
+- Un nuovo link sostituisce il vecchio: il vecchio smette di funzionare e le pagine aperte si chiudono.
+
+![L'ufficio di Office3D sul Duomo di Milano, visto dalla terrazza](images/milan-office-duomo.png)
+
+*La terrazza dell'ufficio, con il Duomo e la Galleria. Edifici © contributori [OpenStreetMap](https://www.openstreetmap.org/copyright).*
+
+## La squadra
+
+La squadra è fissa. Sta nel file `server/team.json`.
+
+| Chi | Ruolo |
 |---|---|
-| Eyes looking up, "…" | Thinking |
-| Focused | Working |
-| Big "!" | Needs you |
-| Happy ^ ^ | Done |
-| Sleepy zZ | Idle |
-| Frown | Something failed |
+| Nina | Accoglienza |
+| Paolo | Direzione lavori |
+| Giulio | Commerciale |
+| Sara | Marketing |
+| Alessi | Amministrazione |
+| Marta | Design e UX |
+| Luca | Sviluppo frontend |
+| Davide | Sviluppo backend |
+| Elena | Test e qualità |
 
-A light on the chest shows the same status color.
+Ogni membro ha un id (`paolo`, `giulio`, `sara`…), un colore e un aspetto. Per cambiare la squadra, modifica `server/team.json`. La pagina la legge da `/api/team`.
 
-- **Crews:** pick **Pets** or **Robots** on your first visit. Pets are a bear, cat, rabbit, Maltese, raccoon and duck. Change crews anytime in **Customize → Agents**.
-- **Looks:** customize each agent's animal or face, body shape, colors and accessories (headphones, beanie, cap, glasses, antenna, scarf, backpack, mug). Looks are remembered per project.
-- **Defaults:** subagents look like a smaller "intern" version of their parent. Agents from other tools get an accessory (Cursor wears headphones, Codex a cap, and so on).
-- **Character Lab:** try looks side by side in `prototype/character-lab.html`.
+I robot sono piccoli, con uno schermo al posto della faccia. La faccia mostra cosa sta facendo il robot:
 
-The first-visit tour shows floors, agent activity, tool connections and permission requests. Skip it, or replay it from **Customize → Getting started**. With no agents running, **Try demo** opens a sample team.
-
-## Everything that needs you
-
-Agents from every tool show up together: the Claude app, the terminal, T3 Code, Codex, Cursor and the rest.
-
-- **Needs you:** a strip at the top lists every agent waiting on you, oldest first, with its tool and project. Answer a held permission request with **Allow** or **Deny**, or jump to the agent's app with **Open**.
-- **By tool:** group the agent list by project (one floor each) or by the tool each agent runs in.
-- **Wall mode:** the **Wall** button goes full screen with only the building, the "needs you" strip and a big status light per agent. Use it on a spare monitor or a TV. Press Esc to leave.
-
-## Approving from the office
-
-When an agent needs permission and the office is open on your screen, answer right there: **Allow**, **Deny**, or **Answer in Claude Code**. Use the agent's card, the "needs you" strip or the pop-up alert.
-
-- **Timing:** Claude Code runs its permission hook *before* showing its own dialog. So the office holds a request only while at least one office page is visible, and for at most 45 seconds. After that, or if nobody is watching, Claude Code asks you as usual, with no delay.
-- **Denied:** Claude gets "Denied from Agent Office", so it can try another way.
-- **Safety:** only pages served by the office itself can connect. A web page can't approve commands on your machine.
-
-This works with Claude Code today. Codex, Copilot CLI, Gemini CLI, Cursor and Factory hooks can also allow or deny, so they can be added the same way.
-
-## While you were away
-
-Open the office after a break, come back to its tab, or get your connection back after two minutes or more, and a card lists what happened meanwhile:
-
-- who finished, merged work, had commands fail, or had subagents report back
-- sessions that ended
-- agents that started editing the same file
-
-Click a line to go to that agent, or **Dismiss** the card. The recap reaches back as far as the office's last 200 events; the card says so when your break was longer than that. What you've seen is remembered in this browser only.
-
-## Heads-ups
-
-The office points out three things before they bite:
-
-- **Same file:** two agents edited the same file within 5 minutes. A red bar joins them, and both cards say who else is editing it, since one may overwrite the other's work. The warning survives a reload until it is 5 minutes old.
-- **Going in circles:** the same tool call (say, `npm test`) failed 3 times without once working. The agent raises its hand with a red marker and a "?" on its face. A new prompt, a passing run or finishing clears it. Reloading the page forgets it.
-- **Memory:** a cup on each Claude Code agent's name tag drains as its chat fills the context window, and the card shows the token count. At 80% you get a heads-up that Claude Code will compact it soon. Transcripts don't say how big the window is, so the office assumes 200k until a chat holds more, then 1M.
-
-The first two don't count toward the menu-bar badge.
-
-## Reactions and desk memories
-
-Agents react to how a command went, not to finishing a reply:
-
-| Reaction | When |
+| Faccia | Significato |
 |---|---|
-| A gear turns | A command has run for more than 6 seconds |
-| A parcel lands on the desk | A command that took 20 seconds or more passed |
-| A puff of soot | A command failed |
-| A cheer and confetti | A command that failed now passes. After 3 or more failures, the cheer is bigger and the desk remembers it. |
+| Occhi in su, "…" | Ragiona |
+| Concentrata | Al lavoro |
+| "!" grande | Aspetta il cliente |
+| Contenta ^ ^ | Ha finito |
+| Assonnata zZ | A riposo |
+| Broncio | Qualcosa non è andato |
 
-Each reaction pops a manga-style bubble that says what happened (**PASSED!**, **FAIL…**, **YES!** or **FINALLY!!**), with the command and its run time underneath. A thought cloud counts the seconds while a command runs. Passes also get a line in the Activity feed.
+Una luce sul petto ha lo stesso colore dello stato.
 
-Each project's desk keeps what happened there:
+## Cosa fanno i robot
 
-- **Plant:** grows after 1, 3, 7, 14 and 30 days of work.
-- **Gold cups:** one per merge, up to four. From the fifth merge on, the first cup becomes a big one.
-- **Steel knot:** marks the times an agent got itself unstuck.
+I robot si muovono in base agli eventi che l'orchestratore manda all'ufficio. Le regole di posizione sono in `web/js/live.js` (cerca "Placement rules"). Gli eventi sono gestiti in `web/js/events.js`.
 
-The agent's card lists the dated moments under **Desk memories**. They hold counts and dates only, never prompts, commands or file names, and are saved in this browser.
+- **Arrivo:** il robot sale con l'ascensore e prende una scrivania.
+- **Al lavoro:** va alla scrivania. Dopo tre letture di file di fila va in libreria. Per le ricerche sul web va sul divano o in poltrona. In modalità piano va in sala riunioni.
+- **Aspetta il cliente:** alza la mano e il suo piano si illumina di ambra.
+- **Ha finito:** dopo 45 secondi fa una pausa. Poi passa tra salotto, bar del caffè, giochi e terrazza.
+- **Chiacchiere al bar:** i robot in pausa a volte si incontrano al bancone. Chi parla muove le mani, gli altri annuiscono.
+- **Richiamato:** se arriva un nuovo compito mentre è in pausa, il robot corre alla scrivania in una nuvola di polvere. Dalla terrazza corre prima all'ascensore.
+- **Aiutanti:** un aiutante appare come un collega più piccolo, arrivando dall'ascensore. Quando ha finito resta alla sua scrivania. Il robot principale lo raggiunge, controlla il lavoro e poi lo lascia andare.
+- **Delega:** se un membro della squadra passa un compito a un altro (`delegated_by`), il secondo si siede accanto al primo come suo aiutante.
+- **Fine turno:** quando la sessione finisce, il robot riprende l'ascensore e lascia l'ufficio.
+- **Compattazione:** prima di riordinare la memoria, il robot va al bar del caffè e "riordina gli appunti".
 
-## Reviewing what changed
+Il testo mostrato per ogni robot (`office_activity`), il titolo e gli ultimi messaggi arrivano nello stesso evento. La scheda del robot li mostra.
 
-An agent's card shows what its checkout holds that you haven't reviewed:
+## Avvisi della squadra
 
-- **Files to review:** changed files since the checkout's base branch (`origin/HEAD`, else `main`, `master` or `develop`), whether committed, uncommitted or untracked.
-- **Latest reported edit:** the file the agent last changed, with the lines it took out and put in.
-- **Review:** opens the file list beside one file's diff. The diff stays still while you read. If the file changes meanwhile, the window says so and lets you load the new version. A dot shows which agent reported an edit to a file.
-- **Refresh:** reads the checkout again. The office also re-reads every checkout when you zoom onto a war room screen or come back to the window, so a commit or stash you made by hand shows up.
-- **Mark reviewed:** remembers the versions you saw, in this browser. A file comes back when it changes again.
+Il file `web/js/watchdogs.js` controlla tre cose:
 
-Good to know:
+- **Stesso file:** due robot hanno modificato lo stesso file negli ultimi 5 minuti. Una barra rossa li unisce e arriva un avviso. Uno potrebbe sovrascrivere il lavoro dell'altro.
+- **Gira in tondo:** la stessa chiamata è fallita 3 volte senza riuscire mai. Il robot alza la mano con un segno rosso e un "?" sulla faccia. Dopo 5 fallimenti cammina avanti e indietro dietro la sedia. Un nuovo compito o una chiamata riuscita lo fermano.
+- **Memoria:** una tazza sul cartellino di ogni robot si svuota mentre il contesto si riempie. All'80% arriva un avviso.
 
-- Agents working in one folder share one list, and the card says so.
-- Claude Code reports the changed lines; other tools show the file name only.
-- To keep code out of the office, turn off **Customize → Show code in agent cards and reviews**. The office then keeps and shows file names only.
+## Reazioni e ricordi della scrivania
 
-The war room has two screens for the whole floor. The large one is a review board: one row per session with its files to review, last command, active subagents and edited files. The small one shows the floor's latest edit. Click a screen to zoom in, click a row to open that session's review, and press Esc to go back. The screens are in the 3D view only.
+I robot reagiscono a come va un comando, non alla fine della risposta (`web/js/outcomes.js`).
 
-## Jumping to an agent's chat
-
-Every live agent has an **↗** button in the agent list and an **Open chat** / **Open in …** button on its card. When an agent finishes, a toast offers the same button.
-
-| Where the agent runs | What the button does |
+| Reazione | Quando |
 |---|---|
-| Claude desktop app | Opens that exact chat (plugin 0.4.0 or later) |
-| Codex app | Opens that exact thread |
-| T3 Code | Opens that session's conversation (plugin 0.4.2 or later) |
-| Terminal, iTerm | Selects the tab running that session |
-| Cursor, VS Code, Windsurf, Zed | Opens that project's window |
-| Anything else on the list | Brings the app forward |
+| Un ingranaggio gira | Un comando dura più di 6 secondi |
+| Un pacco arriva sulla scrivania | Un comando riuscito ha impiegato 20 secondi o più |
+| Uno sbuffo di fuliggine | Un comando è fallito |
+| Applauso e coriandoli | Un comando fallito ora riesce. Dopo 3 o più fallimenti l'applauso è più grande e la scrivania se lo ricorda. |
 
-The desktop app asks once for permission to control Terminal or iTerm. It only opens apps from a fixed list of coding tools, and builds chat links from validated ids only (see `desktop/src-tauri/src/focus.rs`).
+Ogni reazione mostra un fumetto in stile manga (**PASSED!**, **FAIL…**, **YES!**, **FINALLY!!**), con il comando e il tempo.
 
-**Open chat** relies on how the Claude and Codex apps open their chats today. Neither app documents this, so it could change; the button then still brings the app forward.
+Ogni scrivania ricorda cosa è successo:
 
-## Day, night and cities
+- **Pianta:** cresce dopo 1, 3, 7, 14 e 30 giorni di lavoro.
+- **Coppe d'oro:** una per ogni lavoro consegnato, fino a quattro.
+- **Nodo d'acciaio:** segna quando un robot si è sbloccato da solo.
+- **Aiutanti:** segna quando ha lavorato con un aiutante.
 
-The office follows your clock by default (**Customize → Office theme → Auto**):
+I ricordi sono solo conteggi e date. Non contengono mai testi, comandi o nomi di file. Restano nel browser.
 
-| Time | Light |
+## Mentre eri via
+
+Quando torni alla scheda dopo almeno due minuti, o la connessione ritorna, una scheda elenca cosa è successo:
+
+- chi ha finito, consegnato lavoro o ha avuto comandi falliti
+- chi ha finito il turno
+- chi ha modificato lo stesso file
+
+Clicca una riga per andare al robot, oppure chiudi la scheda. Il riepilogo arriva fino agli ultimi 200 eventi. Ciò che hai già visto è ricordato solo in questo browser (`web/js/recap.js`).
+
+## Giorno, notte e città
+
+La luce segue l'orologio del visitatore. Di giorno c'è il sole, la sera si accendono le luci della città, di notte le finestre brillano.
+
+| Ora | Luce |
 |---|---|
-| Until 5:00 | Night |
-| 5:00 to 8:00 | Dawn into daylight |
-| 8:00 to 17:00 | Daylight, the sun crossing the sky |
-| 17:00 to 20:00 | Golden hour into night, city lights on at dusk |
+| Fino alle 5:00 | Notte |
+| 5:00 – 8:00 | Dall'alba al giorno |
+| 8:00 – 17:00 | Giorno, con il sole che attraversa il cielo |
+| 17:00 – 20:00 | Ora d'oro, poi notte |
 
-Pick any other theme to keep it fixed. Your choice is remembered. Preview another hour with `?time=18:45`.
+Per provare un'altra ora, aggiungi `?time=18:45` all'indirizzo.
 
-Choose **Seoul**, **San Francisco** or **Generic city** on your first visit, or later under **Customize → City**. City views combine bundled OpenStreetMap footprints with stylized landmarks, with windows that light up at night. See [the city data notes](../web/cities/README.md) to change the office centers and rebake the snapshots.
+La città predefinita è **Milano**. L'ufficio è una torre in centro, vicino al Duomo. Gli edifici vengono da OpenStreetMap. I monumenti sono modellati a mano:
 
-![Agent Office demo: agents working on a sunlit office floor overlooking Seoul](images/office-seoul.png)
+- Duomo di Milano
+- Galleria Vittorio Emanuele II
+- Torre Velasca
+- Grattacielo Pirelli
+- Porta Nuova (Torre UniCredit, Bosco Verticale e le altre torri)
 
-*The demo scene at 3000 × 1800, with fictional projects and the artistic Seoul skyline. City footprints © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).*
+**San Francisco** e **Seoul** (Gangnam) restano disponibili da **Personalizza → Città**. Anche la città generica. Le note sui dati e il comando per rigenerarli sono in [web/cities/README.md](../web/cities/README.md).
 
-## Rooftop DJ
+![Milano di notte dalla terrazza: Duomo illuminato e finestre accese](images/milan-night.png)
 
-[![Rooftop party in demo mode with a robot DJ, illuminated dance floor, bar, and fire pit](images/rooftop-party.png)](images/rooftop-party.png)
+*La terrazza di notte. Edifici © contributori [OpenStreetMap](https://www.openstreetmap.org/copyright).*
 
-*The demo's night scene. City footprints © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).*
+![La torre dell'ufficio nel centro di Milano, con il Duomo e la Galleria](images/milan-building.png)
 
-The rooftop DJ can play what you're listening to.
+*Il palazzo intero, con il Duomo e la Galleria accanto.*
 
-1. Go up to the rooftop and click **Play my music**.
-2. macOS asks once whether Agent Office may see Spotify and Music.
-3. The DJ booth shows your current Spotify song, else your Apple Music song.
+## Terrazza in festa
 
-- With your music on, the DJ plays by day too. The full party (lights, fire, bar) still waits for dark.
-- With nothing playing, the DJ spins its own mix of made-up tracks.
-- The office only checks while a page has it turned on, never opens Spotify or Music, and nothing leaves your machine. Click the button again to stop.
-- The permission belongs to Agent Office (or your terminal, with `npm start`). Change it in **System Settings → Privacy & Security → Automation**.
-- The dance floor keeps its own beat, because Spotify no longer shares a song's tempo.
+Dopo il tramonto la terrazza si anima: il DJ suona, il fuoco è acceso e il bar apre. I robot in pausa vanno a ballare. Il DJ suona brani inventati, nuovi ogni pochi minuti. Non usa musica del visitatore.
 
-## App logos
+Altre viste di Milano: [Torre Velasca](images/milan-velasca.png) e [Porta Nuova](images/milan-porta-nuova.png).
 
-Floors and agents show the logo of the tool they come from (Claude, Codex, Cursor…) in the Floors list, the agent list and on the floor signs. The logos are the real icons of the apps installed on your Mac, read from macOS by the local office, so no artwork ships with this repo. Tools without an installed app, and the claude.ai preview, show a lettered badge.
+## Demo
 
-## Model packs
+Aggiungi `?demo` all'indirizzo (per esempio `https://office.inkarma.it/?demo`) per vedere una squadra simulata. Non serve nessun collegamento al server. I robot ricevono compiti inventati, chiedono il permesso, falliscono e riescono.
 
-Swap the built-in furniture, or the agents themselves, for your own glTF models.
+Altri parametri utili:
 
-1. Open **Customize → Your own models** and click **Open packs folder** (or **Copy path**). The folder is `~/Library/Application Support/Agent Office/packs` unless you set `AGENT_OFFICE_PACKS`.
-2. Add a folder with a `pack.json` and its `.glb`/`.gltf` files.
-3. Click **Look again**, then pick the pack under **Model pack**.
+- `?time=18:45` mostra l'ufficio a quell'ora.
+- `?fast` accorcia i tempi di riposo, utile nei test.
 
-Each model is fitted into the space of the piece it replaces, so seats, desks and walkways stay where agents expect them. The format, including rigged characters, is described at the top of `web/js/packs.js`.
+## API per l'orchestratore
 
-## Other coding agents
+Ogni ufficio ha due chiavi separate: una per il visitatore (nel link) e una per l'orchestratore. Il server salva solo il loro hash. L'orchestratore manda gli eventi così:
 
-Codex CLI, Cursor, Antigravity, Gemini CLI, GitHub Copilot CLI, Qwen Code, Factory Droid, Goose, Kiro, Windsurf, Cline, OpenCode and Amp report to the office through `adapters/hook.sh`.
+```
+POST /api/s/<id>/hook
+X-Office-Token: <token orchestratore>
+{ "hook_event_name": "UserPromptSubmit", "session_id": "sara", "prompt": "Analisi dei concorrenti" }
+```
 
-- The desktop app connects Codex and Cursor in one click (**Connect agents** in the menu bar or in Customize).
-- Setup for the others is in [adapters.md](adapters.md).
-- **Ollama** needs no setup. Each loaded model shows up on an Ollama floor: busy while it answers, idle while it waits, gone when Ollama unloads it. Ollama doesn't say which tool or project sent a prompt, so these agents can't ask for permission or show the chat.
+- `session_id` uguale all'id di un membro (`giulio`, `sara`…) muove quel robot. Si può anche usare `office_member: "sara"`.
+- Eventi: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse` e `PostToolUseFailure`, `SubagentStart` e `SubagentStop`, `Notification` (con `notification_type: "client_input"` il robot aspetta il cliente), `Stop`, `SessionEnd`.
+- Campi in più: `office_activity`, `office_title`, `office_messages`, `office_context`, `t3_thread`, `delegated_by`, e `office_name` / `office_role` per chi è fuori dalla squadra.
+- Per provare: `node scripts/simulate.mjs <url dell'hook> <token>`.
+
+Per gli amministratori ci sono le route `/api/admin/…`, protette da `ADMIN_TOKEN`: elenco degli uffici, nuovo ufficio, nuovo token dell'orchestratore, nuovo link del cliente, cambio di fase. Lo stesso lavoro si fa dalla riga di comando con `node scripts/sessions.mjs` (vedi [deploy.md](deploy.md)).

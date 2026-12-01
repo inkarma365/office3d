@@ -4,7 +4,8 @@ const TEAM = ['Alessi', 'Davide', 'Elena', 'Giulio', 'Luca', 'Marta', 'Paolo', '
 
 test('the lobby: the whole team plus Nina, in Milan, and Nina greets you', async ({ page, office }) => {
   await page.goto(office.url + '/');
-  await expect.poll(() => robotNames(page)).toEqual([...TEAM, 'Nina'].sort());
+  // Milan takes a few seconds to build in software WebGL, like the other office loads below.
+  await expect.poll(() => robotNames(page), { timeout: 15_000 }).toEqual([...TEAM, 'Nina'].sort());
   await expect(page.locator('#o3d-chat .from-nina').first()).toContainText('Nina');
   await expect(page.locator('#panel .tabs [data-tab="o3d"]')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#o3d-team li')).toHaveCount(8);
