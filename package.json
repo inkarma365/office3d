@@ -1,0 +1,22 @@
+{
+  "name": "agent-office",
+  "version": "0.6.1",
+  "license": "MIT",
+  "description": "A 3D command center for Claude Code, Codex, Cursor, Antigravity and T3 Code.",
+  "type": "module",
+  "bin": { "agent-office": "bridge/server.js" },
+  "scripts": {
+    "start": "node bridge/server.js",
+    "pages": "node scripts/build-pages.mjs",
+    "test": "node --test bridge/*.test.js scripts/*.test.mjs",
+    "test:e2e": "playwright test"
+  },
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "three": "0.128.0",
+    "ws": "^8.23.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1"
+  }
+}
