@@ -1,0 +1,167 @@
+{
+  "reception": {
+    "id": "nina",
+    "name": "Nina",
+    "role": "Accoglienza",
+    "color": "#EE6C9F",
+    "look": {
+      "body": "round",
+      "face": "anime",
+      "color": "#EE6C9F",
+      "trim": "#F4F1EA",
+      "accent": "#FFB400",
+      "accessories": [
+        "headphones"
+      ]
+    }
+  },
+  "members": [
+    {
+      "id": "paolo",
+      "name": "Paolo",
+      "role": "Direzione lavori",
+      "intro": "Coordina la squadra e assegna i compiti",
+      "start": "idle",
+      "color": "#3FA7D6",
+      "look": {
+        "body": "tall",
+        "face": "classic",
+        "color": "#3FA7D6",
+        "trim": "#15212A",
+        "accent": "#FFB400",
+        "accessories": [
+          "glasses",
+          "scarf"
+        ]
+      }
+    },
+    {
+      "id": "giulio",
+      "name": "Giulio",
+      "role": "Commerciale",
+      "intro": "Prepara il preventivo",
+      "start": "working",
+      "color": "#F25F5C",
+      "look": {
+        "body": "round",
+        "face": "classic",
+        "color": "#F25F5C",
+        "trim": "#15212A",
+        "accent": "#F4F1EA",
+        "accessories": [
+          "glasses"
+        ]
+      }
+    },
+    {
+      "id": "sara",
+      "name": "Sara",
+      "role": "Marketing",
+      "intro": "Studia il mercato del cliente",
+      "start": "idle",
+      "color": "#A78BFA",
+      "look": {
+        "body": "compact",
+        "face": "anime",
+        "color": "#A78BFA",
+        "trim": "#F4F1EA",
+        "accent": "#FF7EB6",
+        "accessories": [
+          "headphones"
+        ]
+      }
+    },
+    {
+      "id": "alessi",
+      "name": "Alessi",
+      "role": "Amministrazione",
+      "intro": "Prepara contratto e fatture",
+      "start": "idle",
+      "color": "#FAC05E",
+      "look": {
+        "body": "tall",
+        "face": "minimal",
+        "color": "#FAC05E",
+        "trim": "#15212A",
+        "accent": "#2B59C3",
+        "accessories": [
+          "mug"
+        ]
+      }
+    },
+    {
+      "id": "marta",
+      "name": "Marta",
+      "role": "Design e UX",
+      "intro": "Disegna l'interfaccia",
+      "start": "idle",
+      "color": "#FF7EB6",
+      "look": {
+        "body": "round",
+        "face": "anime",
+        "color": "#FF7EB6",
+        "trim": "#F4F1EA",
+        "accent": "#6CB26B",
+        "accessories": [
+          "beanie"
+        ]
+      }
+    },
+    {
+      "id": "luca",
+      "name": "Luca",
+      "role": "Sviluppo frontend",
+      "intro": "Costruisce le pagine",
+      "start": "idle",
+      "color": "#2EC4B6",
+      "look": {
+        "body": "compact",
+        "face": "pixel",
+        "color": "#2EC4B6",
+        "trim": "#15212A",
+        "accent": "#E4572E",
+        "accessories": [
+          "cap"
+        ]
+      }
+    },
+    {
+      "id": "davide",
+      "name": "Davide",
+      "role": "Sviluppo backend",
+      "intro": "Costruisce server e database",
+      "start": "idle",
+      "color": "#F79D65",
+      "look": {
+        "body": "round",
+        "face": "pixel",
+        "color": "#F79D65",
+        "trim": "#15212A",
+        "accent": "#2B59C3",
+        "accessories": [
+          "antenna",
+          "backpack"
+        ]
+      }
+    },
+    {
+      "id": "elena",
+      "name": "Elena",
+      "role": "Test e qualità",
+      "intro": "Controlla che tutto funzioni",
+      "start": "idle",
+      "color": "#59CD90",
+      "look": {
+        "body": "tall",
+        "face": "classic",
+        "color": "#59CD90",
+        "trim": "#F4F1EA",
+        "accent": "#E4572E",
+        "accessories": [
+          "glasses",
+          "antenna"
+        ]
+      }
+    }
+  ]
+}

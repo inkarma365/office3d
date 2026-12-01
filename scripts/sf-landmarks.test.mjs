@@ -145,8 +145,8 @@ test('city switching restores fog, ground, camera range and landmark attribution
   for(const [id,far,ground] of [['sf',7000,false],['gangnam',4200,false],['generic',900,true],['gangnam',4200,false]]) {
     run(`setCityAtmosphere('${id}')`);
     assert.equal(context.camera.far,far); assert.equal(context.city.children[1].visible,ground);
-    assert.equal(credit.textContent.includes('estimated heights'),id==='gangnam');
-    assert.equal(credit.textContent.includes('Stylized landmarks'),id==='sf');
+    assert.equal(credit.textContent.includes('altezze stimate'),id==='gangnam');
+    assert.equal(credit.textContent.includes('Monumenti stilizzati'),id==='sf');
   }
 });
 

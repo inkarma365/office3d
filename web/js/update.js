@@ -9,7 +9,7 @@ let updateInfo = null;
 const closedVersion = () => { try { return localStorage.getItem(UPDATE_SKIP_KEY); } catch (_) { return null; } };
 
 async function checkForUpdate() {
-  if (MODE !== 'live') return;
+  if (MODE !== 'live' || HOSTED_OFFICE) return;   // only the desktop app updates itself
   let info = null;
   try { const r = await officeAuth.fetch('/api/update'); if (r.ok) info = await r.json(); } catch (_) {}
   const v = info && typeof info.version === 'string' ? info.version : null;

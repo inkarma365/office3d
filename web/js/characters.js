@@ -2,16 +2,22 @@
 const agents = []; const pickables = [];
 let seq = 0, simTime = 0, speed = 1, toolCalls = 0, uiDirty = true, selected = null, follow = false, showLabels = true, detailDirty = true;
 function createAgent(o) {
-  const a = Object.assign({ id: 'a' + (++seq), state:'idle', activity:'Starting up', where:'', log:[], pending:[], path:[], yaw:0, pose:'idle', animT: Math.random() * 10,
+  const a = Object.assign({ id: 'a' + (++seq), state:'idle', activity:'Si prepara', where:'', log:[], pending:[], path:[], yaw:0, pose:'idle', animT: Math.random() * 10,
     approval:null, appear:1, leaving:false, spot:null, busy:false, floor:curFloor, labelDirty:true, arms:{ l:0, r:0, rz:0 }, tilt:0, pref:'anywhere' }, o);
   a.scale = a.kind === 'sub' ? .78 : .9;
   buildAvatar(a); agents.push(a); uiDirty = true; return a;
 }
 /* ---------- characters (from the Character Lab) ---------- */
 // Screen-face robots: the face shows the agent's status, and every part of the look is customizable.
-const BODIES = { round: { label: 'Round', R: .40, h: .78, taper: .72 }, tall: { label: 'Tall', R: .31, h: 1.0, taper: .8 }, compact: { label: 'Compact', R: .46, h: .62, taper: .7 } };
-const FACE_STYLES = { classic: 'Classic', pixel: 'Pixel', anime: 'Big eyes', minimal: 'Minimal' };
-const ACCESSORIES = { headphones: 'Headphones', beanie: 'Beanie', cap: 'Cap', glasses: 'Glasses', antenna: 'Antenna', scarf: 'Scarf', backpack: 'Backpack', mug: 'Mug' };
+const CLASSIC_BODIES = { round: { label: 'Rotondo', R: .40, h: .78, taper: .72 }, tall: { label: 'Alto', R: .31, h: 1.0, taper: .8 }, compact: { label: 'Compatto', R: .46, h: .62, taper: .7 } };
+const ROBOT_BODIES = {
+  orbita: { label: 'Orbita', R: .37, h: .73, taper: .74, crown: .277 },
+  prisma: { label: 'Prisma', R: .35, h: .96, taper: .92, crown: .241, sides: 8 },
+  modulo: { label: 'Modulo', R: .44, h: .65, taper: .86, crown: .189 },
+};
+const BODIES = { ...CLASSIC_BODIES, ...ROBOT_BODIES };
+const FACE_STYLES = { classic: 'Classica', pixel: 'Pixel', anime: 'Occhioni', minimal: 'Essenziale' };
+const ACCESSORIES = { headphones: 'Cuffie', beanie: 'Berretto', cap: 'Cappellino', glasses: 'Occhiali', antenna: 'Antenna', scarf: 'Sciarpa', backpack: 'Zaino', mug: 'Tazza' };
 const HATS = ['beanie', 'cap'];
 const TRIM_COLORS = ['#15212A', '#F4F1EA', '#FFB400', '#2B59C3', '#E4572E', '#98A4AA'];
 const ACCENT_COLORS = ['#E4572E', '#2B59C3', '#FFB400', '#15212A', '#F4F1EA', '#6CB26B', '#B16AD9', '#FF7EB6'];
@@ -19,7 +25,7 @@ const FACE_COLORS = { thinking: '#C8BFFF', working: '#8BE9F5', waiting: '#FFC867
 const TOOL_ACCESSORY = { cursor: 'headphones', codex: 'cap', gemini: 'antenna', copilot: 'glasses', factory: 'backpack', qwen: 'beanie',
   goose: 'scarf', kiro: 'antenna', windsurf: 'headphones', cline: 'glasses', opencode: 'cap', amp: 'antenna', ollama: 'mug', antigravity: 'glasses' };
 const LEG = .3;                                  // hip height when standing
-const ANIMALS = { bear: {label:'Bear', fur:'#A57A55', muzzle:'#E5C7A1'}, cat: {label:'Cat', fur:'#DDA66C', muzzle:'#FFE8C8'}, rabbit: {label:'Rabbit', fur:'#C3BBC9', muzzle:'#F7EBEE'}, maltese: {label:'Maltese', fur:'#FFF9EF', muzzle:'#FFFFFF'}, raccoon: {label:'Raccoon', fur:'#9296A2', muzzle:'#E7E5E1'}, duck: {label:'Duck', fur:'#F6DE83', muzzle:'#E9A044'} };
+const ANIMALS = { bear: {label:'Orso', fur:'#A57A55', muzzle:'#E5C7A1'}, cat: {label:'Gatto', fur:'#DDA66C', muzzle:'#FFE8C8'}, rabbit: {label:'Coniglio', fur:'#C3BBC9', muzzle:'#F7EBEE'}, maltese: {label:'Maltese', fur:'#FFF9EF', muzzle:'#FFFFFF'}, raccoon: {label:'Procione', fur:'#9296A2', muzzle:'#E7E5E1'}, duck: {label:'Anatra', fur:'#F6DE83', muzzle:'#E9A044'} };
 const petSpecies = a => Object.hasOwn(ANIMALS, a.look.species) ? a.look.species : a.parent ? petSpecies(a.parent) : Object.keys(ANIMALS)[seedHash(a.cwd || a.name) % 6];
 const JOINT = M('#2A3035', { roughness: .5 });
 const seedHash = s => { let h = 7; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
@@ -30,7 +36,8 @@ function lookFor(seed, color, toolAccessory) {
   const acc = [toolAccessory || keys[(h >> 9) % keys.length]];
   const extra = keys[(h >> 13) % keys.length];
   if ((h >> 4) % 3 === 0 && !acc.includes(extra) && !(HATS.includes(extra) && acc.some(a => HATS.includes(a)))) acc.push(extra);
-  return { body: Object.keys(BODIES)[h % 3], face: Object.keys(FACE_STYLES)[(h >> 3) % 4], color,
+  const bodies = Object.keys(CLASSIC_BODIES);
+  return { body: bodies[h % bodies.length], face: Object.keys(FACE_STYLES)[(h >> 3) % 4], color,
     trim: TRIM_COLORS[(h >> 5) % TRIM_COLORS.length], accent: ACCENT_COLORS[(h >> 7) % ACCENT_COLORS.length], accessories: acc, intern: false };
 }
 function randomLook(color) {
@@ -120,7 +127,7 @@ function buildRig(a) {
     a.rig.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !shared.has(o.material)) owned.add(o.material); });
     owned.forEach(m => m.dispose());
   }
-  const S = BODIES[L.body] || BODIES.round, rig = a.rig = new THREE.Group(); a.g.add(rig);
+  const S = Object.hasOwn(BODIES, L.body) ? BODIES[L.body] : BODIES.round, rig = a.rig = new THREE.Group(); a.g.add(rig);
   const animal = uiPrefs.crew === 'pets' ? ANIMALS[petSpecies(a)] : null;
   if (animal) L.species = petSpecies(a);
   const fur = animal ? M(animal.fur, { roughness: .95 }) : null;
@@ -129,7 +136,10 @@ function buildRig(a) {
   const mBody = M(L.color, { roughness: .5 }), mTrim = M(L.trim, { roughness: .45 }), mAcc = M(L.accent, { roughness: .75 });
   const pelvis = a.pivot = new THREE.Group(); pelvis.position.y = a.pelvisY; rig.add(pelvis);
   const pts = []; for (let i = 0; i <= 24; i++) { const t = i / 24; pts.push(new THREE.Vector2(Math.max(bodyRadius(S, t), .001), t * S.h)); }
-  part(new THREE.LatheGeometry(pts, 32), mBody, pelvis);
+  const shell = !animal && Object.hasOwn(ROBOT_BODIES, L.body);
+  const torso = shell && S.sides ? mBody.clone() : mBody;
+  if (torso !== mBody) torso.flatShading = true;
+  part(new THREE.LatheGeometry(pts, shell && S.sides || 32), torso, pelvis);
   // status light on the chest
   const zc = bodyRadius(S, .55);
   const badge = part(new THREE.CylinderGeometry(.085, .085, .03, 20), mTrim, pelvis, 0, S.h * .55, zc - .005); badge.rotation.x = Math.PI / 2;
@@ -150,24 +160,30 @@ function buildRig(a) {
     const hand = new THREE.Group(); hand.position.y = -FORE; elbow.add(hand); part(new THREE.SphereGeometry(animal ? .09 : .072, 12, 10), fur || mTrim, hand);
     Object.assign(sh.userData, { hand, elbow, upper, fore }); return sh; });
   // neck and screen head
-  part(new THREE.CylinderGeometry(.075, .085, .09, 14), JOINT, pelvis, 0, S.h + .02);
+  const neckTop = shell ? Math.max(.065, .35 - S.crown) : .065;
+  part(new THREE.CylinderGeometry(.075, .085, neckTop + .025, 14), JOINT, pelvis, 0, S.h + (neckTop - .025) / 2);
   const head = a.head = new THREE.Group(); head.position.y = S.h + .07 + .27; pelvis.add(head);
+  let faceZ = .204;
   if (animal) buildAnimal(a, animal, fur);
   else {
-    part(roundedBox(.56, .44, .3, .13, .05), mBody, head);
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(.54, .42), new THREE.MeshBasicMaterial({ map: a.faceTex })); screen.position.z = .204; head.add(screen);
+    if (!shell) part(roundedBox(.56, .44, .3, .13, .05), mBody, head);
+    const [w, h, z] = shell ? buildRobotShell(a, S, mBody, mTrim, mAcc) : [.54, .42, faceZ];
+    faceZ = z;
+    const screen = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: a.faceTex })); screen.position.z = faceZ; head.add(screen);
+    if (!shell && !L.accessories.includes('headphones')) [-1, 1].forEach(s => { const b = part(new THREE.CylinderGeometry(.05, .05, .05, 14), mTrim, head, s * .34, 0, 0); b.rotation.z = Math.PI / 2; });
   }
   const A = L.accessories;
-  if (!animal && !A.includes('headphones')) [-1, 1].forEach(s => { const b = part(new THREE.CylinderGeometry(.05, .05, .05, 14), mTrim, head, s * .34, 0, 0); b.rotation.z = Math.PI / 2; });
   a.antennaMat = null;
   if (A.includes('headphones')) { part(new THREE.TorusGeometry(.37, .03, 8, 24, Math.PI), JOINT, head, 0, .02, 0);
     [-1, 1].forEach(s => { const cup = part(new THREE.CylinderGeometry(.11, .11, .1, 18), mAcc, head, s * .37, .02, 0); cup.rotation.z = Math.PI / 2; }); }
   if (A.includes('beanie')) { const d = part(new THREE.SphereGeometry(.36, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), mAcc, head, 0, .2, 0); d.scale.set(1, .8, 1.02);
     part(new THREE.CylinderGeometry(.37, .375, .1, 20), mAcc, head, 0, .22, 0); part(new THREE.SphereGeometry(.075, 10, 8), mTrim, head, 0, .5, 0); }
-  if (A.includes('cap')) { const d = part(new THREE.SphereGeometry(.35, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), mAcc, head, 0, .24, 0); d.scale.set(1, .6, 1.02);
-    const brim = part(new THREE.CylinderGeometry(.24, .24, .03, 20), mAcc, head, 0, .25, .3); brim.scale.set(1.25, 1, 1.4); }
-  if (A.includes('glasses')) { const z = animal ? .325 : .232; [-1, 1].forEach(s => part(new THREE.TorusGeometry(.085, .016, 8, 18), JOINT, head, s * .125, .03, z)); part(new THREE.BoxGeometry(.07, .016, .016), JOINT, head, 0, .05, z); }
-  if (A.includes('antenna') && !A.some(h => HATS.includes(h))) { part(new THREE.CylinderGeometry(.014, .014, .26, 8), JOINT, head, .14, .4, 0);
+  if (A.includes('cap')) { const capY = shell ? S.crown - .041 : .24;
+    const d = part(new THREE.SphereGeometry(.35, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), mAcc, head, 0, capY, 0); d.scale.set(1, .6, 1.02);
+    const brim = part(new THREE.CylinderGeometry(.24, .24, .03, 20), mAcc, head, 0, capY + .01, .3); brim.scale.set(1.25, 1, 1.4); }
+  if (A.includes('glasses')) { const z = animal ? .325 : faceZ + .028; [-1, 1].forEach(s => part(new THREE.TorusGeometry(.085, .016, 8, 18), JOINT, head, s * .125, .03, z)); part(new THREE.BoxGeometry(.07, .016, .016), JOINT, head, 0, .05, z); }
+  if (A.includes('antenna') && !A.some(h => HATS.includes(h))) { const baseY = shell ? S.crown - .04 : .27;
+    part(new THREE.CylinderGeometry(.014, .014, .53 - baseY, 8), JOINT, head, .14, (.53 + baseY) / 2, 0);
     a.antennaMat = new THREE.MeshBasicMaterial({ color: STATUS[a.state].hex }); part(new THREE.SphereGeometry(.05, 12, 8), a.antennaMat, head, .14, .55, 0, false); }
   if (A.includes('scarf')) { const sc = part(new THREE.TorusGeometry(.16, .06, 8, 20), mAcc, pelvis, 0, S.h + .01, 0); sc.rotation.x = Math.PI / 2;
     const tail = part(new THREE.BoxGeometry(.1, .26, .05), mAcc, pelvis, .1, S.h - .13, bodyRadius(S, .86) + .06); tail.rotation.z = .15; }
@@ -212,6 +228,51 @@ function buildRig(a) {
   a.label.position.y = a.topY + .5;
   a.faceT = 1; updateScreen(a);
   if (packChar) attachCharacter(a);
+}
+
+// Each shell fits the same joints and leaves room for the screen and wearable accessories.
+function buildRobotShell(a, S, body, trim, accent) {
+  const { head, pivot, look } = a;
+  const chestY = S.h * .55, chestZ = bodyRadius(S, .55);
+  const panel = (parent, mat, w, h, d, r, x, y, z) => part(roundedBox(w, h, d, r, .014), mat, parent, x, y, z);
+  if (look.body === 'orbita') {
+    const helmet = part(new THREE.SphereGeometry(1, 32, 24), body, head, 0, 0, -.047);
+    helmet.scale.set(.36, .277, .252);
+    panel(head, trim, .482, .348, .083, .105, 0, .003, .172);
+    if (!look.accessories.includes('headphones')) [-1, 1].forEach(side => {
+      const pod = part(new THREE.CylinderGeometry(.139, .154, .06, 24), accent, head, side * .332, 0, -.052);
+      pod.rotation.z = -side * Math.PI / 2;
+      const hub = part(new THREE.CylinderGeometry(.091, .105, .021, 24), trim, head, side * .366, 0, -.052);
+      hub.rotation.z = pod.rotation.z;
+    });
+    const seam = part(new THREE.TorusGeometry(bodyRadius(S, .32), .012, 8, 40), accent, pivot, 0, S.h * .32, 0);
+    seam.rotation.x = Math.PI / 2;
+    part(new THREE.TorusGeometry(.117, .012, 8, 28), accent, pivot, 0, chestY, chestZ + .006);
+    return [.418, .316, .23];
+  }
+  if (look.body === 'prisma') {
+    part(roundedBox(.543, .373, .289, .026, .055), body, head);
+    panel(head, trim, .504, .332, .055, .029, 0, -.008, .193);
+    panel(head, accent, .238, .024, .023, .01, 0, .182, .179);
+    [-1, 1].forEach(side => {
+      const cheek = panel(head, accent, .038, .151, .029, .012, side * .259, -.041, .174);
+      cheek.rotation.z = side * -.24;
+      const plate = panel(pivot, trim, .081, .286, .055, .022, side * .202, chestY - .02, chestZ - .063);
+      plate.rotation.y = side * .51; plate.rotation.z = side * -.13;
+    });
+    panel(pivot, accent, .148, .023, .023, .008, 0, chestY - .147, bodyRadius(S, .4) - .001);
+    return [.482, .31, .237];
+  }
+  panel(head, body, .644, .35, .373, .127, 0, 0, -.012);
+  panel(head, trim, .624, .286, .072, .102, 0, 0, .173);
+  [-1, 1].forEach(side => {
+    for (let i = 0; i < 3; i++) panel(head, accent, .026, .014, .016, .006, side * .251, (i - 1) * .049, .221);
+    panel(pivot, accent, .084, .048, .042, .021, side * .14, chestY, chestZ - .026);
+  });
+  panel(pivot, trim, .457, .17, .086, .071, 0, chestY, chestZ - .057);
+  const rim = [.075, .096, .117].map(y => new THREE.Vector2(bodyRadius(S, y / S.h) + .008, y));
+  part(new THREE.LatheGeometry(rim, 32), trim, pivot);
+  return [.407, .248, .225];
 }
 
 function buildAnimal(a, animal, fur) {
@@ -346,7 +407,7 @@ const faceImg = a => { const url = faceShot(a); return url ? `<img class="av-fac
 // The desktop app shows these faces on its "done" and "needs you" banners. The browser-only office ignores them.
 const sentFaces = new Map();
 function sendFaces(a) {
-  if (!a.live || a.kind !== 'main' || !a.sessionId) return;
+  if (!a.live || a.kind !== 'main' || !a.sessionId || HOSTED_OFFICE) return;
   for (const mood of ['done', 'waiting']) {
     const url = faceShot(a, mood), k = `${a.sessionId}|${mood}`;
     if (!url || sentFaces.get(k) === url) continue;
@@ -379,7 +440,7 @@ function setAgentLook(a, patch) {
   a.labelDirty = true; saveAgentPrefs(a); sendFaces(a);
 }
 function setState(a, state, activity) {
-  if (/failed|Denied/.test(activity || '')) a.faceErrorUntil = a.animT + 4;   // a worried face for a few seconds
+  if (/failed|Denied|non è andat|non riuscit|Rifiutat/.test(activity || '')) a.faceErrorUntil = a.animT + 4;   // a worried face for a few seconds
   if (state === 'waiting' && a.state !== 'waiting') a.waitingSince = Date.now(); else if (state !== 'waiting') a.waitingSince = 0;
   a.state = state; a.activity = activity; a.labelDirty = true; uiDirty = true; detailDirty = true; updateScreen(a); }
 function updateScreen(a) {
@@ -400,17 +461,17 @@ const clock = t => { const s = Math.floor(BASE + t); return [s / 3600 | 0, (s / 
 const feedEl = $('#feed');
 const wallClock = ms => new Date(ms).toLocaleTimeString([], { hour12: false });
 const stamp = e => e.at ? wallClock(e.at) : clock(e.t);
-// Hook names are for developers; the feed says what happened in plain words (the hook name stays on hover).
-const HOOK_WORDS = { SessionStart: 'Joined', SessionFound: 'Joined', SessionEnd: 'Left', UserPromptSubmit: 'Got a prompt', PreToolUse: 'Started',
-  PostToolUse: 'Finished', PostToolUseFailure: 'Failed', PermissionRequest: 'Asked to run', PermissionResolved: 'Answered', Notification: 'Needs you',
-  Stop: 'Done', SubagentStart: 'Subagent in', SubagentStop: 'Subagent out', PreCompact: 'Compacting', GoingInCircles: 'Going in circles',
-  SameFile: 'Same file', Merged: 'Merged', Unstuck: 'Unstuck', Passed: 'Passed' };
-const hookTag = (hook, warn) => `<code class="hook${warn ? ' warn' : ''}" title="${esc(hook)}">${esc(HOOK_WORDS[hook] || hook)}</code>`;
+// Hook names are for developers; the feed says what happened in plain words, on hover too (visitors are clients, not developers).
+const HOOK_WORDS = { SessionStart: 'Arrivato', SessionFound: 'Arrivato', SessionEnd: 'Uscito', UserPromptSubmit: 'Nuovo compito', PreToolUse: 'Inizia',
+  PostToolUse: 'Fatto', PostToolUseFailure: 'Intoppo', PermissionRequest: 'Chiede il permesso', PermissionResolved: 'Risposta', Notification: 'Ti aspetta',
+  Stop: 'Finito', SubagentStart: 'Arriva un aiutante', SubagentStop: 'L’aiutante riferisce', PreCompact: 'Riordina', GoingInCircles: 'Gira a vuoto',
+  SameFile: 'Stesso file', Merged: 'Consegnato', Unstuck: 'Sbloccato', Passed: 'Riuscito' };
+const hookTag = (hook, warn) => `<code class="hook${warn ? ' warn' : ''}" title="${esc(HOOK_WORDS[hook] || hook)}">${esc(HOOK_WORDS[hook] || hook)}</code>`;
 function emit(a, hook, detail, at) {
   const e = { t: simTime, at, hook, detail, a };
   a.log.unshift(e); a.log.length = Math.min(a.log.length, 6);
   const li = document.createElement('li');
-  const warn = hook === 'Notification' || /denied/.test(detail);
+  const warn = hook === 'Notification' || /denied|rifiutat/.test(detail);
   li.innerHTML = `<time>${stamp(e)}</time><div class="top">${hookTag(hook, warn)}<span class="by" style="--c:${a.color}" title="${esc(a.name)}">${esc(a.name)}</span></div><div class="what" title="${esc(detail)}">${esc(detail)}</div>`;
   feedEl.prepend(li); while (feedEl.children.length > 80) feedEl.lastChild.remove();
   if (a === selected) detailDirty = true;

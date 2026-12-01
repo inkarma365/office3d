@@ -17,8 +17,8 @@ function startDemo() {
     const p = PROJECTS[pi], floor = floors[pi], home = floor.deskSeats[seat];
     const a = createAgent({ name, kind: 'main', color: color || p.color, home, project: p, pref, floor, look: { ...LOOKS[name], intern: false } });
     home.by = a.id; home.owner = a;
-    a.spot = home; a.where = 'Own desk'; a.g.position.set(home.x, 0, home.z); a.yaw = a.yawT = yawOf(home.face);
-    setState(a, 'idle', 'Session started');
+    a.spot = home; a.where = 'La sua scrivania'; a.g.position.set(home.x, 0, home.z); a.yaw = a.yawT = yawOf(home.face);
+    setState(a, 'idle', 'Arrivato in ufficio');
   });
   PROJECTS.forEach((p, i) => {                                // so the demo desks already have a past
     const DAY = 864e5, now = Date.now(); let d = remember({ ...emptyDesk(), dayCount: [2, 9, 16, 31][i % 4] }, 'team', now - 20 * DAY);
@@ -44,14 +44,16 @@ document.addEventListener('visibilitychange', () => {
 });
 /* ---------- boot ---------- */
 window.agentOffice = { agents, SPOTS, DOOR, camera };   // for debugging from the console
-curFloor = makeFloor('lobby', 'Your first project', true); rebuildTower();
+curFloor = makeFloor('lobby', O3D_MODE === 'lobby' ? 'Office3D' : 'Il tuo progetto', true); rebuildTower();
+if (MODE !== 'demo') { uiPrefs.crew = 'robots'; uiPrefs.guideDone = true; if (!Object.hasOwn(CITIES, uiPrefs.city) || uiPrefs.city !== O3D_CITY) uiPrefs.city = O3D_CITY; }
 setLiftOpen(uiPrefs.lift !== false); if (uiPrefs.panel === false) setPanelOpen(false);
 showDetailTab(uiPrefs.detailTab === 'activity' ? 'activity' : 'chat');
 setShowLabels(uiPrefs.labels !== false); setGridVisible(uiPrefs.grid === true);
 applyScene(uiPrefs.theme in SCENES ? uiPrefs.theme : 'auto'); buildCustomize(); layout(); loadPacks();
 if (Object.hasOwn(CITIES, uiPrefs.city)) setCity(uiPrefs.city);
 setView('3d'); Object.assign(cam, { theta: goal.theta, phi: goal.phi, radius: goal.radius }); cam.target.copy(goal.target); applyCam();
-if (MODE === 'demo' || !/^https?:$/.test(location.protocol)) startDemo(); else officeAuth.ready.then(connectLive);
+if (MODE === 'demo' || !/^https?:$/.test(location.protocol)) startDemo(); else if (O3D_MODE === 'lobby') o3dStartLobby(); else officeAuth.ready.then(connectLive);
+o3dSetup();
 syncCrewButtons();
 if (!uiPrefs.guideDone && !uiPrefs.crew) openWelcome();
 else if (!Object.hasOwn(CITIES, uiPrefs.city)) { tourAfterCity = !uiPrefs.guideDone || params.has('tour'); $('#city-picker').showModal(); $('#city-choices [aria-pressed="true"]')?.focus(); }
@@ -84,7 +86,7 @@ function step(dt) {
   uiT += dt;
   if (uiT > .15) { uiT = 0; if (uiDirty) renderUI(); if (detailDirty) renderDetail(); }
   if (selected && selected.approval) { const ap = selected.approval, tEl = $('#d-perm-timer');
-    const txt = ap.live ? `Claude Code asks you itself in ${Math.max(0, Math.ceil((ap.expiresAt - Date.now()) / 1000))}s` : `Demo auto-approves in ${Math.max(0, Math.ceil(ap.deadline - simTime))}s`;
+    const txt = ap.live ? `Poi te lo chiede direttamente l’app, tra ${Math.max(0, Math.ceil((ap.expiresAt - Date.now()) / 1000))}s` : `La demo approva da sola tra ${Math.max(0, Math.ceil(ap.deadline - simTime))}s`;
     if (tEl.textContent !== txt) tEl.textContent = txt; }
 }
 let hiddenFrames = 0;

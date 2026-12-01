@@ -6,18 +6,16 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 
 | Path | What it is |
 |---|---|
-| `web/` | The office page: `index.html`, `office.css` and the scripts in `web/js/` |
-| `bridge/` | The Node server (`npm start`) |
-| `desktop/src-tauri/src/` | The Mac app's server, in Rust |
-| `plugin/`, `adapters/` | The hooks that coding agents use to report to the office |
+| `web/` | The office page: `index.html`, `office.css` and the scripts in `web/js/` (`office3d.js`: lobby, Nina's chat, client project) |
+| `server/` | The Office3D server (`npm start`): many client offices, onboarding chat, admin API |
 | `tests/` | Browser tests (Playwright) |
-| `scripts/`, `bridge/*.test.js` | Unit tests and tools |
-| `docs/` | User documentation |
+| `scripts/`, `server/*.test.js` | Unit tests and tools (`sessions.mjs`, `simulate.mjs`, `deploy.sh`, `bake-city.mjs`) |
+| `docs/` | Deploy notes |
 
 ## Rules for code
 
 1. **The scripts in `web/js/` share one global scope.** They load in the order that `web/index.html` lists them. Before you add a top-level name (`const`, `let`, `function`), search for it: `grep -rnw '<name>' web/js`. A duplicate name stops the page from loading. Do the same for a new CSS class in `web/office.css`.
-2. **The two servers must do the same thing.** If you change `bridge/`, make the same change in `desktop/src-tauri/src/`, and the reverse.
+2. **Visitors are Italian clients, not developers.** Text in the office is Italian and plain.
 3. **Add or update a test for each change.** Put browser behavior in `tests/*.spec.mjs` and server logic in a unit test.
 4. **Use the same style as the code near your change.** Write comments that tell why, in plain words.
 5. **Do not add dependencies, build steps or CDN scripts** unless the maintainer agrees first.
@@ -48,7 +46,6 @@ Run all of these. All must pass.
 ```bash
 npm test
 npm run test:e2e
-(cd desktop/src-tauri && cargo test)
 ```
 
 If you change something on screen, take a screenshot before and after the change.

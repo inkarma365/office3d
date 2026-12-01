@@ -3,8 +3,9 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
 // Change these centers when the office addresses are known. Coordinates are [latitude, longitude].
-export const CITIES = { sf: [37.7897, -122.3972], gangnam: [37.5006, 127.0364] };
-export const CITY_RADIUS_M = { sf: 2200, gangnam: 600 };
+// Milan is centred on Piazza del Duomo; its 1.2 km radius covers the historic centre inside the Navigli ring.
+export const CITIES = { sf: [37.7897, -122.3972], gangnam: [37.5006, 127.0364], milan: [45.4642, 9.1900] };
+export const CITY_RADIUS_M = { sf: 2200, gangnam: 600, milan: 1200 };
 const METERS = Math.PI * 6371000 / 180;
 export function project(lat, lon, center) {
   return [(lon - center[1]) * METERS * Math.cos(center[0] * Math.PI / 180), (center[0] - lat) * METERS];
@@ -63,7 +64,8 @@ export function bake(elements, center) {
     for (const ring of outer.map(local)) {
       if (nearOffice(ring)) { coverage.excluded++; continue; }
       const { height, source } = buildingHeight(e.tags); coverage[source]++;
-      buildings.push({ h: Math.round(height * 10) / 10, rings: [ring, ...holes.filter(h => contains(ring, h[0]))] });
+      // heightSource lets the runtime tell a mapped 15 m roof from the 15 m fallback (art direction never rewrites the data).
+      buildings.push({ h: Math.round(height * 10) / 10, heightSource: source, rings: [ring, ...holes.filter(h => contains(ring, h[0]))] });
     }
   }
   return { buildings, coverage };

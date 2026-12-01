@@ -1,45 +1,59 @@
 import { test as base, expect } from '@playwright/test';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const SERVER = fileURLToPath(new URL('../bridge/server.js', import.meta.url));
+const SERVER = fileURLToPath(new URL('../server/main.js', import.meta.url));
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
 
-// A bridge of its own per test, with its own keys, so tests never see a real office or each other.
+// A fake OpenRouter: each chat call gets the next queued model message ({ content } or { tool_calls }).
+async function fakeModel() {
+  const queue = [], calls = [];
+  const srv = http.createServer((req, res) => {
+    let body = ''; req.on('data', c => { body += c; }); req.on('end', () => {
+      calls.push(JSON.parse(body));
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: queue.shift() || { content: 'Certo! Dimmi di più.' } }] }));
+    });
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${srv.address().port}/chat`, queue, calls, close: () => srv.close() };
+}
+
+// An Office3D server of its own per test: its own database, a fake model, no SMTP.
 export const test = base.extend({
-  scanMs: [undefined, { option: true }],   // how often the bridge looks for running chats (default 10 s)
-  office: async ({ scanMs }, use) => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-office-e2e-')), data = path.join(root, 'data'), port = await freePort();
-    const child = spawn(process.execPath, [SERVER], { env: { ...process.env, HOME: path.join(root, 'home'), AGENT_OFFICE_DATA: data, AGENT_OFFICE_PACKS: path.join(root, 'packs'), AGENT_OFFICE_PORT: String(port), AGENT_OFFICE_HOST: '127.0.0.1', ...(scanMs ? { AGENT_OFFICE_SCAN_MS: String(scanMs) } : {}) }, stdio: ['ignore', 'pipe', 'pipe'] });
+  office: async ({}, use) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'office3d-e2e-')), port = await freePort(), model = await fakeModel();
+    const url = `http://127.0.0.1:${port}`, admin = 'e2e-admin';
+    const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', SERVER], { cwd: root, env: { ...process.env, PORT: String(port), PUBLIC_URL: url,
+      DB_FILE: path.join(root, 'db.sqlite'), OPENROUTER_API_KEY: 'test', OPENROUTER_URL: model.url, ADMIN_TOKEN: admin, SMTP_HOST: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
     let log = ''; child.stdout.on('data', d => { log += d; }); child.stderr.on('data', d => { log += d; });
-    await expect.poll(() => log, { timeout: 15_000 }).toContain('#k=');
-    const key = log.match(/#k=(\S+)/)[1], url = `http://127.0.0.1:${port}`;
-    const hookKey = fs.readFileSync(path.join(data, 'hook-token'), 'utf8').trim().replace(/^X-Agent-Office-Token:\s*/i, '');
-    // headers: what hook scripts add, such as X-Agent-Office-T3-Thread or X-Agent-Office-Agent.
-    const hook = async (payload, headers = {}) => {
-      const r = await fetch(url + '/hook', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Agent-Office-Token': hookKey, ...headers }, body: JSON.stringify(payload) });
-      expect(r.status).toBe(204);
+    await expect.poll(() => log, { timeout: 15_000 }).toContain('in ascolto');
+    const api = async (method, p, body, headers = {}) => {
+      const r = await fetch(url + p, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body ? JSON.stringify(body) : undefined });
+      return { status: r.status, body: await r.json().catch(() => null) };
     };
-    await use({ url, key, hook, root, log: () => log });
-    child.kill(); fs.rmSync(root, { recursive: true, force: true });
+    // A client office opened by hand, with its link and the orchestrator's token.
+    const newOffice = async (progetto = 'Sito Bianchi') => (await api('POST', '/api/admin/sessions',
+      { mail: false, brief: { nome: 'Marco', email: 'marco@example.com', progetto, descrizione: 'Un e-commerce per vendere panettoni online' } }, { Authorization: 'Bearer ' + admin })).body;
+    const hook = async (office, event) => { const r = await api('POST', `/api/s/${office.id}/hook`, event, { 'X-Office-Token': office.orchestratorToken }); expect(r.status).toBe(200); };
+    await use({ url, model, api, newOffice, hook, log: () => log });
+    const exited = new Promise(r => child.once('exit', r)); child.kill(); await exited; model.close();
+    fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });   // Windows holds the database a moment longer
   },
-  // Skip the welcome, the tour and the city picker; fail the test on any uncaught page error.
+  // Fail the test on any uncaught page error.
   page: async ({ page }, use) => {
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
-    await page.addInitScript(() => { if (!localStorage.getItem('agent-office:ui')) localStorage.setItem('agent-office:ui', JSON.stringify({ guideDone: true, city: 'generic' })); });
     await use(page);
     expect(errors, 'uncaught page errors').toEqual([]);
   },
 });
 export { expect };
 
-export const open = async (page, office) => {
-  await page.goto(`${office.url}/#k=${office.key}`);
-  await expect(page.locator('body')).toHaveClass(/live/);
-};
-export const row = (page, name) => page.locator('#roster .agent-row').filter({ has: page.locator(`.nm-t[title="${name}"]`) });
+/** Names of the robots in the office right now. */
+export const robotNames = page => page.evaluate(() => (window.agentOffice?.agents || []).filter(a => a.kind === 'main' && !a.gone).map(a => a.name).sort());

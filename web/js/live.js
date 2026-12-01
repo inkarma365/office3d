@@ -1,7 +1,7 @@
 /* ---------- live mode: real Claude Code sessions from the bridge ---------- */
 const params = new URLSearchParams(location.search);
 const FAST = params.has('fast');                                   // shorter idle timers, handy when testing
-const ENTRY = { desktop:'Desktop app', terminal:'Terminal', sdk:'SDK', 't3-code':'T3 Code', unknown:'Claude Code' };
+const ENTRY = { desktop:'App desktop', terminal:'Terminale', sdk:'SDK', 't3-code':'T3 Code', unknown:'Claude Code' };
 const AGENT_NAMES = { codex:'Codex', cursor:'Cursor', gemini:'Gemini CLI', copilot:'Copilot', factory:'Droid', qwen:'Qwen Code',
   goose:'Goose', kiro:'Kiro', windsurf:'Windsurf', cline:'Cline', opencode:'OpenCode', amp:'Amp', ollama:'Ollama', antigravity:'Antigravity' };
 // Apps the desktop app can bring forward (matches focus.rs / focus.js).
@@ -14,17 +14,18 @@ const HOST_TERMS = { Apple_Terminal: 'Terminal', 'iTerm.app': 'iTerm', WarpTermi
 // T3 Code runs Claude, Codex and Cursor for you: its agents open T3 Code (no link to one thread yet), not those tools' apps.
 const viaT3 = a => (a.parent || a).entrypoint === 't3-code';
 const opensChat = a => { const s = a.parent || a; return viaT3(a) ? !!s.hostT3Thread : (!!s.hostChat || (s.agentName === 'codex' && !s.hostTerm && (!s.hostApp || s.hostApp === 'com.openai.codex'))); };
-const hostName = a => { const s = a.parent || a; return viaT3(a) ? 'T3 Code' : HOST_APPS[s.hostApp] || HOST_TERMS[s.hostTerm] || (opensChat(a) ? (s.hostChat ? 'Claude' : 'Codex') : null); };
-const openLabel = a => opensChat(a) ? `Open chat in ${hostName(a)}` : `Open in ${hostName(a)}`;
+const hostName = a => { const s = a.parent || a; if (HOSTED_OFFICE) return null;   // a client can't open our tools
+  return viaT3(a) ? 'T3 Code' : HOST_APPS[s.hostApp] || HOST_TERMS[s.hostTerm] || (opensChat(a) ? (s.hostChat ? 'Claude' : 'Codex') : null); };
+const openLabel = a => opensChat(a) ? `Apri la chat in ${hostName(a)}` : `Apri in ${hostName(a)}`;
 // A toast's buttons for one agent: open its chat (or app) when the office can, and Find, which flies to it.
 const openOrFind = a => { const find = () => select(a, true);
-  return hostName(a) ? [[opensChat(a) ? 'Open chat' : `Open in ${hostName(a)}`, () => openHost(a), true], ['Find', find]] : [['Find', find, true]]; };
+  return hostName(a) ? [[opensChat(a) ? 'Apri la chat' : `Apri in ${hostName(a)}`, () => openHost(a), true], ['Trova', find]] : [['Trova', find, true]]; };
 function openHost(a) {
   const src = a.parent || a;
-  if (!live.ws || live.ws.readyState !== 1) { toast('The office server isn’t connected'); return; }
+  if (!live.ws || live.ws.readyState !== 1) { toast('L’ufficio non è collegato'); return; }
   live.ws.send(JSON.stringify({ type: 'focus', sessionId: src.sessionId }));
 }
-const whereFrom = a => viaT3(a) ? `${AGENT_NAMES[a.agentName] || 'Claude Code'} in T3 Code` : AGENT_NAMES[a.agentName] || ENTRY[a.entrypoint] || 'Claude Code';   // "Terminal", "Desktop app", or the tool's name
+const whereFrom = a => HOSTED_OFFICE ? (a.parent || a).role || 'In ufficio' : viaT3(a) ? `${AGENT_NAMES[a.agentName] || 'Claude Code'} in T3 Code` : AGENT_NAMES[a.agentName] || ENTRY[a.entrypoint] || 'Claude Code';   // "Terminal", "Desktop app", or the tool's name
 const READ_TOOLS = new Set(['Read', 'Grep', 'Glob']);
 const WEB_TOOLS = new Set(['WebFetch', 'WebSearch']);
 const EDIT_TOOLS = new Set(['Edit', 'Write', 'NotebookEdit']);
@@ -36,6 +37,7 @@ const REVIEW_MIN_S = 3, REVIEW_MAX_S = FAST ? 10 : 30;              // a main ag
 const REVIEW_GIVEUP_MS = FAST ? 60000 : 180000;                    // a finished subagent nobody came to see by now leaves anyway
 const IDLE_ROOF_MS = FAST ? 20000 : 300000;                        // idle this long without a merge: head up to the terrace and chill
 let MODE = STATIC_WEB || params.has('demo') ? 'demo' : 'live';
+const O3D_MODE = MODE === 'demo' ? 'demo' : O3D_SESSION ? 'session' : 'lobby';
 const live = { byId: new Map(), connected: false, everConnected: false, demoStarted: false, tickT: 0 };
 
 const hashStr = str => { let h = 0; for (const c of str) h = (h * 31 + c.charCodeAt(0)) | 0; return Math.abs(h); };
@@ -51,7 +53,7 @@ const customName = (saved, project) => (saved.customName || (saved.customName ==
 // Work got merged: the agent jumps for joy for a few seconds and the office hears about it.
 function celebrate(a) {
   a.cheerUntil = performance.now() + 5000;
-  toast({ title: 'Merged', detail: a.name }, 'Find', () => select(a, true), a, 'done');
+  toast({ title: 'Consegnato', detail: a.name }, 'Trova', () => select(a, true), a, 'done');
 }
 function retitle(a, title) {
   if (!title || title === a.title) return;
@@ -62,18 +64,20 @@ function retitle(a, title) {
 
 function setModeLine() {
   const el = $('#mode-line'), mains = agents.filter(a => a.kind === 'main').length;
-  if (MODE === 'demo') el.textContent = !STATIC_WEB && live.demoStarted && !params.has('demo') ? 'Demo · start the bridge to see your sessions' : 'Demo · simulated agents';
-  else if (!live.connected) el.textContent = live.everConnected ? 'Bridge offline · reconnecting…' : 'Connecting to the bridge…';
-  else { const fl = new Set(agents.filter(a => a.kind === 'main').map(a => a.floor)).size; el.textContent = `Live · ${mains} session${mains === 1 ? '' : 's'} on ${fl} floor${fl === 1 ? '' : 's'}`; }
+  if (MODE === 'demo') el.textContent = 'Demo · agenti simulati';
+  else if (O3D_MODE === 'lobby') el.textContent = 'Milano · in centro, accanto al Duomo';
+  else if (o3d.locked) el.textContent = 'Serve il link personale';
+  else if (!live.connected) el.textContent = live.everConnected ? 'Connessione persa · riprovo…' : 'Mi collego al tuo ufficio…';
+  else el.textContent = `Dal vivo · ${mains} in squadra${o3d.brief ? ' · ' + o3d.brief.progetto : ''}`;
   const sw = $('#mode-switch');
-  if (STATIC_WEB) { sw.textContent = 'Run with your agents ↗'; sw.href = 'https://github.com/regisBafutwabo/agent-office#quick-start'; sw.target = '_blank'; sw.rel = 'noopener'; }
-  else { sw.textContent = MODE === 'demo' ? 'Switch to live' : 'Switch to demo'; sw.href = MODE === 'demo' ? location.pathname : '?demo'; sw.removeAttribute('target'); sw.removeAttribute('rel'); }
+  if (STATIC_WEB) { sw.textContent = 'Provalo con la tua squadra ↗'; sw.href = 'https://github.com/regisBafutwabo/agent-office#quick-start'; sw.target = '_blank'; sw.rel = 'noopener'; }
+  else { sw.textContent = MODE === 'demo' ? 'Passa al dal vivo' : 'Passa alla demo'; sw.href = MODE === 'demo' ? location.pathname : '?demo'; sw.removeAttribute('target'); sw.removeAttribute('rel'); }
   const empty = $('#empty');
   empty.hidden = !(MODE === 'live' && (live.connected ? mains === 0 && live.gotSnapshot : live.everConnected));   // first handshake: no error yet
   if (!empty.hidden) {
-    $('#empty-title').textContent = live.connected ? 'No agent sessions yet' : 'Can’t reach the bridge';
-    $('#empty-body').textContent = live.connected ? 'Start a session in Claude Code, Codex, Cursor or another connected tool. Its agent will ride up in the lift and take a desk.'
-                                                  : 'Start it with npm start in the agent-office folder. This page reconnects on its own.';
+    $('#empty-title').textContent = live.connected ? 'La squadra non è ancora arrivata' : 'Non riesco a raggiungere l’ufficio';
+    $('#empty-body').textContent = live.connected ? 'Appena qualcuno inizia a lavorare, sale con l’ascensore e prende posto a una scrivania.'
+                                                  : 'L’ufficio non risponde. Questa pagina si ricollega da sola appena torna raggiungibile.';
     $('#empty-steps').hidden = !live.connected;
   }
 }

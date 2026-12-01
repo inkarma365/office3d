@@ -1,0 +1,224 @@
+// Office3D server: serves the 3D office, runs Nina's onboarding chat, and streams each client's office to the
+// people holding its link. Derived from the agent-office bridge, rebuilt for many clients behind nginx.
+import http from 'node:http';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+import { WebSocketServer } from 'ws';
+import { ROOT } from './config.js';
+import { hashToken } from './db.js';
+import { normalize } from './adapters.js';
+import { isObject } from './lib.js';
+import { createTenants, publicBrief } from './tenants.js';
+import { GREETING, runTurn, briefSummary, checkBrief } from './onboarding.js';
+import { sessionMail } from './mailer.js';
+
+const WEB = path.join(ROOT, 'web');
+const THREE_JS = path.join(ROOT, 'node_modules', 'three', 'build', 'three.min.js');
+const MAX_BODY = 256 * 1024;
+const MAX_WS_MESSAGE = 16 * 1024;
+const WS_PROTOCOL = 'office3d';
+const SESSION_ID = /^[A-Za-z0-9_-]{16,40}$/;
+const DAY = 24 * 60 * 60 * 1000;
+
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp', '.woff2': 'font/woff2' };
+
+// Same-length compare, so a wrong token can't be guessed a character at a time.
+export function same(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+}
+const bearer = req => /^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '')?.[1];
+// Browsers can't set headers on a WebSocket, so the page offers its key as a second subprotocol.
+const wsToken = req => String(req.headers['sec-websocket-protocol'] || '').split(',').map(s => s.trim()).find(p => p.startsWith(WS_PROTOCOL + '.token.'))?.slice(WS_PROTOCOL.length + 7);
+
+const inlineScriptHashes = html => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`);
+const pagePolicy = (html, host) => [
+  "default-src 'self'", `script-src 'self' ${inlineScriptHashes(html).join(' ')}`,
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",
+  "img-src 'self' data: blob:", `connect-src 'self' wss://${host} ws://${host} data: blob:`, "media-src 'self' data: blob:", "worker-src 'self' blob:",
+  "object-src 'none'", "base-uri 'self'", "form-action 'none'", "frame-ancestors 'none'",
+].join('; ');
+
+export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
+  const tenants = createTenants({ db, team });
+  const hostOk = h => { const host = String(h || '').toLowerCase(); return cfg.allowedHosts.includes(host) || /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host); };
+  // A page's request carries Origin: it must be this office, over http(s). Server-to-server calls carry none.
+  const originOk = (origin, host) => origin === undefined || [`https://${String(host).toLowerCase()}`, `http://${String(host).toLowerCase()}`].includes(String(origin).toLowerCase());
+  const addressedHere = req => hostOk(req.headers.host) && originOk(req.headers.origin, req.headers.host);
+  const clientIp = req => (cfg.trustProxy && (req.headers['cf-connecting-ip'] || req.headers['x-real-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0].trim())) || req.socket.remoteAddress || '';
+  const ipHash = req => hashToken('ip:' + clientIp(req)).slice(0, 32);
+
+  const json = (res, code, body, headers = {}) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers }); res.end(JSON.stringify(body)); };
+  const deny = (req, res, code) => { req.resume(); res.writeHead(code); res.end(); };
+  function readBody(req) {
+    return new Promise((resolve, reject) => {
+      let size = 0; const chunks = [];
+      req.on('data', c => { size += c.length; if (size > MAX_BODY) { reject(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); } else chunks.push(c); });
+      req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+      req.on('error', reject);
+    });
+  }
+  const readJson = async req => { const v = JSON.parse(await readBody(req)); if (!isObject(v)) throw Object.assign(new Error('not an object'), { status: 400 }); return v; };
+
+  function sendFile(req, res, file, extra = {}) {
+    fs.readFile(file, (err, buf) => {
+      if (err) { res.writeHead(404); res.end('Non trovato'); return; }
+      const type = MIME[path.extname(file)] || 'application/octet-stream';
+      const page = type.startsWith('text/html') ? { 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': pagePolicy(buf.toString('utf8'), req.headers.host) } : {};
+      const cache = /\/(cities|vendor)\//.test(file.replace(/\\/g, '/')) ? 'public, max-age=86400' : 'no-cache';
+      res.writeHead(200, { 'Content-Type': type, 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff', ...page, ...extra });
+      res.end(buf);
+    });
+  }
+
+  const viewerOk = (t, token) => !!t && same(hashToken(token || ''), t.row.viewer_hash);
+  const orchOk = (t, token) => !!t && same(hashToken(token || ''), t.row.orch_hash);
+  const snapshotOf = t => ({ ...t.store.snapshot(), showCode: t.store.showCode, approvals: [], music: null, musicSupported: false, outdatedHooks: [],
+    office: { id: t.id, brief: publicBrief(t.row) } });
+  const sessionUrl = (id, viewer) => `${cfg.publicUrl}/s/${id}#k=${viewer}`;
+
+  // Nina saved the brief: open the client's office and mail them its link.
+  async function openSession(brief, { mail = true } = {}) {
+    const s = db.createSession({ clientName: brief.nome, company: brief.azienda, email: brief.email, project: brief.progetto, brief });
+    tenants.get(s.id);                                             // seeds the team now, so the office is ready when they click
+    const url = sessionUrl(s.id, s.viewer), summary = briefSummary(brief);
+    let mailed = false;
+    if (mail) try { mailed = (await mailer.send(sessionMail({ to: brief.email, name: brief.nome, project: brief.progetto, link: url, summary }))).sent; }
+    catch (err) { log.error('[mail] invio non riuscito:', err.message); }
+    if (mail && cfg.adminEmail) mailer.send({ to: cfg.adminEmail, subject: `Nuovo cliente Office3D: ${brief.progetto}`, text: `${summary}\n\nSessione: ${s.id}\nEmail al cliente inviata: ${mailed ? 'sì' : 'no'}` })
+      .catch(err => log.error('[mail] avviso admin non riuscito:', err.message));
+    log.log(`[office] nuova sessione ${s.id} per "${brief.progetto}" (email ${mailed ? 'inviata' : 'NON inviata'})`);
+    return { id: s.id, url, mailed };
+  }
+
+  async function onboardingChat(req, res) {
+    const body = await readJson(req);
+    const text = typeof body.text === 'string' ? body.text.trim() : '';
+    let chat = typeof body.chatId === 'string' ? db.getChat(body.chatId) : null;
+    if (!chat) {                                                   // a new conversation starts with Nina's greeting
+      const ip = ipHash(req);
+      if (db.chatsSince(ip, Date.now() - DAY) >= cfg.limits.chatsPerIpPerDay) return json(res, 429, { error: 'Oggi abbiamo già parlato parecchio! Riprova domani o scrivici a info@inkarma.it.' });
+      const id = db.createChat(ip, [{ role: 'assistant', content: GREETING }]);
+      chat = db.getChat(id);
+      if (!text) return json(res, 200, { chatId: id, reply: GREETING, done: false });
+    }
+    if (chat.session_id) return json(res, 200, { chatId: chat.id, reply: 'Abbiamo già tutto, grazie! Controlla la tua email per il link al tuo ufficio.', done: true });
+    if (!text) return json(res, 400, { error: 'Scrivi un messaggio.' });
+    if (text.length > cfg.limits.messageChars) return json(res, 400, { error: `Messaggio troppo lungo (massimo ${cfg.limits.messageChars} caratteri).` });
+    if (chat.turns >= cfg.limits.turnsPerChat) return json(res, 429, { error: 'Abbiamo parlato tanto! Scrivici a info@inkarma.it e ti ricontattiamo noi.' });
+    if (db.turnsSince(Date.now() - DAY) >= cfg.limits.turnsPerDay) return json(res, 503, { error: 'Nina è molto occupata in questo momento. Riprova più tardi.' });
+    if (!cfg.openrouter.key) return json(res, 503, { error: 'La chat non è ancora configurata.' });
+    let out;
+    try { out = await runTurn({ cfg: cfg.openrouter, messages: chat.messages, text, openSession, fetchImpl }); }
+    catch (err) { log.error('[onboarding]', err.message); return json(res, 502, { error: 'Nina ha avuto un intoppo di connessione. Riprova tra un attimo.' }); }
+    db.saveChat(chat.id, chat.messages, chat.turns + 1, out.session?.id || null);
+    return json(res, 200, { chatId: chat.id, reply: out.reply, done: !!out.session, ...(out.session ? { sessionUrl: out.session.url, mailed: out.session.mailed } : {}) });
+  }
+
+  async function hook(req, res, t) {
+    const raw = await readJson(req);
+    const agent = String(req.headers['x-office-agent'] || 'claude-code').toLowerCase();
+    const payload = normalize(/^[a-z0-9-]{1,32}$/.test(agent) ? agent : 'claude-code', raw, req.headers['x-office-event']);
+    if (payload && agent !== 'claude-code' && typeof raw.session_id === 'string') payload.session_id = raw.session_id;   // our ids stay as sent
+    for (const k of Object.keys(raw)) if (k.startsWith('office_') || k === 't3_thread' || k === 'delegated_by' || k === 'agent_task') payload && (payload[k] ??= raw[k]);
+    const member = req.headers['x-office-member']; if (payload && typeof member === 'string') payload.office_member ??= member;
+    const event = payload && t.store.ingest(payload, agent, { t3Thread: req.headers['x-office-t3-thread'] });
+    if (!event) return json(res, 400, { error: 'evento non valido' });
+    tenants.save(t);
+    tenants.broadcast(t, { type: 'event', event });
+    return json(res, 200, { ok: true, type: event.type, status: event.session?.status || null });
+  }
+
+  const server = http.createServer((req, res) => handle(req, res).catch(err => {
+    if (!err.status || err.status >= 500) log.error('[office] richiesta fallita:', err && err.message);
+    if (!res.headersSent) res.writeHead(err.status || (err instanceof SyntaxError || err instanceof URIError ? 400 : 500));
+    res.end();
+  }));
+
+  async function handle(req, res) {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    if (!addressedHere(req)) return deny(req, res, 403);
+    const url = new URL(req.url, 'http://localhost');
+    const p = url.pathname;
+
+    if (p === '/healthz') return json(res, 200, { ok: true });
+    if (req.method === 'POST' && p === '/api/onboarding/chat') return onboardingChat(req, res);
+    if (req.method === 'GET' && p === '/api/team') return json(res, 200, { reception: team.reception, members: team.members.map(({ id, name, role, intro, color, look }) => ({ id, name, role, intro, color, look })) }, { 'Cache-Control': 'public, max-age=300' });
+
+    // One client's office: /api/s/<id>/state for the page, /api/s/<id>/hook for the orchestrator.
+    const m = /^\/api\/s\/([^/]+)\/(state|hook|auth)$/.exec(p);
+    if (m) {
+      const t = SESSION_ID.test(m[1]) ? tenants.get(m[1]) : null;
+      if (m[2] === 'hook') {
+        if (req.method !== 'POST') return deny(req, res, 405);
+        if (!orchOk(t, req.headers['x-office-token'])) return deny(req, res, 401);
+        return hook(req, res, t);
+      }
+      if (req.method !== 'GET') return deny(req, res, 405);
+      if (!viewerOk(t, bearer(req))) return deny(req, res, 401);
+      if (m[2] === 'auth') { res.writeHead(204); return res.end(); }
+      return json(res, 200, snapshotOf(t));
+    }
+
+    // Admin: list offices and hand out a new orchestrator or client token (for T3 Code, phase 2).
+    if (p.startsWith('/api/admin/')) {
+      if (!cfg.adminToken || !same(bearer(req), cfg.adminToken)) return deny(req, res, 401);
+      if (req.method === 'GET' && p === '/api/admin/sessions') return json(res, 200, { sessions: db.listSessions(200) });
+      if (req.method === 'POST' && p === '/api/admin/sessions') {
+        const body = await readJson(req), checked = checkBrief(body.brief);
+        if (checked.error) return json(res, 400, { error: checked.error });
+        const s = await openSession(checked.brief, { mail: body.mail !== false });
+        const orch = db.rotateOrch(s.id); const t = tenants.open.get(s.id); if (t) t.row = db.getSession(s.id);
+        return json(res, 200, { ...s, orchestratorToken: orch, hook: `${cfg.publicUrl}/api/s/${s.id}/hook` });
+      }
+      const a = /^\/api\/admin\/sessions\/([^/]+)\/(orchestrator-token|viewer-link|stage)$/.exec(p);
+      const row = a && SESSION_ID.test(a[1]) ? db.getSession(a[1]) : null;
+      if (req.method !== 'POST' || !row) return deny(req, res, 404);
+      if (a[2] === 'orchestrator-token') { const token = db.rotateOrch(row.id); const t = tenants.open.get(row.id); if (t) t.row = db.getSession(row.id); return json(res, 200, { token, hook: `${cfg.publicUrl}/api/s/${row.id}/hook` }); }
+      if (a[2] === 'viewer-link') { const token = db.rotateViewer(row.id); const t = tenants.open.get(row.id); if (t) { t.row = db.getSession(row.id); for (const c of t.clients) c.close(4001, 'nuovo link'); } return json(res, 200, { url: sessionUrl(row.id, token) }); }
+      const body = await readJson(req);
+      if (typeof body.stage !== 'string' || !/^[a-z_-]{2,24}$/.test(body.stage)) return json(res, 400, { error: 'stage non valido' });
+      db.setStage(row.id, body.stage); const t = tenants.open.get(row.id);
+      if (t) { t.row = db.getSession(row.id); tenants.broadcast(t, { type: 'office', office: { id: t.id, brief: publicBrief(t.row) } }); }
+      return json(res, 200, { ok: true });
+    }
+    if (p.startsWith('/api/')) return deny(req, res, 404);
+    if (req.method !== 'GET' && req.method !== 'HEAD') return deny(req, res, 405);
+
+    if (p === '/vendor/three.min.js') return sendFile(req, res, THREE_JS);
+    if (p === '/' || /^\/s\/[A-Za-z0-9_-]{16,40}\/?$/.test(p)) return sendFile(req, res, path.join(WEB, 'index.html'));
+    const file = path.resolve(WEB, decodeURIComponent(p).replace(/^\/+/, ''));
+    if (!file.startsWith(WEB + path.sep) || path.basename(file).startsWith('.')) return deny(req, res, 403);
+    return sendFile(req, res, file);
+  }
+
+  // /s/<id>/ws: the client's page, holding its link's key, watches its office live.
+  const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_WS_MESSAGE, handleProtocols: protocols => protocols.has(WS_PROTOCOL) ? WS_PROTOCOL : false });
+  server.on('upgrade', (req, socket, head) => {
+    const m = /^\/s\/([A-Za-z0-9_-]{16,40})\/ws$/.exec(new URL(req.url, 'http://localhost').pathname);
+    const t = m && addressedHere(req) ? tenants.get(m[1]) : null;
+    if (!t || !viewerOk(t, wsToken(req))) { socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n'); socket.destroy(); return; }
+    wss.handleUpgrade(req, socket, head, ws => {
+      ws.isAlive = true; t.clients.add(ws); t.lastSeen = Date.now();
+      ws.on('pong', () => { ws.isAlive = true; });
+      ws.on('error', () => ws.terminate());
+      ws.on('close', () => { t.clients.delete(ws); t.lastSeen = Date.now(); });
+      ws.on('message', () => {});                                  // presence and the like: nothing to do in a hosted office
+      ws.send(JSON.stringify({ type: 'snapshot', ...snapshotOf(t) }));
+    });
+  });
+  // Keep connections alive through nginx and Cloudflare, and drop the dead ones.
+  const ping = setInterval(() => {
+    for (const ws of wss.clients) { if (!ws.isAlive) { ws.terminate(); continue; } ws.isAlive = false; try { ws.ping(); } catch (_) {} }
+    tenants.sweep();
+  }, 30_000);
+  ping.unref();
+
+  return {
+    server, tenants, openSession,
+    close() { clearInterval(ping); tenants.flush(); for (const ws of wss.clients) ws.terminate(); return new Promise(r => server.close(() => r())); },
+  };
+}

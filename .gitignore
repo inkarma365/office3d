@@ -4,3 +4,8 @@ dist/
 test-results/
 playwright-report/
 docs/video/
+
+.env
+.secrets/
+data/
+*.sqlite*

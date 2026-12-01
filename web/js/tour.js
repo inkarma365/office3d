@@ -3,11 +3,11 @@ let guideStep = -1, guideOpener = null, tourAfterCity = false, guideLayout = nul
 // `fallback` is outlined when `target` is hidden: an office with no tools or no agents yet still shows where to look.
 // `empty` replaces `body` when there are no agents, so the step never describes things that aren't on screen.
 const GUIDE_STEPS = [
-  { title: 'Every project gets a floor', body: 'Each coding agent is a character in this office, and each project has its own floor. Pick a floor here. Drag to look around; scroll or pinch to zoom.', target: '#lift' },
-  { title: 'Meet your teammates', body: 'Click an agent to see what it is doing. Thinking and Working mean it’s busy, Done means it has finished, and Needs you means it is waiting for you. No agents yet? Try the demo to meet a sample team.', target: '#panel' },
-  { title: 'Connect your coding tools', body: 'Connect each tool once. Then start a new chat in that tool and send a message. Its agent walks into your office.', target: '#connect-list', fallback: '#panel' },
-  { title: 'Know when you’re needed', body: 'An amber marker and a soft knock mean an agent is waiting for you. Click it to see what it needs, then answer here or open it in your coding app. You can replay this tour from Customize.',
-    empty: 'When an agent is waiting for you, it gets an amber marker and knocks. Click it to see what it needs. No agents yet? Try the demo to see one. You can replay this tour from Customize.',
+  { title: 'Ogni progetto ha il suo piano', body: 'Ogni membro della squadra è un personaggio di questo ufficio, e ogni progetto ha il suo piano. Scegli un piano da qui. Trascina per guardarti intorno; usa la rotella o le dita per lo zoom.', target: '#lift' },
+  { title: 'Conosci la squadra', body: 'Clicca un robot per vedere cosa sta facendo. Ragiona e Al lavoro vogliono dire che è occupato, Finito che ha terminato, Ti aspetta che aspetta te. Ancora nessuno? Prova la demo per conoscere una squadra di esempio.', target: '#panel' },
+  { title: 'Collega la squadra', body: 'Collega ogni strumento una volta sola. Poi dai un nuovo compito: il robot entra nel tuo ufficio.', target: '#connect-list', fallback: '#panel' },
+  { title: 'Sappi quando servi tu', body: 'Un segnale ambra e un leggero bussare vogliono dire che un robot ti aspetta. Cliccalo per vedere cosa gli serve, poi rispondi da qui o dall’app. Puoi rifare questo giro da Personalizza.',
+    empty: 'Quando un robot ti aspetta, compare un segnale ambra e lo senti bussare. Cliccalo per vedere cosa gli serve. Ancora nessuno? Prova la demo per vederne uno. Puoi rifare questo giro da Personalizza.',
     target: '#detail', fallback: '#panel' },
 ];
 const GUIDE_LAST = GUIDE_STEPS.length - 1;
@@ -52,9 +52,9 @@ function startGuide(step = 0) {
 function clearGuideTarget() { document.querySelectorAll('.guide-target').forEach(el => el.classList.remove('guide-target')); }
 function renderGuide() {
   clearGuideTarget(); const step = GUIDE_STEPS[guideStep], hasAgents = agents.some(a => a.kind === 'main');
-  $('#guide-step').textContent = `Office tour · ${guideStep + 1} of ${GUIDE_STEPS.length}`;
+  $('#guide-step').textContent = `Giro dell’ufficio · ${guideStep + 1} di ${GUIDE_STEPS.length}`;
   $('#guide-title').textContent = step.title; $('#guide-body').textContent = !hasAgents && step.empty || step.body;
-  $('#guide-back').hidden = guideStep === 0; $('#guide-next').textContent = guideStep === GUIDE_LAST ? 'Start using my office' : 'Next';
+  $('#guide-back').hidden = guideStep === 0; $('#guide-next').textContent = guideStep === GUIDE_LAST ? 'Inizia a usare l’ufficio' : 'Avanti';
   $('#office-guide').dataset.detail = guideStep === GUIDE_LAST && !!selected;
   if (guideStep === 0) setLiftOpen(true);
   const tab = $('#panel .tabs [data-tab="' + (guideStep === 2 ? 'custom' : 'agents') + '"]');
@@ -66,17 +66,17 @@ function renderGuide() {
   const shown = sel => { const el = sel && $(sel); return el && !el.hidden ? el : null; };
   shown(step.target) ? shown(step.target).classList.add('guide-target') : shown(step.fallback)?.classList.add('guide-target');
   const action = $('#guide-action'); action.hidden = ![1, GUIDE_LAST].includes(guideStep);
-  action.textContent = hasAgents ? (guideStep === 1 ? 'View an agent' : 'View activity') : 'Try demo';
+  action.textContent = hasAgents ? (guideStep === 1 ? 'Guarda un robot' : 'Guarda le attività') : 'Prova la demo';
   renderGuideTools(); $('#guide-title').focus();
 }
 function renderGuideTools() {
   const el = $('#guide-tools'); if (guideStep !== 2) { el.replaceChildren(); return; }
   const activeTool = el.contains(document.activeElement) ? document.activeElement.dataset.connect : null;
   if (MODE === 'demo') el.innerHTML = STATIC_WEB
-    ? '<p class="note">You’re exploring sample agents. Download the Mac app or run the bridge to watch your own sessions.</p><a class="btn" href="https://github.com/regisBafutwabo/agent-office#quick-start" target="_blank" rel="noopener">Run with your agents ↗</a>'
-    : '<p class="note">You’re exploring sample agents. Connect your own tools in your live office.</p><a class="btn" href="?tour">Go to live office</a>';
-  else if (setup.tools?.length) el.innerHTML = setup.tools.map(t => `<div class="connect-row"><span>${esc(t.name)}</span>${t.status === 'connected' ? '<span class="pill s-done">Connected</span>' : t.status === 'not-installed' ? '<span class="state">Not installed</span>' : `<button class="btn" data-connect="${t.id}"${setup.busy ? ' disabled' : ''}>${setup.busy === t.id ? 'Connecting…' : t.status === 'needs-repair' ? 'Reconnect' : 'Connect'}</button>`}</div>`).join('');
-  else el.innerHTML = '<p class="note">The Mac app has one-click connection buttons. If you run the browser office from source, follow the setup guide to connect your tools.</p><a class="btn" href="https://github.com/regisBafutwabo/agent-office/blob/main/INSTALL.md#from-source" target="_blank" rel="noopener">Open setup guide ↗</a>';
+    ? '<p class="note">Stai guardando una squadra di esempio. Scarica l’app per seguire la tua.</p><a class="btn" href="https://github.com/regisBafutwabo/agent-office#quick-start" target="_blank" rel="noopener">Provalo con la tua squadra ↗</a>'
+    : '<p class="note">Stai guardando una squadra di esempio. Collega i tuoi strumenti nell’ufficio dal vivo.</p><a class="btn" href="?tour">Vai all’ufficio dal vivo</a>';
+  else if (setup.tools?.length) el.innerHTML = setup.tools.map(t => `<div class="connect-row"><span>${esc(t.name)}</span>${t.status === 'connected' ? '<span class="pill s-done">Collegato</span>' : t.status === 'not-installed' ? '<span class="state">Non installato</span>' : `<button class="btn" data-connect="${t.id}"${setup.busy ? ' disabled' : ''}>${setup.busy === t.id ? 'Collegamento…' : t.status === 'needs-repair' ? 'Ricollega' : 'Collega'}</button>`}</div>`).join('');
+  else el.innerHTML = '<p class="note">L’app ha i pulsanti per collegare tutto con un clic. Se usi l’ufficio nel browser, segui la guida di installazione.</p><a class="btn" href="https://github.com/regisBafutwabo/agent-office/blob/main/INSTALL.md#from-source" target="_blank" rel="noopener">Apri la guida ↗</a>';
   if (activeTool) el.querySelector(`[data-connect="${activeTool}"]`)?.focus();
 }
 $('#guide-action').onclick = () => {

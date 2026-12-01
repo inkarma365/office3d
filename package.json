@@ -1,18 +1,22 @@
 {
-  "name": "agent-office",
-  "version": "0.6.1",
+  "name": "office3d",
+  "version": "0.1.0",
   "license": "MIT",
-  "description": "A 3D command center for Claude Code, Codex, Cursor, Antigravity and T3 Code.",
+  "description": "Office3D: ufficio 3D a Milano con squadra di agenti e onboarding clienti (fork di agent-office, MIT).",
   "type": "module",
-  "bin": { "agent-office": "bridge/server.js" },
   "scripts": {
-    "start": "node bridge/server.js",
-    "pages": "node scripts/build-pages.mjs",
-    "test": "node --test bridge/*.test.js scripts/*.test.mjs",
-    "test:e2e": "playwright test"
+    "start": "node server/main.js",
+    "test": "node --test server/*.test.js scripts/*.test.mjs",
+    "test:e2e": "playwright test",
+    "simulate": "node scripts/simulate.mjs",
+    "sessions": "node scripts/sessions.mjs",
+    "bake-city": "node scripts/bake-city.mjs"
   },
-  "engines": { "node": ">=18" },
+  "engines": {
+    "node": ">=22.13"
+  },
   "dependencies": {
+    "nodemailer": "^10.6.2",
     "three": "0.128.0",
     "ws": "^8.23.0"
   },

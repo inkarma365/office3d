@@ -85,7 +85,7 @@ document.querySelectorAll('.tabs [role=tab]').forEach(b => b.addEventListener('c
   if (isMobile() && was) { panel.classList.toggle('collapsed'); layout(); return; }
   panel.classList.remove('collapsed');
   document.querySelectorAll('.tabs [role=tab]').forEach(x => x.setAttribute('aria-selected', x === b));
-  ['agents','feed','custom'].forEach(k => $('#tab-' + k).hidden = k !== b.dataset.tab);
+  ['o3d','agents','feed','custom'].forEach(k => { const el = $('#tab-' + k); if (el) el.hidden = k !== b.dataset.tab; });
   layout();
 }));
 $('#view-3d').onclick = () => setView('3d'); $('#view-plan').onclick = () => setView('plan');
@@ -106,8 +106,8 @@ const OPEN_ICON = '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="
 const activityText = a => a.activity === STATUS[a.state].label ? '' : a.activity;
 function row(a) {
   const sub = a.kind === 'sub';
-  const cl = clashesOf(a)[0], flag = a.stuck && a.busy ? '↻ Going in circles · ' : cl ? `⚠ Same file as ${(cl.a === a ? cl.b : cl.a).name} · ` : '';
-  const act = flag + (a.where ? a.where + (activityText(a) ? ' · ' : '') : '') + activityText(a) + (a.pending.length ? ` · ${a.pending.length} queued` : '');
+  const cl = clashesOf(a)[0], flag = a.stuck && a.busy ? '↻ Gira a vuoto · ' : cl ? `⚠ Stesso file di ${(cl.a === a ? cl.b : cl.a).name} · ` : '';
+  const act = flag + (a.where ? a.where + (activityText(a) ? ' · ' : '') : '') + activityText(a) + (a.pending.length ? ` · ${a.pending.length} in coda` : '');
   // The group header already names the project; a subagent's type is only worth showing when it isn't its name.
   // Where a live session runs leads the second line, so a long name never pushes it out of sight.
   const meta = sub && a.subType && a.subType !== a.name ? esc(a.subType) : '';
@@ -123,7 +123,7 @@ function toolGroup(a) {
   const s = a.parent || a;
   if (viaT3(s)) return 'T3 Code';
   if (AGENT_NAMES[s.agentName]) return AGENT_NAMES[s.agentName];
-  return { desktop: 'Claude app', terminal: 'Claude Code · terminal', sdk: 'Claude Code · SDK' }[s.entrypoint] || 'Claude Code';
+  return { desktop: 'App Claude', terminal: 'Claude Code · terminale', sdk: 'Claude Code · SDK' }[s.entrypoint] || 'Claude Code';
 }
 const groupBy = () => uiPrefs.group === 'tool' ? 'tool' : 'project';
 let attentionOnly = false;
@@ -135,37 +135,37 @@ $('#roster-attention').addEventListener('click', () => { attentionOnly = !attent
 const familyRows = m => row(m) + agents.filter(s => s.parent === m).map(row).join('');
 function rosterHtml(mains) {
   const list = attentionOnly ? mains.filter(needsAttention) : mains;
-  if (attentionOnly && mains.length && !list.length) return '<div class="setup-card"><b>Nothing needs attention</b><span>All agents are running smoothly.</span></div>';
+  if (attentionOnly && mains.length && !list.length) return '<div class="setup-card"><b>Niente da guardare</b><span>La squadra lavora tranquilla.</span></div>';
   if (groupBy() === 'tool') {
     const groups = new Map();
     for (const m of list) { const g = toolGroup(m); if (!groups.has(g)) groups.set(g, []); groups.get(g).push(m); }
     return [...groups].sort((x, y) => x[0].localeCompare(y[0])).map(([g, ms]) =>
-      `<div class="group-row"><b>${esc(g)}</b><span class="fl-meta">${ms.length} agent${ms.length === 1 ? '' : 's'}</span></div>` + ms.map(familyRows).join('')).join('');
+      `<div class="group-row"><b>${esc(g)}</b><span class="fl-meta">${ms.length} robot</span></div>` + ms.map(familyRows).join('')).join('');
   }
   return floors.slice().reverse().map(f => {
     const ms = list.filter(m => m.floor === f); if (!ms.length) return '';
     const active = ms.filter(m => m.busy).length;
-    return `<button class="floor-row${f === curFloor ? ' on' : ''}" data-floor="${f.i}"><b>${esc(f.name)}</b>${floorNews(f)}<span class="fl-meta">${active ? `${active} active · ` : ''}Floor ${floorNum(f)}</span></button>`
+    return `<button class="floor-row${f === curFloor ? ' on' : ''}" data-floor="${f.i}"><b>${esc(f.name)}</b>${floorNews(f)}<span class="fl-meta">${active ? `${active} al lavoro · ` : ''}Piano ${floorNum(f)}</span></button>`
       + ms.map(familyRows).join('');
   }).join('');
 }
 
-/* "Needs you": every agent waiting on you, from any tool, oldest first, answerable right here where the tool allows. */
+/* "Ti aspetta": every agent waiting on you, from any tool, oldest first, answerable right here where the tool allows. */
 const needsEl = $('#needs'), needsList = $('#needs-list'), headsupEl = $('#headsup'), headsupList = $('#headsup-list');
 const ago = ms => { const s = Math.max(0, (Date.now() - ms) / 1000 | 0); return s < 60 ? `${s}s` : s < 3600 ? `${s / 60 | 0}m` : `${s / 3600 | 0}h`; };
 function renderNeeds() {
   const list = agents.filter(a => a.state === 'waiting' && !a.gone).sort((x, y) => (x.waitingSince || 0) - (y.waitingSince || 0));
   const html = list.map(a => {
     const s = a.parent || a, from = s.live ? whereFrom(s) : 'Demo', floor = (s.floor && s.floor.name) || '';
-    const acts = a.approval ? `<button class="btn sm primary" data-act="allow" data-id="${a.id}">Allow</button><button class="btn sm" data-act="deny" data-id="${a.id}">Deny</button>`
+    const acts = a.approval ? `<button class="btn sm primary" data-act="allow" data-id="${a.id}">Consenti</button><button class="btn sm" data-act="deny" data-id="${a.id}">Rifiuta</button>`
       : s.live && hostName(a) ? `<button class="btn sm primary" data-act="open" data-id="${a.id}">${esc(openLabel(a))}</button>` : '';
     return `<div class="need"><span class="av" style="--c:${a.color}">${faceImg(a)}${s.live ? appBadge(a, 'av-app') : ''}</span>
-      <span class="need-who"><span class="need-top"><b>${esc(a.name)}</b><span class="need-meta">${esc(from)}${floor ? ' · ' + esc(floor) : ''}</span></span><span class="need-what" title="${esc(a.activity || '')}">${esc(a.activity || 'Waiting for you')}</span></span>
-      <span class="need-age" title="Waiting this long">${a.waitingSince ? ago(a.waitingSince) : ''}</span>
-      <span class="need-acts">${acts}<button class="btn sm ghost" data-act="show" data-id="${a.id}">Show</button></span></div>`;
+      <span class="need-who"><span class="need-top"><b>${esc(a.name)}</b><span class="need-meta">${esc(from)}${floor ? ' · ' + esc(floor) : ''}</span></span><span class="need-what" title="${esc(a.activity || '')}">${esc(a.activity || 'Ti aspetta')}</span></span>
+      <span class="need-age" title="Da quanto aspetta">${a.waitingSince ? ago(a.waitingSince) : ''}</span>
+      <span class="need-acts">${acts}<button class="btn sm ghost" data-act="show" data-id="${a.id}">Mostra</button></span></div>`;
   }).join('');
   needsEl.hidden = !list.length;
-  $('#needs-title').textContent = list.length === 1 ? '1 agent needs you' : `${list.length} agents need you`;
+  $('#needs-title').textContent = list.length === 1 ? '1 robot ti aspetta' : `${list.length} robot ti aspettano`;
   if (html !== needsList._html) { needsList.innerHTML = html; needsList._html = html; }
   fitTops();
 }
@@ -174,14 +174,14 @@ function headsupItems() {
   for (const c of clashes) {
     if (c.a.gone || c.b.gone) continue;
     const floor = (c.a.floor && c.a.floor.name) || '';
-    items.push({ a: c.a, kind: 'clash', title: `⚠ ${c.file}`, meta: floor, detail: `${c.a.name} & ${c.b.name} are editing this file` });
+    items.push({ a: c.a, kind: 'clash', title: `⚠ ${c.file}`, meta: floor, detail: `${c.a.name} e ${c.b.name} stanno modificando questo file` });
   }
   for (const a of agents) {
     if (a.gone) continue;
     const s = a.parent || a, floor = (s.floor && s.floor.name) || '';
-    if (a.stuck && a.busy) items.push({ a, kind: 'stuck', title: `↻ ${a.name}`, meta: floor, detail: `${a.stuck.label} failed ${a.stuck.n}× in a row` });
+    if (a.stuck && a.busy) items.push({ a, kind: 'stuck', title: `↻ ${a.name}`, meta: floor, detail: `${a.stuck.label}: non è andato ${a.stuck.n} volte di fila` });
     if (a.kind === 'main' && a.context && ctxShare(a.context) >= CTX_WARN && !a.ctxDismissed) {
-      items.push({ a, kind: 'ctx', title: `◔ ${a.name}`, meta: floor, detail: `Memory ${Math.round(ctxShare(a.context) * 100)}% full · compacting soon`, dismiss: true });
+      items.push({ a, kind: 'ctx', title: `◔ ${a.name}`, meta: floor, detail: `Memoria piena al ${Math.round(ctxShare(a.context) * 100)}% · tra poco riassume gli appunti`, dismiss: true });
     }
   }
   return items;
@@ -192,10 +192,10 @@ function renderHeadsup() {
     const s = a.parent || a;
     return `<div class="need headsup-row s-${kind === 'ctx' ? 'idle' : 'waiting'}"><span class="av" style="--c:${a.color}">${faceImg(a)}${s.live ? appBadge(a, 'av-app') : ''}</span>
       <span class="need-who"><span class="need-top"><b>${esc(title)}</b>${meta ? `<span class="need-meta">${esc(meta)}</span>` : ''}</span><span class="need-what" title="${esc(d)}">${esc(d)}</span></span>
-      <span class="need-acts"><button class="btn sm ghost" data-act="show" data-id="${a.id}">Show</button>${dismiss ? `<button class="btn sm ghost" data-act="dismiss-ctx" data-id="${a.id}" aria-label="Dismiss memory heads-up">✕</button>` : ''}</span></div>`;
+      <span class="need-acts"><button class="btn sm ghost" data-act="show" data-id="${a.id}">Mostra</button>${dismiss ? `<button class="btn sm ghost" data-act="dismiss-ctx" data-id="${a.id}" aria-label="Chiudi l’avviso sulla memoria">✕</button>` : ''}</span></div>`;
   }).join('');
   headsupEl.hidden = !items.length;
-  $('#headsup-title').textContent = items.length === 1 ? '1 heads-up' : `${items.length} heads-ups`;
+  $('#headsup-title').textContent = items.length === 1 ? '1 avviso' : `${items.length} avvisi`;
   if (html !== headsupList._html) { headsupList.innerHTML = html; headsupList._html = html; }
   fitTops();
   return items.length;
@@ -225,10 +225,10 @@ function renderWall() {
   if (!appEl.classList.contains('wall')) return;
   const mains = agents.filter(a => a.kind === 'main' && !a.gone).sort((x, y) => WALL_ORDER[x.state] - WALL_ORDER[y.state]);
   const html = mains.map(a => { const subs = agents.filter(s => s.parent === a).length;
-    const flag = a.stuck && a.busy ? ' · ↻ Stuck' : clashesOf(a).length ? ' · ⚠ Clash' : '';
+    const flag = a.stuck && a.busy ? ' · ↻ Bloccato' : clashesOf(a).length ? ' · ⚠ Conflitto' : '';
     const repo = a.project?.key ? `${a.project.key} · ` : '';
-    return `<div class="wall-tile glass s-${a.state}" style="--c:${STATUS[a.state].hex}"><span class="light" aria-hidden="true"></span><span class="wt"><b>${esc(a.name)}</b><span>${STATUS[a.state].label}${flag} · ${esc(repo)}${esc(a.live ? toolGroup(a) : 'Demo')}${subs ? ` · ${subs} sub` : ''}</span></span></div>`; }).join('')
-    || '<div class="wall-tile glass"><span class="wt"><b>No agents yet</b><span>They show up here as soon as one starts</span></span></div>';
+    return `<div class="wall-tile glass s-${a.state}" style="--c:${STATUS[a.state].hex}"><span class="light" aria-hidden="true"></span><span class="wt"><b>${esc(a.name)}</b><span>${STATUS[a.state].label}${flag} · ${esc(repo)}${esc(a.live ? toolGroup(a) : 'Demo')}${subs ? ` · ${subs} aiutant${subs === 1 ? 'e' : 'i'}` : ''}</span></span></div>`; }).join('')
+    || '<div class="wall-tile glass"><span class="wt"><b>Ancora nessun robot</b><span>Compaiono qui appena qualcuno inizia a lavorare</span></span></div>';
   const bar = $('#wall-bar'); if (html !== bar._html) { bar.innerHTML = html; bar._html = html; }
 }
 function setWall(on) {
@@ -253,11 +253,11 @@ function renderUI() {
   const active = mains.filter(a => a.busy && a.state !== 'waiting').length;
   const repoCount = new Set(mains.map(a => a.floor)).size;
   const headsupCount = renderHeadsup();
-  $('#stats').innerHTML = `<span><b>${mains.length}</b> session${mains.length === 1 ? '' : 's'}</span>`
-    + (repoCount > 1 ? `<span><b>${repoCount}</b> repos</span>` : `<span><b>${subs}</b> subagent${subs === 1 ? '' : 's'}</span>`)
-    + `<span><b>${active}</b> active</span>`
-    + `<span class="${waiting ? 'warn' : ''}"><b>${waiting}</b> need${waiting === 1 ? 's' : ''} you</span>`
-    + (headsupCount ? `<span class="warn"><b>${headsupCount}</b> heads-up${headsupCount === 1 ? '' : 's'}</span>` : '');
+  $('#stats').innerHTML = `<span><b>${mains.length}</b> in squadra</span>`
+    + (repoCount > 1 ? `<span><b>${repoCount}</b> progetti</span>` : `<span><b>${subs}</b> aiutant${subs === 1 ? 'e' : 'i'}</span>`)
+    + `<span><b>${active}</b> al lavoro</span>`
+    + `<span class="${waiting ? 'warn' : ''}"><b>${waiting}</b> ti aspett${waiting === 1 ? 'a' : 'ano'}</span>`
+    + (headsupCount ? `<span class="warn"><b>${headsupCount}</b> avvis${headsupCount === 1 ? 'o' : 'i'}</span>` : '');
   const wc = $('#wait-count'); wc.hidden = !waiting; wc.textContent = waiting;
   const pw = $('#panel-wait'); pw.hidden = !waiting; pw.textContent = waiting;
   floors.forEach(f => drawSign(f)); renderLift(); renderNeeds(); renderWall();
@@ -269,7 +269,7 @@ const detail = $('#detail');
 // Open the card at once, so picking an agent answers right away while the camera is still on its way.
 function showCard(a) {
   selected = a; uiDirty = true; detailDirty = true; renderDetail(); detail.hidden = false;
-  $('#d-prompt').placeholder = a.kind === 'sub' ? '' : `Give ${a.name} a task`;
+  $('#d-prompt').placeholder = a.kind === 'sub' ? '' : `Dai un compito a ${a.name}`;
   fitCardOnPhone();
 }
 function select(a, focus) {
@@ -288,7 +288,7 @@ function select(a, focus) {
   detail.hidden = !selected;
   fitCardOnPhone();
   if (selected) {
-    $('#d-prompt').placeholder = selected.kind === 'sub' ? '' : `Give ${selected.name} a task`;
+    $('#d-prompt').placeholder = selected.kind === 'sub' ? '' : `Dai un compito a ${selected.name}`;
     if (focus) { const p = worldPos(selected); goal.target.x = p.x; goal.target.z = p.z; if (view === '3d') goal.radius = Math.min(goal.radius, 15); }
   } else if (follow) setFollow(false);
   if (guideStep === 1 || guideStep === 3) {
@@ -300,23 +300,23 @@ function renderDetail() {
   const a = selected; if (!a) return; detailDirty = false;
   const av = $('#d-av'); av.style.setProperty('--c', a.color); av.innerHTML = faceImg(a) + (a.live ? appBadge(a, 'av-app') : '');
   $('#d-name').textContent = a.name;
-  $('#d-sub').textContent = `Floor ${floorNum(a.floor)} · ` + (a.kind === 'sub' ? `${a.subType} subagent of ${a.parent.name}` : a.live ? `${a.cwd} · ${whereFrom(a)}` : `~/Documents/${a.project.key}`) + (a.where ? ` · ${a.where}` : '');
+  $('#d-sub').textContent = `Piano ${floorNum(a.floor)} · ` + (a.kind === 'sub' ? `aiuta ${a.parent.name} (${a.subType})` : a.role || (a.live ? a.project.key : `~/Documents/${a.project.key}`)) + (a.where ? ` · ${a.where}` : '');
   $('#d-sub').title = $('#d-sub').textContent; $('#d-name').title = a.name;   // the card cuts long paths and names short
   const pill = $('#d-pill'); pill.className = 'pill s-' + a.state; pill.textContent = STATUS[a.state].label;
-  $('#d-activity').textContent = activityText(a) + (a.pending.length ? ` (${a.pending.length} task${a.pending.length > 1 ? 's' : ''} queued)` : '');
+  $('#d-activity').textContent = activityText(a) + (a.pending.length ? ` (${a.pending.length} compit${a.pending.length > 1 ? 'i' : 'o'} in coda)` : '');
   $('#d-activity').hidden = !$('#d-activity').textContent;
   const perm = $('#d-perm'); perm.hidden = !a.approval; $('#d-activity').hidden = !!a.approval;
-  const alerts = clashesOf(a).map(c => `<div>⚠ <b>${esc((c.a === a ? c.b : c.a).name)}</b> is also editing <code>${esc(c.file)}</code>. One may overwrite the other's work.</div>`);
-  if (a.stuck && a.busy) alerts.unshift(`<div>↻ <b>Going in circles:</b> <code>${esc(a.stuck.label)}</code> failed ${a.stuck.n} times without once working. It may need a hint from you.</div>`);
+  const alerts = clashesOf(a).map(c => `<div>⚠ Anche <b>${esc((c.a === a ? c.b : c.a).name)}</b> sta modificando <code>${esc(c.file)}</code>. Uno dei due potrebbe sovrascrivere il lavoro dell’altro.</div>`);
+  if (a.stuck && a.busy) alerts.unshift(`<div>↻ <b>Gira a vuoto:</b> <code>${esc(a.stuck.label)}</code> non è andato per ${a.stuck.n} volte di fila. Forse gli serve un suggerimento da te.</div>`);
   const al = $('#d-alert'); al.hidden = !alerts.length; al.innerHTML = alerts.join('');
   const ctx = a.kind === 'main' && a.context, cx = $('#d-ctx'); cx.hidden = !ctx;
   if (ctx) { const k = ctxShare(ctx); cx.style.setProperty('--c', ctxColor(ctx)); $('#d-ctx-bar').style.width = `${Math.round(k * 100)}%`;
-    $('#d-ctx-text').textContent = `${kTok(ctx.used)} of ${kTok(ctx.max)} · ${Math.round(k * 100)}%`; }
+    $('#d-ctx-text').textContent = `${kTok(ctx.used)} su ${kTok(ctx.max)} · ${Math.round(k * 100)}%`; }
   renderGlance(a);
   const mem = $('#d-mem'), desk = a.kind === 'main' ? deskOf(a) : emptyDesk(); mem.hidden = !desk.dayCount && !desk.moments.length;
   if (!mem.hidden) {
-    $('#d-mem-sum').textContent = `Desk memories · ${desk.dayCount} day${desk.dayCount === 1 ? '' : 's'} here · ${desk.merges} merge${desk.merges === 1 ? '' : 's'}`;
-    $('#d-mem-list').innerHTML = desk.moments.map(m => `<li><time>${new Date(m.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</time><span>${esc(momentText(m))}</span></li>`).join('');
+    $('#d-mem-sum').textContent = `Ricordi della scrivania · ${desk.dayCount} giorn${desk.dayCount === 1 ? 'o' : 'i'} qui · ${desk.merges} consegn${desk.merges === 1 ? 'a' : 'e'}`;
+    $('#d-mem-list').innerHTML = desk.moments.map(m => `<li><time>${new Date(m.at).toLocaleDateString('it-IT', { month: 'short', day: 'numeric' })}</time><span>${esc(momentText(m))}</span></li>`).join('');
   }
   if (a.approval) { $('#d-perm-tool').textContent = a.approval.tool; $('#d-perm-cmd').textContent = a.approval.cmd || a.approval.tool; }
   $('#d-defer').hidden = !(a.approval && a.approval.live);
@@ -329,8 +329,7 @@ function renderDetail() {
   // While a held request shows Allow/Deny, the note would only contradict it.
   const note = $('#d-note'); note.hidden = !a.live || !!(a.approval && a.approval.live);
   if (!note.hidden) { const w = a.state === 'waiting'; note.classList.toggle('warn', w);
-    const src = a.parent || a, app = viaT3(a) ? 'T3 Code' : AGENT_NAMES[src.agentName] || `Claude Code (${(ENTRY[src.entrypoint] || 'Claude Code').toLowerCase()})`;
-    note.textContent = w ? `Answer this in ${app}.` : `Watching this session live. Reply to it in ${app}.`; }
+    note.textContent = w ? 'Aspetta una risposta per andare avanti.' : 'Lo stai guardando al lavoro dal vivo.'; }
 }
 // The card shows the agent's chat; its hook events sit one tab over, under Activity.
 let detailTab = 'chat';
@@ -346,7 +345,7 @@ function renderChat(a) {
   if (el.dataset.sig === sig) return;                       // unchanged: keep the reader's scroll position
   el.dataset.sig = sig;
   el.innerHTML = m.length ? m.map(x => `<li class="${x.role === 'user' ? 'user' : 'assistant'}">${esc(x.text)}</li>`).join('')
-    : `<li class="empty">${a.kind === 'sub' ? `Subagents work out of sight and report back to ${esc(a.parent.name)}. See Activity for what they did.` : 'The chat shows up here after the next message.'}</li>`;
+    : `<li class="empty">${a.kind === 'sub' ? `Gli aiutanti lavorano dietro le quinte e riferiscono a ${esc(a.parent.name)}. In Attività vedi cosa hanno fatto.` : 'I messaggi compaiono qui al prossimo scambio.'}</li>`;
   el.scrollTop = el.scrollHeight;
 }
 // Demo agents keep a short chat of their own so the card looks the same as a live one.
@@ -364,7 +363,7 @@ $('#d-defer').onclick = () => decide(selected, 'defer');
 $('#d-form').addEventListener('submit', e => {
   e.preventDefault(); const inp = $('#d-prompt'), text = inp.value.trim(); if (!text || !selected || selected.kind !== 'main') return;
   selected.pending.push(text); inp.value = ''; if (selected.wake) selected.wake();
-  toast(`Queued for ${selected.name}: “${text}”`); uiDirty = true; detailDirty = true;
+  toast(`In coda per ${selected.name}: “${text}”`); uiDirty = true; detailDirty = true;
 });
 // Following only steers the camera across the floor in view, so it first goes to where the agent is: its floor or the roof.
 const placeOf = a => a.onRoof ? 'roof' : a.floor;
@@ -386,9 +385,9 @@ $('#d-follow').onclick = () => setFollow(!follow);
 $('#d-open').onclick = () => selected && openHost(selected);
 $('#d-spawn').onclick = async () => {
   const a = selected; if (!a || a.kind !== 'main') return;
-  emit(a, 'PreToolUse', 'Task · general-purpose (started by you)'); toolCalls++;
-  const ok = await runSub(a, 'General', `Help ${a.name}: ${a.activity}`);
-  if (!ok) toast('Every seat is taken right now');
+  emit(a, 'PreToolUse', 'Delega · aiutante generico (chiamato da te)'); toolCalls++;
+  const ok = await runSub(a, 'Generico', `Aiuta ${a.name}: ${a.activity}`);
+  if (!ok) toast('Al momento tutti i posti sono occupati');
 };
 
 /* toasts */
@@ -409,7 +408,7 @@ function toast(msg, action, fn, who, mood, approvalId) {
   for (const [label, run, primary] of actions) { const b = document.createElement('button'); b.className = primary ? 'btn primary' : 'btn'; b.textContent = label; b.onclick = () => { run(); el.remove(); }; el.appendChild(b); }
   if (actions.length) el.dataset.keep = '1';
   if (who || actions.length) {                                      // agent news and toasts that wait 45 s: let you dismiss them now
-    const x = document.createElement('button'); x.className = 'toast-x'; x.type = 'button'; x.setAttribute('aria-label', 'Close'); x.textContent = '✕';
+    const x = document.createElement('button'); x.className = 'toast-x'; x.type = 'button'; x.setAttribute('aria-label', 'Chiudi'); x.textContent = '✕';
     x.onclick = () => el.remove(); el.appendChild(x);
   }
   if (approvalId) { el.dataset.approval = approvalId; el.setAttribute('role', 'alert'); }
@@ -423,6 +422,7 @@ function toast(msg, action, fn, who, mood, approvalId) {
 function buildCityChoices() {
   $('#gangnam-skyline').hidden = cityKey !== 'gangnam';
   $('#sf-skyline').hidden = $('#sf-bridge').hidden = cityKey !== 'sf';
+  $('#milan-duomo').hidden = cityKey !== 'milan';
   for (const selector of ['#cities', '#city-choices']) {
     if (!$(selector).children.length) $(selector).innerHTML = Object.entries(CITIES).map(([id, label]) => `<button class="theme-card city-card" data-city="${id}">${label}</button>`).join('');
     $(selector).querySelectorAll('[data-city]').forEach(b => { b.setAttribute('aria-pressed', b.dataset.city === cityKey); b.removeAttribute('aria-busy'); b.onclick = () => setCity(b.dataset.city); });
@@ -435,12 +435,13 @@ $('#gangnam-skyline').onclick = () => {
 $('#sf-bridge').onclick = () => {
   setFollow(false); goRoofView(); camera.fov = 55; camera.updateProjectionMatrix(); goal.phi = 1.50; goal.theta = 1.05; goal.radius = 65; goal.target.x = -10; goal.target.z = 17;
 };
+$('#milan-duomo').onclick = () => { setFollow(false); viewMilanDuomo(); };
 $('#sf-skyline').onclick = () => {
   setFollow(false); goRoofView(); camera.fov = 55; camera.updateProjectionMatrix(); goal.phi = 1.54; goal.theta = -.14; goal.radius = 55;
 };
-const TYPED_NAME_MAX = 18, TYPED_NAME_FULL = `Names can be up to ${TYPED_NAME_MAX} characters.`;
+const TYPED_NAME_MAX = 18, TYPED_NAME_FULL = `Il nome può avere al massimo ${TYPED_NAME_MAX} caratteri.`;
 function buildCustomize() {
-  const autoCard = `<button class="theme-card" data-key="auto" aria-pressed="${sceneKey === 'auto'}" title="Follows your clock: daylight from 8 to 17, golden hour at dawn and dusk, night from 20"><span class="sw">${['loft', 'golden', 'night'].map(k => `<i style="background:${SCENES[k].skyTop}"></i>`).join('')}</span>Auto (your time)</button>`;
+  const autoCard = `<button class="theme-card" data-key="auto" aria-pressed="${sceneKey === 'auto'}" title="Segue il tuo orologio: giorno dalle 8 alle 17, luce calda all’alba e al tramonto, notte dalle 20"><span class="sw">${['loft', 'golden', 'night'].map(k => `<i style="background:${SCENES[k].skyTop}"></i>`).join('')}</span>Automatica (la tua ora)</button>`;
   $('#themes').innerHTML = autoCard + Object.entries(SCENES).map(([k, T]) => `<button class="theme-card" data-key="${k}" aria-pressed="${k === sceneKey}"><span class="sw"><i style="background:${T.floor}"></i><i style="background:${T.fabric}"></i><i style="background:${T.fabric2}"></i><i style="background:${T.felt1}"></i></span>${T.label}</button>`).join('');
   $('#themes').querySelectorAll('.theme-card').forEach(b => b.onclick = () => { applyScene(b.dataset.key); uiPrefs.theme = b.dataset.key; saveUi(); });
   buildCityChoices();
@@ -450,19 +451,19 @@ function buildCustomize() {
   const sw = (a, key, label, colors, cur) => `<div class="swatches" role="group" aria-label="${label}">${colors.map(c => { const n = COLOR_NAMES[c.toUpperCase()] || c; return `<button type="button" style="--c:${c}" data-look="${key}" data-v="${c}" aria-label="${n}" title="${n}" aria-pressed="${c === cur}"></button>`; }).join('')}</div>`;
   $('#cust-empty').hidden = mains.length > 0;
   box$.innerHTML = mains.map(a => `<details class="cust-agent" data-id="${a.id}"${open.has(a.id) ? ' open' : ''}>
-      <summary><span class="av" style="--c:${a.color}">${faceImg(a)}${a.live ? appBadge(a, 'av-app') : ''}</span><span class="cust-name"><b>${esc(a.name)}</b><span class="proj">~/${esc(a.project.key)} · floor ${floorNum(a.floor)}</span></span></summary>
+      <summary><span class="av" style="--c:${a.color}">${faceImg(a)}${a.live ? appBadge(a, 'av-app') : ''}</span><span class="cust-name"><b>${esc(a.name)}</b><span class="proj">${esc(a.project.key)} · piano ${floorNum(a.floor)}</span></span></summary>
       <div class="cust-body">
-        <label class="field">Name <input type="text" id="name-${a.id}" data-field="name" value="${esc(a.name)}" maxlength="${TYPED_NAME_MAX}" aria-describedby="name-hint-${a.id}"></label>
+        <label class="field">Nome <input type="text" id="name-${a.id}" data-field="name" value="${esc(a.name)}" maxlength="${TYPED_NAME_MAX}" aria-describedby="name-hint-${a.id}"></label>
         <p class="field-hint" id="name-hint-${a.id}" aria-live="polite"></p>
-        <label class="field">Works at <select id="pref-${a.id}" data-field="pref">${Object.entries(PREFS).map(([k, v]) => `<option value="${k}"${k === a.pref ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
-        <p class="field-hint">Takes effect from its next task.</p>
-        <span class="lbl">Body</span>${seg(a, 'body', BODIES)}
-        ${uiPrefs.crew === 'pets' ? `<span class="lbl">Animal</span>${seg(a, 'species', ANIMALS)}` : `<span class="lbl">Face</span>${seg(a, 'face', FACE_STYLES)}`}
-        <span class="lbl">Color</span>${sw(a, 'color', 'Color', PALETTE, a.color)}
-        <span class="lbl">Trim</span>${sw(a, 'trim', 'Trim', TRIM_COLORS, a.look.trim)}
-        <span class="lbl">Accessory color</span>${sw(a, 'accent', 'Accessory color', ACCENT_COLORS, a.look.accent)}
-        <span class="lbl">Accessories</span><div class="acc-chips">${Object.entries(ACCESSORIES).map(([k, v]) => `<button type="button" data-look="accessories" data-v="${k}" aria-pressed="${a.look.accessories.includes(k)}">${v}</button>`).join('')}</div>
-        <div class="cust-actions"><button type="button" class="btn sm" data-act="random">Randomize look</button><button type="button" class="btn sm" data-act="tune">Play done tune</button></div>
+        <label class="field">Dove lavora <select id="pref-${a.id}" data-field="pref">${Object.entries(PREFS).map(([k, v]) => `<option value="${k}"${k === a.pref ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+        <p class="field-hint">Vale dal prossimo compito.</p>
+        <span class="lbl">${uiPrefs.crew === 'pets' ? 'Corpo' : 'Modello'}</span>${seg(a, 'body', BODIES)}
+        ${uiPrefs.crew === 'pets' ? `<span class="lbl">Animale</span>${seg(a, 'species', ANIMALS)}` : `<span class="lbl">Faccia</span>${seg(a, 'face', FACE_STYLES)}`}
+        <span class="lbl">Colore</span>${sw(a, 'color', 'Colore', PALETTE, a.color)}
+        <span class="lbl">Finiture</span>${sw(a, 'trim', 'Finiture', TRIM_COLORS, a.look.trim)}
+        <span class="lbl">Colore degli accessori</span>${sw(a, 'accent', 'Colore degli accessori', ACCENT_COLORS, a.look.accent)}
+        <span class="lbl">Accessori</span><div class="acc-chips">${Object.entries(ACCESSORIES).map(([k, v]) => `<button type="button" data-look="accessories" data-v="${k}" aria-pressed="${a.look.accessories.includes(k)}">${v}</button>`).join('')}</div>
+        <div class="cust-actions"><button type="button" class="btn sm" data-act="random">Aspetto a caso</button><button type="button" class="btn sm" data-act="tune">Ascolta il suo motivetto</button></div>
       </div></details>`).join('');
 }
 // One set of listeners for the creator; the list re-renders as agents come and go.
@@ -492,7 +493,7 @@ $('#cust-agents').addEventListener('input', e => {
 $('#cust-agents').addEventListener('change', e => {
   if (e.target.dataset.field !== 'pref') return;
   const a = agents.find(x => x.id === e.target.closest('details').dataset.id); if (!a) return;
-  a.pref = e.target.value; saveAgentPrefs(a); toast(`${a.name} will work at: ${PREFS[a.pref].toLowerCase()} from its next task`);
+  a.pref = e.target.value; saveAgentPrefs(a); toast(`${a.name} lavorerà qui: ${PREFS[a.pref].toLowerCase()}, dal prossimo compito`);
 });
 function setShowLabels(v) { showLabels = v; $('#opt-labels').checked = v; }
 function setGridVisible(v) { grid.visible = v; $('#opt-grid').checked = v; }

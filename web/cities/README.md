@@ -7,13 +7,36 @@ Data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), a
 To change an address, edit `CITIES` in `scripts/bake-city.mjs`, then run from the repository root with Node 18 or newer:
 
 ```sh
-node scripts/bake-city.mjs          # both cities
-node scripts/bake-city.mjs gangnam  # one city
+node scripts/bake-city.mjs          # every city
+node scripts/bake-city.mjs milan    # one city
 ```
 
 Set `OVERPASS_URL` to use another public Overpass interpreter if the default endpoint is unavailable. The bake logs building counts, byte sizes, explicit height coverage, level-derived heights, and 15 m defaults. Commit the regenerated JSON files.
 
 Coordinates are meters east (+x) and south (+z), rounded to 0.1 m. Each building has `h` (meters) and `rings` (outer footprint, followed by courtyard holes). The query covers 4.4 km square for SF and 1.2 km square for Gangnam, configured by `CITY_RADIUS_M` in the bake script; complete footprints crossing its edge are retained. Footprints within 25 m of the origin are excluded to leave room for the office tower.
+
+## Milan landmark reconstructions
+
+The Milan snapshot is centred on Piazza del Duomo (45.4642, 9.1900) with a 1.2 km radius (2.4 km square, the historic centre inside the Navigli ring). Since this bake, every record carries `heightSource` (`height`, `levels` or `default`). Only 2.9% of Milan's footprints have a height tag and 51.6% fall back to 15 m, so the runtime treats **only** `default` entries as art direction: 4–9 m for kiosks and courtyard sheds, 12–22 m for small footprints, 18–27 m for the 5–7 storey palazzi. Mapped and level-derived heights are never changed, and the JSON is untouched. The UI labels the result **“Stylized landmarks · estimated heights”**.
+
+The fictional office is a tower off Via Torino at 45.46195, 9.18782, about 390 m south-west of the cathedral. It looks across the rooftops at the facade and south flank. Street level is 82.8 m below floor 18 (18 floors × 4.6 m, `CITY_GROUND_Y.milan`), so the office stands well above the ~25 m centre. Other cities keep their −150 m. Footprints within 25 m of the office are omitted.
+
+Hand-modelled, original geometry. No downloaded imagery or meshes. Positions and headings come from the OSM footprints. Dimensions are approximate interpretations:
+
+| Landmark | Latitude, longitude | Height | Notes |
+| --- | --- | ---: | --- |
+| Duomo di Milano | 45.464186, 9.191612 | 108.5 m | OSM footprint 156 × 89 m, axis ≈ E–W. Five stepped aisles, transept, polygonal apse, gabled nave and transept roofs, pink-white Candoglia facade with six pinnacled buttresses and five portals, about 170 spires and pinnacles, flying buttresses, the octagonal tiburio and the main spire with the gilded Madonnina |
+| Galleria Vittorio Emanuele II | 45.465609, 9.190008 (octagon) | 47 m | Glass barrel vaults with iron ribs over the cross-shaped OSM arcade, octagonal glass dome, triumphal arches on Piazza del Duomo and Piazza della Scala. The flanking palazzi are the OSM buildings |
+| Torre Velasca | 45.459881, 9.190696 | 106 m | OSM footprint 28 × 46 m, rotated 44°. Pink concrete shaft, ribs that splay on struts to carry the overhanging top block, sloped roof |
+| Grattacielo Pirelli | 45.484796, 9.201170 | 127.1 m | OSM way 89444196. Lozenge plan 70.5 × 18.6 m, curtain wall, floating roof |
+| Torre UniCredit | 45.483769, 9.189929 | 231 m (spire) | OSM way 166918105 (roof 152 m in OSM). Curved blade, concave side toward Piazza Gae Aulenti, spire |
+| Bosco Verticale (Torre E / Torre D) | 45.485717, 9.190492 / 45.486014, 9.189965 | 111 m / 76 m | OSM ways 179244688 / 179244686. Staggered balconies planted with trees |
+
+Context towers use the OSM height tags as plain glass volumes: Torre Diamante (140 m), Torre Solaria (143 m), Palazzo Lombardia (161.3 m), Gioia 22 (121 m), Torre Breda (117 m), UniCredit B and C (100 / 50 m) and Torre Allianz (209.2 m). The Vittorio Emanuele II monument replaces its 2 m OSM plinth. Beyond the snapshot, about 2,400 deterministic scenic blocks (17–68 m, aligned with the radial streets) fill a ring out to 3.4 km. They are not OSM records. They avoid the parks, the Darsena and the landmarks. Ground cover uses simplified OSM outlines of Parco Sempione, Giardini Montanelli, Parco delle Basiliche, Guastalla, Formentano, Ravizza, the Darsena and the piazza paving, cut as holes in one ground mesh so no two surfaces share a plane.
+
+The palazzi use original canvas facades (ochre, giallo Milano, terracotta, salmon and cream stucco with green or brown louvred shutters, wrought-iron balconies and roller-blind 1950s–60s blocks) and terracotta or grey roofs through vertex colours. The facade texture is aligned to each roof line, so every building gets its cornice. At night windows light up and the Duomo is floodlit. Milan does not place red aviation dots: the only tall roofs near the office are the Madonnina and Velasca. Fog spans 900–6,500 m with a 7,500 m far plane.
+
+Draw calls: three stucco batches (mapped city plus the scenic ring), Duomo marble, the tower atlas and one trim/ground batch. That makes six city meshes plus the office tower (SF: eight, Gangnam: eleven). Geometry is about 248k triangles / 31 MiB (SF: 480k / 44.6 MiB). Screenshots: `docs/images/milan-*.png`.
 
 ## Gangnam landmark reconstructions
 
@@ -55,6 +78,7 @@ The bridge, coastline, water and hills share the structural-trim batch through v
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | San Francisco | 11,054 | 2,282,586 | 7,594 (68.7%) | 431 | 3,029 | 2026-09-28 13:44:36 |
 | Gangnam | 1,643 | 147,090 | 235 (14.3%) | 18 | 1,390 | 2026-09-28 12:01:57 |
+| Milan | 4,176 | 976,909 | 121 (2.9%) | 1,901 | 2,154 | 2026-12-01 03:32:18 |
 
 Gangnam is missing useful height data for 84.6% of its footprints, so most buildings use 15 m. VWorld or another height source could improve this later. San Francisco was refreshed from Overpass for the expanded area; timestamps above are the source data dates.
 

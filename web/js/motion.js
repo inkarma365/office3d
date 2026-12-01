@@ -19,8 +19,8 @@ function walkTo(a, s) {
   const pts = from ? [new THREE.Vector2(start.x, start.z)] : [];
   pts.push(...route(start.x, start.z, end.x, end.z));
   if (end.x !== s.x || end.z !== s.z) pts.push(new THREE.Vector2(s.x, s.z));
-  a.path = pts; a.spot = null; a.dest = s; a.where = 'Walking'; a.laptop.visible = false; uiDirty = true;
-  return new Promise(r => { a.arrive = () => { a.sprint = null; if (a.cafe !== s) a.cafe = null; a.spot = s; a.dest = null; a.arrivedAt = performance.now(); a.where = s.type ? (s === a.home && a.kind === 'main' ? 'Own desk' : PLACE[s.type]) : ''; uiDirty = true; detailDirty = true; updateScreen(a); r(); }; });
+  a.path = pts; a.spot = null; a.dest = s; a.where = 'In cammino'; a.laptop.visible = false; uiDirty = true;
+  return new Promise(r => { a.arrive = () => { a.sprint = null; if (a.cafe !== s) a.cafe = null; a.spot = s; a.dest = null; a.arrivedAt = performance.now(); a.where = s.type ? (s === a.home && a.kind === 'main' ? 'La sua scrivania' : PLACE[s.type]) : ''; uiDirty = true; detailDirty = true; updateScreen(a); r(); }; });
 }
 function chooseWorkspot(a) {
   const away = () => { const f = freeSpots(LOUNGE_WORK, a.floor); return f.length ? pick(f) : null; };
@@ -80,7 +80,7 @@ function chooseIdle(fl, a) {
 /* ---------- the café counter: idle agents sit together and chat ---------- */
 // Stools are also laptop seats and overflow homes, so a break there is told apart by a.cafe: the stool it took for a break.
 const CAFE_ODDS = .22, CAFE_JOIN = .8;                             // a break starts at the counter now and then, and joins whoever is there
-const CHAT_WORDS = ['heh', 'haha', 'mhm', 'ooh', 'lol', 'hmm', 'ha!', 'no way', '♪', 'right?'];
+const CHAT_WORDS = ['eh eh', 'ahah', 'mhm', 'ooh', 'lol', 'mmh', 'ah!', 'ma dai', '♪', 'vero?'];
 const atCafe = a => a.kind === 'main' && !!a.cafe && a.spot === a.cafe && !a.path.length && !a.busy && !a.onRoof && !a.leaving && !a.exiting;
 const cafeGoers = (fl, a) => agents.filter(x => x !== a && x.floor === fl && x.cafe && !x.busy && (x.spot === x.cafe || x.dest === x.cafe));
 function updateCafe(sdt) {
@@ -107,7 +107,7 @@ function updateCafe(sdt) {
       const dx = to.reduce((n, x) => n + x.spot.x, 0) / to.length - a.spot.x, dz = to.reduce((n, x) => n + x.spot.z, 0) / to.length - a.spot.z;
       a.chatYaw = Math.hypot(dx, dz) < .1 ? null : lerpAngle(yawOf(a.spot.face), Math.atan2(dx, dz), .8);   // the middle stool in a pause: to the counter
       a.chat = a === c.speaker ? 'talk' : 'listen';
-      cafeSays(a, 'Chatting at the café counter');
+      cafeSays(a, 'Chiacchiera al bancone del bar');
     }
   }
 }
@@ -116,25 +116,25 @@ function cafeSays(a, activity) { if (a.activity !== activity) setState(a, a.stat
 /* ---------- behaviour ---------- */
 function makePlan(p) {
   const f1 = pick(p.files), f2 = pick(p.files.filter(f => f !== f1));
-  const s = [{ t:'think', label:'Planning the change' }, { t:'tool', tool:'Read', arg:f1 }, { t:'tool', tool:'Grep', arg:`"${pick(p.greps)}"` }];
+  const s = [{ t:'think', label:'Pianifica la modifica' }, { t:'tool', tool:'Read', arg:f1 }, { t:'tool', tool:'Grep', arg:`"${pick(p.greps)}"` }];
   if (Math.random() < .45) s.push({ t:'spawn', type: pick(['Explore','Explore','Plan']), task: pick(p.subTasks) });
-  s.push({ t:'think', label:'Choosing an approach' }, { t:'tool', tool:'Edit', arg:f1 });
+  s.push({ t:'think', label:'Sceglie come procedere' }, { t:'tool', tool:'Edit', arg:f1 });
   if (Math.random() < .55) s.push({ t:'tool', tool:'Edit', arg:f2 });
   s.push({ t:'tool', tool:'Bash', arg: pick(p.cmds) });
   if (Math.random() < .42) s.push({ t:'tool', tool:'Bash', arg: pick(p.risky), perm:true });
-  s.push({ t:'think', label:'Writing a summary' });
+  s.push({ t:'think', label:'Scrive un riepilogo' });
   return s;
 }
 function askPermission(a, tool, cmd) {
   return new Promise(res => { a.approval = { tool, cmd, deadline: simTime + 30, resolve: v => { a.approval = null; uiDirty = true; detailDirty = true; res(v); } }; uiDirty = true; detailDirty = true; });
 }
 async function doTool(a, ws, tool, arg) {
-  const label = `${tool} ${arg}`;
+  const label = `${toolVerb(tool)} ${arg}`;
   emit(a, 'PreToolUse', label); toolCalls++;
   const toLibrary = (tool === 'Read' || tool === 'Grep' || tool === 'Glob') && Math.random() < (a.kind === 'sub' ? .6 : .25);
   if (toLibrary && a.spot && a.spot.type === 'library') { /* already there */ }
-  else if (toLibrary) { const s = freeSpots(['library'], a.floor); if (s.length) { setState(a, 'working', `→ Library: ${tool}`); await walkTo(a, pick(s)); } }
-  else if (a.spot !== ws) { setState(a, 'working', 'Back to work'); await walkTo(a, ws); }
+  else if (toLibrary) { const s = freeSpots(['library'], a.floor); if (s.length) { setState(a, 'working', `→ Biblioteca: ${toolVerb(tool).toLowerCase()}`); await walkTo(a, pick(s)); } }
+  else if (a.spot !== ws) { setState(a, 'working', 'Torna al lavoro'); await walkTo(a, ws); }
   a.pose = a.spot && a.spot.type === 'library' ? 'read' : 'type';
   setState(a, 'working', label);
   const bash = tool === 'Bash', long = bash && /test|build|e2e/.test(arg);
@@ -142,7 +142,7 @@ async function doTool(a, ws, tool, arg) {
   if (bash) a.run = { at: Date.now() };
   if (bash && Math.random() < .18) for (const n = Math.random() < .3 ? 3 : 1; fails < n; fails++) {
     await wait(rand(2, 3.5)); emit(a, 'PostToolUseFailure', label); noteWork(a, { tool, summary: arg, failed: true }); react(a, { kind: 'soot' }, Date.now(), arg);
-    a.pose = 'think'; setState(a, 'thinking', `${tool} failed, rethinking`); await wait(rand(1.5, 2.5)); a.pose = 'type'; setState(a, 'working', label);
+    a.pose = 'think'; setState(a, 'thinking', 'Non è andata, ci ripensa'); await wait(rand(1.5, 2.5)); a.pose = 'type'; setState(a, 'working', label);
   }
   await wait(long ? rand(8, 12) : rand(2.2, 4));
   if (bash) { a.run = null; const ms = long ? rand(25000, 95000) : 0; react(a, outcomeOf({ tool }, fails, ms), Date.now(), arg, ms); }
@@ -158,38 +158,38 @@ async function mainLoop(a) {
     const prompt = fromUser ? a.pending.shift() : pick(a.project.prompts);
     const ws = chooseWorkspot(a);
     a.busy = true;
-    if (a.spot !== ws) { setState(a, 'working', `Heading to the ${ws === a.home ? 'desk' : PLACE[ws.type].toLowerCase()}`); await walkTo(a, ws); }
-    a.pose = 'think'; emit(a, 'UserPromptSubmit', `"${prompt}"${fromUser ? ' · from you' : ''}`); chatPush(a, 'user', prompt);
+    if (a.spot !== ws) { setState(a, 'working', `In cammino verso: ${ws === a.home ? 'la sua scrivania' : PLACE[ws.type].toLowerCase()}`); await walkTo(a, ws); }
+    a.pose = 'think'; emit(a, 'UserPromptSubmit', `"${prompt}"${fromUser ? ' · da te' : ''}`); chatPush(a, 'user', prompt);
     setState(a, 'thinking', prompt); await wait(rand(2, 3.5));
     for (const st of makePlan(a.project)) {
       if (st.t === 'think') {
-        if (a.spot !== ws) { setState(a, 'working', 'Back to work'); await walkTo(a, ws); }
+        if (a.spot !== ws) { setState(a, 'working', 'Torna al lavoro'); await walkTo(a, ws); }
         a.pose = 'think'; setState(a, 'thinking', st.label); await wait(rand(1.6, 3)); continue;
       }
       if (st.t === 'spawn') {
-        emit(a, 'PreToolUse', `Task · ${st.type}: ${st.task}`); toolCalls++;
+        emit(a, 'PreToolUse', `Delega · ${st.type}: ${st.task}`); toolCalls++;
         if (a.spot !== ws) await walkTo(a, ws);
-        a.pose = 'think'; setState(a, 'working', `Waiting on ${st.type} subagent`);
+        a.pose = 'think'; setState(a, 'working', `Aspetta un aiutante (${st.type})`);
         const ok = await runSub(a, st.type, st.task);
-        emit(a, 'PostToolUse', ok ? `Task · ${st.type} returned` : 'Task · no free seat, skipped'); continue;
+        emit(a, 'PostToolUse', ok ? `Delega · ${st.type} ha riferito` : 'Delega · nessun posto libero, saltata'); continue;
       }
       if (st.perm) {
-        a.pose = 'raise'; setState(a, 'waiting', `Wants to run ${st.tool}`); emit(a, 'Notification', `Permission needed · ${st.tool} ${st.arg}`);
-        toast(`${a.name} on floor ${floorNum(a.floor)} wants to run ${st.arg}`, 'Review', () => select(a, true));
+        a.pose = 'raise'; setState(a, 'waiting', `Chiede il permesso: ${toolVerb(st.tool)}`); emit(a, 'Notification', `Serve il permesso · ${toolVerb(st.tool)} ${st.arg}`);
+        toast(`${a.name} al piano ${floorNum(a.floor)} chiede di eseguire ${st.arg}`, 'Vedi', () => select(a, true));
         const v = await askPermission(a, st.tool, st.arg);
-        if (v === 'deny') { emit(a, 'PreToolUse', `denied · ${st.tool} ${st.arg}`); a.pose = 'think'; setState(a, 'thinking', 'Finding another way'); await wait(2.2); continue; }
-        if (v === 'auto') emit(a, 'PreToolUse', `auto-approved (demo) · ${st.tool} ${st.arg}`);
+        if (v === 'deny') { emit(a, 'PreToolUse', `rifiutato · ${toolVerb(st.tool)} ${st.arg}`); a.pose = 'think'; setState(a, 'thinking', 'Cerca un’altra strada'); await wait(2.2); continue; }
+        if (v === 'auto') emit(a, 'PreToolUse', `approvato in automatico (demo) · ${toolVerb(st.tool)} ${st.arg}`);
       }
       await doTool(a, ws, st.tool, st.arg);
     }
-    a.busy = false; a.pose = 'idle'; emit(a, 'Stop', `Finished: ${prompt}`); setState(a, 'done', `Finished: ${prompt}`); chatPush(a, 'assistant', `Finished "${prompt}". The checks pass.`);
+    a.busy = false; a.pose = 'idle'; emit(a, 'Stop', `Finito: ${prompt}`); setState(a, 'done', `Finito: ${prompt}`); chatPush(a, 'assistant', `Ho finito “${prompt}”. I controlli sono a posto.`);
     await wait(3);
     if (a.pending.length) continue;
     if (Math.random() < .45 && await goRoof(a)) { await Promise.race([wait(rand(14, 26)), new Promise(r => a.wake = r)]); a.wake = null; continue; }
     const idle = chooseIdle(a.floor, a);
-    if (idle) { a.cafe = idle.type === 'stool' ? idle : null; setState(a, 'done', `Heading to the ${PLACE[idle.type].toLowerCase()}`); await walkTo(a, idle);
+    if (idle) { a.cafe = idle.type === 'stool' ? idle : null; setState(a, 'done', `In cammino verso: ${PLACE[idle.type].toLowerCase()}`); await walkTo(a, idle);
       a.pose = poseFor(a); setState(a, 'idle', IDLE_ACTIVITY[idle.type]); }
-    else setState(a, 'idle', 'Waiting for the next prompt');
+    else setState(a, 'idle', 'Aspetta il prossimo compito');
     await Promise.race([wait(rand(8, 14)), new Promise(r => a.wake = r)]); a.wake = null;
   }
 }
@@ -202,7 +202,7 @@ async function runSub(parent, type, task) {
   home.by = 'reserved';
   const a = createAgent({ name: type, kind:'sub', subType: type, color: mix(parent.color, '#ffffff', .35), home, parent, project: parent.project, floor: fl });
   home.by = a.id; a.spot = DOOR; a.g.position.set(DOOR.x, 0, DOOR.z); a.yaw = a.yawT = -Math.PI / 2; a.appear = 0; a.busy = true;
-  emit(a, 'SubagentStart', task); setState(a, 'working', 'Walking in');
+  emit(a, 'SubagentStart', task); setState(a, 'working', 'Entra in ufficio');
   await walkTo(a, home); a.pose = 'think'; setState(a, 'thinking', task); await wait(rand(1.5, 2.5));
   const n = 2 + Math.floor(Math.random() * 3);
   for (let i = 0; i < n; i++) {
@@ -210,13 +210,13 @@ async function runSub(parent, type, task) {
     const arg = tool === 'Read' ? pick(parent.project.files) : tool === 'Grep' ? `"${pick(parent.project.greps)}"` : pick(['**/*.ts','src/**/*.tsx','**/*.py','tests/**']);
     await doTool(a, home, tool, arg);
   }
-  if (a.spot !== home) { setState(a, 'working', 'Back to the seat'); await walkTo(a, home); }
-  a.pose = 'type'; setState(a, 'thinking', 'Writing up findings'); await wait(rand(1.5, 2.5));
-  a.busy = false; a.pose = 'idle'; setState(a, 'done', `Done · ${parent.name} is coming over`); emit(a, 'SubagentStop', `Returned findings to ${parent.name}`);
-  setState(parent, 'thinking', `Reviewing “${task}”`);
-  await walkTo(parent, besideSpot(home)); parent.pose = 'think'; parent.where = `Beside ${a.name}`;
-  setState(a, 'done', `${parent.name} is reviewing the work`); await wait(rand(3, 5));
-  setState(a, 'done', `Let go by ${parent.name}`);
+  if (a.spot !== home) { setState(a, 'working', 'Torna al suo posto'); await walkTo(a, home); }
+  a.pose = 'type'; setState(a, 'thinking', 'Mette per iscritto i risultati'); await wait(rand(1.5, 2.5));
+  a.busy = false; a.pose = 'idle'; setState(a, 'done', `Finito · arriva ${parent.name}`); emit(a, 'SubagentStop', `Ha consegnato i risultati a ${parent.name}`);
+  setState(parent, 'thinking', `Controlla “${task}”`);
+  await walkTo(parent, besideSpot(home)); parent.pose = 'think'; parent.where = `Accanto a ${a.name}`;
+  setState(a, 'done', `${parent.name} controlla il lavoro`); await wait(rand(3, 5));
+  setState(a, 'done', `Congedato da ${parent.name}`);
   (async () => {
     await wait(1.2);
     a.gone = true; home.by = null; if (home.screen && a.floor === curFloor) home.screen.color.set(sceneT.screenOff);

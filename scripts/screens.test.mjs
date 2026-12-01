@@ -21,7 +21,7 @@ test('only versions you have not marked reviewed count, and an edit to a reviewe
   assert.deepEqual([r.tone, r.count, r.total, r.add, r.del], ['todo', 2, 3, 6, 3]);
   assert.deepEqual(r.files.map(f => f.path).sort(), ['web/b.js', 'web/c.js']);
   assert.equal(row({}, c, { 'web/a.js': 'v1', 'web/b.js': 'v1', 'web/c.js': 'v2' }).tone, 'clear');
-  assert.deepEqual([row({}, checkout([])).tone, row({}, checkout([])).note], ['none', 'No changes']);
+  assert.deepEqual([row({}, checkout([])).tone, row({}, checkout([])).note], ['none', 'Nessuna modifica']);
 });
 
 test('files the agent reported editing come first, newest first, and a recent one is marked fresh', () => {

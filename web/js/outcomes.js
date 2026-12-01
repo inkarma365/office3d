@@ -37,8 +37,8 @@ function workedOn(desk, at) {
   const d = { ...desk, lastDay: day, dayCount: desk.dayCount + 1 };
   return plantStage(d.dayCount) > plantStage(desk.dayCount) ? remember(d, 'grew', at, d.dayCount) : d;
 }
-const momentText = m => m.kind === 'merge' ? 'Work got merged' : m.kind === 'unstuck' ? `Got unstuck after ${m.n} failed tries`
-  : m.kind === 'team' ? 'First subagent team' : m.n === 1 ? 'Moved in: a sprout on the desk' : `The desk plant grew after ${m.n} days here`;
+const momentText = m => m.kind === 'merge' ? 'Lavoro consegnato' : m.kind === 'unstuck' ? `Si è sbloccato dopo ${m.n} tentativi falliti`
+  : m.kind === 'team' ? 'Primo lavoro di squadra con gli aiutanti' : m.n === 1 ? 'Arrivato: un germoglio sulla scrivania' : `La pianta sulla scrivania è cresciuta dopo ${m.n} giorni qui`;
 const deskKey = cwd => 'agent-office:desk:' + cwd;
 const demoDesks = new Map();                    // demo projects keep theirs in memory only
 function deskOf(a) {
@@ -126,24 +126,24 @@ function updateFx(dt) {
 }
 function react(who, o, at, command, ms) {
   if (!o) return;
-  const now = performance.now(), cmd = cmdShort(command), tries = n => `${n} failed ${n > 1 ? 'tries' : 'try'}`;
+  const now = performance.now(), cmd = cmdShort(command), tries = n => `${n} tentativ${n > 1 ? 'i' : 'o'} fallit${n > 1 ? 'i' : 'o'}`;
   if (o.kind === 'soot') { if (now - (who.sootAt || -1e9) > 3000) { who.sootAt = now; burst(who, 'soot'); const n = who.stuck ? who.stuck.n : 0;
-    say(who, 'fail', `${cmd ? cmd + ' failed' : 'command failed'}${n ? ` · try ${n}` : ''}`, n >= PACE_AFTER ? 'NOT AGAIN…' : n ? 'AGAIN?!' : ''); } return; }
-  if (o.kind === 'parcel') { emit(who, 'Passed', `${cmd || 'Command'} passed after ${fmtDur(ms)}`, at); burst(who, 'parcel'); say(who, 'pass', `${cmd ? cmd + ' · ' : ''}${fmtDur(ms)}`); return; }
+    say(who, 'fail', `${cmd ? cmd + ' non è andato' : 'comando non riuscito'}${n ? ` · tentativo ${n}` : ''}`, n >= PACE_AFTER ? 'ANCORA NO…' : n ? 'DI NUOVO?!' : ''); } return; }
+  if (o.kind === 'parcel') { emit(who, 'Passed', `${cmd || 'Comando'} riuscito dopo ${fmtDur(ms)}`, at); burst(who, 'parcel'); say(who, 'pass', `${cmd ? cmd + ' · ' : ''}${fmtDur(ms)}`); return; }
   const big = o.kind === 'unstuck';
-  if (big) { emit(who, 'Unstuck', `Worked after ${o.fails} failed tries`, at); changeDesk(who, d => remember(d, 'unstuck', at, o.fails)); }
-  else { emit(who, 'Passed', `${cmd || 'Command'} passed after ${tries(o.fails)}`, at); if (now - (who.cheeredAt || -1e9) < CHEER_GAP_MS) return; }
+  if (big) { emit(who, 'Unstuck', `Ha funzionato dopo ${o.fails} tentativi falliti`, at); changeDesk(who, d => remember(d, 'unstuck', at, o.fails)); }
+  else { emit(who, 'Passed', `${cmd || 'Comando'} riuscito dopo ${tries(o.fails)}`, at); if (now - (who.cheeredAt || -1e9) < CHEER_GAP_MS) return; }
   who.cheeredAt = now; who.cheerUntil = now + (big ? 4500 : 2200); burst(who, big ? 'big' : 'small');
-  say(who, big ? 'finally' : 'yes', big ? `worked after ${tries(o.fails)}` : cmd ? `${cmd} passed` : '');
+  say(who, big ? 'finally' : 'yes', big ? `riuscito dopo ${tries(o.fails)}` : cmd ? `${cmd} riuscito` : '');
 }
 
 /* ---------- manga bubbles: each reaction says in words what just happened ---------- */
 // One sprite per agent, made on first use, above its name tag. A reaction replaces the "still running" thought bubble.
 const BUB = {
-  pass:    { text: 'PASSED!',   ink: '#FFB400', shape: 'burst',  life: 3,   sparkle: true },
-  fail:    { text: 'FAIL…',     ink: '#E5534B', shape: 'jag',    life: 2.6, vein: true },
-  yes:     { text: 'YES!',      ink: '#06D6A0', shape: 'oval',   life: 2.4, speed: true },
-  finally: { text: 'FINALLY!!', ink: '#EF476F', shape: 'burst2', life: 4.5 },
+  pass:    { text: 'FATTO!',   ink: '#FFB400', shape: 'burst',  life: 3,   sparkle: true },
+  fail:    { text: 'OPS…',     ink: '#E5534B', shape: 'jag',    life: 2.6, vein: true },
+  yes:     { text: 'SÌ!',      ink: '#06D6A0', shape: 'oval',   life: 2.4, speed: true },
+  finally: { text: 'FINALMENTE!!', ink: '#EF476F', shape: 'burst2', life: 4.5 },
   run:     { ink: '#4CC9F0', shape: 'cloud', life: Infinity },
   heard:   { text: '!',         ink: '#E5534B', shape: 'bang',   life: 1.1, size: 170 },   // called back from a break
   chat:    { ink: '#15212A', shape: 'oval', life: 2.2, size: 96, scale: .6, y: 1.3 },   // small talk at the café counter

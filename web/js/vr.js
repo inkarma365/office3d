@@ -6,10 +6,10 @@ let vrBusy = false;
 $('#vr-btn').onclick = async () => {
   if (vrBusy || renderer.xr.isPresenting) return;
   if (!window.isSecureContext) { toast('VR opens only from a localhost address. Connect the headset with a USB cable, then open the office at localhost in its browser.'); return; }
-  if (!navigator.xr) { toast('This browser cannot show VR. Open the office in the browser of your headset.'); return; }
+  if (!navigator.xr) { toast('Questo browser non supporta la VR. Apri l’ufficio dal browser del tuo visore.'); return; }
   vrBusy = true; let session = null;
   try {
-    if (!await navigator.xr.isSessionSupported('immersive-vr')) { toast('No VR headset found. Connect a Meta Quest with a USB cable, then open the office in its browser.'); return; }
+    if (!await navigator.xr.isSessionSupported('immersive-vr')) { toast('Nessun visore trovato. Collega un Meta Quest con un cavo USB, poi apri l’ufficio dal suo browser.'); return; }
     session = await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor'] });
     renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor');
     // Soft shadows cost too much on a headset: a Quest must draw two eyes at 72 frames a second or more.
@@ -27,7 +27,7 @@ $('#vr-btn').onclick = async () => {
     vrLiftBtn.visible = true;
   } catch (_) {
     if (session) session.end().catch(() => {});   // a session that opened but failed to draw would leave the headset black
-    toast('The headset did not start VR. Put the headset on, then select Enter VR again.');
+    toast('Il visore non è entrato in VR. Indossalo, poi scegli di nuovo Entra in VR.');
   } finally { vrBusy = false; }
 };
 
@@ -184,7 +184,7 @@ const vrLiftBtn = (() => {
   x.fillStyle = '#7cf0ff';   // up and down arrows, like a lift's call buttons
   x.beginPath(); x.moveTo(128, 40); x.lineTo(168, 92); x.lineTo(88, 92); x.fill();
   x.beginPath(); x.moveTo(128, 160); x.lineTo(168, 108); x.lineTo(88, 108); x.fill();
-  x.fillStyle = '#E2EAED'; x.font = '700 44px "Bricolage Grotesque", sans-serif'; x.textAlign = 'center'; x.fillText('Floors', 128, 222);
+  x.fillStyle = '#E2EAED'; x.font = '700 44px "Bricolage Grotesque", sans-serif'; x.textAlign = 'center'; x.fillText('Piani', 128, 222);
   m.userData.t.needsUpdate = true;
   // On the wall to the right of the lift doors, at hand height, facing into the office.
   m.position.set(12.33, 1.3, -.92); m.rotation.y = -Math.PI / 2; m.visible = false; m.userData.key = 'lift';
@@ -210,7 +210,7 @@ function vrDrawMenu() {
   m.userData.t.repeat.y = f; m.userData.t.offset.y = 1 - f; m.scale.y = f; m.position.y = -VR_MENU_H * f / 2;   // grows down from the top
   const x = vrCtx(m.userData.c); x.clearRect(0, 0, 512, 720);
   x.fillStyle = 'rgba(18,26,30,.95)'; rrect(x, 4, 4, 504, H - 8, 28); x.fill();
-  x.fillStyle = '#E2EAED'; x.font = '700 34px "Bricolage Grotesque", sans-serif'; x.fillText('Go to a floor', 28, 52);
+  x.fillStyle = '#E2EAED'; x.font = '700 34px "Bricolage Grotesque", sans-serif'; x.fillText('Vai a un piano', 28, 52);
   u.rows = [];
   list.forEach((i, n) => {
     const roof = i === 'roof', fl = roof ? null : floors[i], y0 = 72 + n * 60, key = roof ? 'roof' : 'floor:' + i, here = i === vrHere();
@@ -218,14 +218,14 @@ function vrDrawMenu() {
     if (here || u.hover === key) { x.fillStyle = here ? 'rgba(124,240,255,.16)' : 'rgba(255,255,255,.1)'; rrect(x, 14, y0 + 4, 484, 52, 14); x.fill(); }
     x.fillStyle = '#E2EAED'; x.font = '600 26px "IBM Plex Sans", sans-serif'; if (!roof) x.fillText(`${floorNum(fl)}`, 30, y0 + 40);
     x.fillText(fitText(x, roof ? 'Rooftop' : fl.name, 260), 96, y0 + 40);
-    const note = here ? 'You are here' : waiting ? `${waiting} need${waiting === 1 ? 's' : ''} you` : '';
+    const note = here ? 'Sei qui' : waiting ? `${waiting} ti aspett${waiting === 1 ? 'a' : 'ano'}` : '';
     x.fillStyle = here || !waiting ? '#8C9DA5' : STATUS.waiting.hex; x.font = '400 20px "IBM Plex Sans", sans-serif';
     x.textAlign = 'right'; x.fillText(note, 482, y0 + 38); x.textAlign = 'left';
     u.rows.push({ key, note, y0, y1: y0 + 60 });
   });
   const c0 = H - 72;
   if (u.hover === 'close') { x.fillStyle = 'rgba(255,255,255,.1)'; rrect(x, 14, c0 + 8, 484, 52, 14); x.fill(); }
-  x.fillStyle = '#8C9DA5'; x.font = '600 24px "IBM Plex Sans", sans-serif'; x.textAlign = 'center'; x.fillText('Close', 256, c0 + 44); x.textAlign = 'left';
+  x.fillStyle = '#8C9DA5'; x.font = '600 24px "IBM Plex Sans", sans-serif'; x.textAlign = 'center'; x.fillText('Chiudi', 256, c0 + 44); x.textAlign = 'left';
   u.rows.push({ key: 'close', y0: c0, y1: H }); u.H = H;
   m.userData.t.needsUpdate = true;
   vrMenu.updateMatrixWorld(true);   // moved or resized just now: pointing at it must work before the next frame draws
@@ -299,13 +299,13 @@ const vrPanel = (() => {
 function vrDrawNeeds() {
   const u = vrPanel.userData; u.at = performance.now();
   const list = agents.filter(a => a.state === 'waiting' && !a.gone).sort((p, q) => (p.waitingSince || 0) - (q.waitingSince || 0));
-  const title = !list.length ? 'Nothing needs you' : list.length === 1 ? '1 agent needs you' : `${list.length} agents need you`;
+  const title = !list.length ? 'Nessuno ti aspetta' : list.length === 1 ? '1 robot ti aspetta' : `${list.length} robot ti aspettano`;
   const rows = list.slice(0, 4).map(a => {
     const s = a.parent || a, floor = s.floor && s.floor.name;
-    return { name: a.name, where: [floor, a.waitingSince ? 'waiting ' + ago(a.waitingSince) : ''].filter(Boolean).join(' · '), what: a.activity || 'Waiting for you' };
+    return { name: a.name, where: [floor, a.waitingSince ? 'aspetta da ' + ago(a.waitingSince) : ''].filter(Boolean).join(' · '), what: a.activity || 'Ti aspetta' };
   });
   // The first line says where you are, as the floor list does on the page.
-  const here = viewMode === 'roof' ? 'Rooftop' : curFloor ? `Floor ${floorNum(curFloor)} · ${curFloor.name}` : '';
+  const here = viewMode === 'roof' ? 'Terrazza' : curFloor ? `Piano ${floorNum(curFloor)} · ${curFloor.name}` : '';
   const text = [here, title, ...rows.map(r => `${r.name}|${r.where}|${r.what}`), list.length > 4 ? `+${list.length - 4}` : ''].join('\n');
   // A new agent waiting: a short buzz in the hand, as the page plays a chime.
   if (list.length > u.count) vrBuzz();

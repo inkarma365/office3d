@@ -11,16 +11,16 @@ function floorLabel(text, sub, x, z, w = 3.2) {
   return o;
 }
 const floorLabels = [
-  floorLabel('Workbenches', 'home desks', -7, 4.75), floorLabel('Library', 'Explore subagents read here', -8.3, -6.3, 3.4),
-  floorLabel('War room', 'Plan subagents', 1.4, -5.15, 2.6), floorLabel('Café', 'counter seats work too', 9.6, -3.45, 3),
-  floorLabel('Lounge', 'bring a laptop', 9.4, 1.6, 2.8), floorLabel('Focus booths', 'deep work', .95, 3.75, 2.6),
-  floorLabel('Hot desk', 'drop-in stools', .9, 8.35, 2.4), floorLabel('Game corner', 'breaks', -7.5, 5.55, 2.6),
-  floorLabel('Lifts', 'subagents arrive here', 11.2, .05, 2.4),
+  floorLabel('Scrivanie', 'postazioni fisse', -7, 4.75), floorLabel('Biblioteca', 'qui gli aiutanti studiano', -8.3, -6.3, 3.4),
+  floorLabel('Sala riunioni', 'qui si pianifica', 1.4, -5.15, 2.6), floorLabel('Caffè', 'si lavora anche al bancone', 9.6, -3.45, 3),
+  floorLabel('Salotto', 'porta il portatile', 9.4, 1.6, 2.8), floorLabel('Cabine', 'lavoro concentrato', .95, 3.75, 2.6),
+  floorLabel('Postazioni libere', 'sgabelli a disposizione', .9, 8.35, 2.4), floorLabel('Angolo giochi', 'pause', -7.5, 5.55, 2.6),
+  floorLabel('Ascensori', 'qui arrivano gli aiutanti', 11.2, .05, 2.4),
 ];
 
 /* ---------- rooftop trips ---------- */
-const ROOF_ACTIVITY = { roofsofa: 'Chilling on the roof', roofchair: 'Chilling on the roof', barstool: 'At the rooftop bar',
-  firepit: 'By the fire pit', lounger: 'On a sun lounger', rail: 'Taking in the view', dance: 'Dancing to the DJ' };
+const ROOF_ACTIVITY = { roofsofa: 'Si rilassa in terrazza', roofchair: 'Si rilassa in terrazza', barstool: 'Al bar della terrazza',
+  firepit: 'Accanto al braciere', lounger: 'Sul lettino', rail: 'Si gode il panorama', dance: 'Balla con il DJ' };
 // Free terrace spots; the dance floor only opens after dark. At the party 7 in 10 picks hit the dance floor
 // (while it has room), 2 in 10 the bar or fire pit, and the last 1 in 10 anywhere else.
 const PARTY_SPOTS = new Set(['barstool', 'firepit']);
@@ -42,14 +42,14 @@ function roofWalkTo(a, s) {
   const start = from ? approach(from) : { x: a.g.position.x, z: a.g.position.z }, end = approach(s);
   blocked = blockedRoof; const pts = (from ? [new THREE.Vector2(start.x, start.z)] : []).concat(route(start.x, start.z, end.x, end.z)); blocked = blockedInterior;
   if (end.x !== s.x || end.z !== s.z) pts.push(new THREE.Vector2(s.x, s.z));
-  a.path = pts; a.spot = null; a.dest = s; a.where = 'Rooftop'; uiDirty = true;
-  return new Promise(r => { a.arrive = () => { a.spot = s; a.dest = null; a.arrivedAt = performance.now(); a.where = s === ROOF_LIFT ? 'Rooftop' : `Rooftop · ${PLACE[s.type]}`; uiDirty = true; detailDirty = true; r(); }; });
+  a.path = pts; a.spot = null; a.dest = s; a.where = 'Terrazza'; uiDirty = true;
+  return new Promise(r => { a.arrive = () => { a.spot = s; a.dest = null; a.arrivedAt = performance.now(); a.where = s === ROOF_LIFT ? 'Terrazza' : `Terrazza · ${PLACE[s.type]}`; uiDirty = true; detailDirty = true; r(); }; });
 }
 // Take the lift from the agent's own floor up to a free spot on the terrace.
 async function goRoof(a) {
   if (a.onRoof || a.kind !== 'main') return false;
   const s = pickRoof(); if (!s) return false; s.by = a.id;
-  setState(a, 'idle', 'Heading up to the roof');
+  setState(a, 'idle', 'Sale in terrazza');
   await walkTo(a, DOOR); a.leaving = true; await wait(.6);
   if (a.review) { a.leaving = false; s.by = null; return false; }   // a subagent reported back meanwhile: the review walk wins
   roofGroup.add(a.g); a.onRoof = true; a.spot = ROOF_LIFT; a.leaving = false; a.appear = 0;
@@ -86,7 +86,7 @@ const TOOL_LETTER = { 'claude-code': 'C', codex: 'X', cursor: 'Cu', gemini: 'G',
 const LOCAL_OFFICE = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(location.host);
 const iconState = {}, iconImg = {};
 function iconFor(bundle) {
-  if (!bundle || !LOCAL_OFFICE || STATIC_WEB) return null;
+  if (!bundle || !LOCAL_OFFICE || STATIC_WEB || HOSTED_OFFICE) return null;
   if (!iconState[bundle]) {
     iconState[bundle] = 'loading';
     const img = new Image();
@@ -110,8 +110,8 @@ function floorBadge(f, waiting) { return `<span class="fl-num${waiting ? ' wait'
 // "Done" stays until you visit the floor, open that agent, or give it a new task.
 const unseenOf = f => (f.unseen || (f.unseen = new Set()));
 function floorNews(f) {
-  if (floorAgents(f).some(a => a.state === 'waiting')) return '<span class="pill s-waiting">Needs you</span>';
-  return unseenOf(f).size ? '<span class="pill s-done">Done</span>' : '';
+  if (floorAgents(f).some(a => a.state === 'waiting')) return '<span class="pill s-waiting">Ti aspetta</span>';
+  return unseenOf(f).size ? '<span class="pill s-done">Finito</span>' : '';
 }
 function seeAgent(a) { if (a && a.floor && unseenOf(a.floor).delete(a.id)) uiDirty = true; }
 
@@ -173,9 +173,9 @@ function drawSign(f, force) {
   x.textAlign = 'left'; x.fillStyle = '#F2F5F6'; x.font = '700 40px "Bricolage Grotesque", sans-serif'; x.fillText(fitText(x, f.name, 370), 126, 62);
   ag.slice(0, 11).forEach((a, k) => { x.fillStyle = a.color; x.beginPath(); x.arc(138 + k * 26, 95, a.kind === 'sub' ? 7 : 10, 0, 7); x.fill(); });
   x.font = '600 24px "IBM Plex Sans", sans-serif';
-  if (waiting) { x.fillStyle = '#F2A22C'; x.textAlign = 'right'; x.fillText('needs you', 494, 102); x.textAlign = 'left'; }
-  else if (done) { x.fillStyle = '#52C96F'; x.textAlign = 'right'; x.fillText('done ✓', 494, 102); x.textAlign = 'left'; }
-  else if (!ag.length) { x.fillStyle = '#8C9DA5'; x.fillText('quiet', 126, 102); }
+  if (waiting) { x.fillStyle = '#F2A22C'; x.textAlign = 'right'; x.fillText('ti aspetta', 494, 102); x.textAlign = 'left'; }
+  else if (done) { x.fillStyle = '#52C96F'; x.textAlign = 'right'; x.fillText('finito ✓', 494, 102); x.textAlign = 'left'; }
+  else if (!ag.length) { x.fillStyle = '#8C9DA5'; x.fillText('tranquillo', 126, 102); }
   f.sign.t.needsUpdate = true;
 }
 function setFade(m, op) { m.opacity = op; const solid = op > .99; if (m.transparent === solid) { m.transparent = !solid; m.depthWrite = solid; m.needsUpdate = true; } }
@@ -317,16 +317,16 @@ function renderLift() {
   const el = $('#lift-list'); if (!el) return;
   const rows = floors.slice().reverse().map(f => {
     const ag = floorAgents(f), w = ag.some(a => a.state === 'waiting');
-    return `<button class="lift-btn${f === curFloor && onFloor() ? ' on' : ''}" data-floor="${f.i}" aria-label="Floor ${floorNum(f)}, ${esc(f.name)}">
+    return `<button class="lift-btn${f === curFloor && onFloor() ? ' on' : ''}" data-floor="${f.i}" aria-label="Piano ${floorNum(f)}, ${esc(f.name)}">
       ${floorBadge(f, w)}<span class="fl-name">${esc(f.name)}</span>
       ${floorNews(f) || `<span class="fl-count">${ag.filter(a => a.kind === 'main').length || ''}</span>`}</button>`;
   }).join('');
   const up = roofAgents();
-  const html = `<button class="lift-btn bld${viewMode === 'building' ? ' on' : ''}" data-floor="building"><span class="fl-num">${BUILDING_ICON}</span><span class="fl-name">Whole building</span></button>`
-    + `<button class="lift-btn roof${viewMode === 'roof' ? ' on' : ''}" data-floor="roof"><span class="fl-num${isParty() ? ' party' : ''}">${ROOF_ICON}</span><span class="fl-name">${isParty() ? 'Rooftop party' : 'Rooftop terrace'}</span><span class="fl-count">${up.length || ''}</span></button>` + rows;
+  const html = `<button class="lift-btn bld${viewMode === 'building' ? ' on' : ''}" data-floor="building"><span class="fl-num">${BUILDING_ICON}</span><span class="fl-name">Tutto il palazzo</span></button>`
+    + `<button class="lift-btn roof${viewMode === 'roof' ? ' on' : ''}" data-floor="roof"><span class="fl-num${isParty() ? ' party' : ''}">${ROOF_ICON}</span><span class="fl-name">${isParty() ? 'Festa in terrazza' : 'Terrazza'}</span><span class="fl-count">${up.length || ''}</span></button>` + rows;
   if (html !== el._html) { el.innerHTML = html; el._html = html; liftToCurrent(); }
-  const cur = viewMode === 'building' ? `<span class="fl-num">${BUILDING_ICON}</span>Whole building`
-    : viewMode === 'roof' ? `<span class="fl-num${isParty() ? ' party' : ''}">${ROOF_ICON}</span>Rooftop` : `${floorBadge(curFloor, false)}${esc(curFloor.name)}`;
+  const cur = viewMode === 'building' ? `<span class="fl-num">${BUILDING_ICON}</span>Tutto il palazzo`
+    : viewMode === 'roof' ? `<span class="fl-num${isParty() ? ' party' : ''}">${ROOF_ICON}</span>Terrazza` : `${floorBadge(curFloor, false)}${esc(curFloor.name)}`;
   const ce = $('#lift-current'); if (ce._html !== cur) { ce.innerHTML = cur; ce._html = cur; }
   updateMusicBtn();
 }
@@ -356,7 +356,7 @@ function autoScene(h) {
   const [h0, k0] = AUTO_KEYS[i], [h1, k1] = AUTO_KEYS[i + 1];
   const u = k0 === k1 ? 0 : (h - h0) / (h1 - h0), t = u * u * (3 - 2 * u);   // eased, so dawn and dusk feel gradual
   const night = k0 === 'night' && k1 === 'night' ? 1 : k1 === 'night' ? t : k0 === 'night' ? 1 - t : 0;
-  return { T: Object.assign(blendScene(SCENES[k0], SCENES[k1], t), { label: 'Auto' }), night, sig: `${k0}>${k1}:${t.toFixed(2)}` };
+  return { T: Object.assign(blendScene(SCENES[k0], SCENES[k1], t), { label: 'Automatica' }), night, sig: `${k0}>${k1}:${t.toFixed(2)}` };
 }
 // By day the sun rises on the left and sets on the right; at night the light comes from a fixed moon.
 function placeSun(h, night) {

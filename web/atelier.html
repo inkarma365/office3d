@@ -1,0 +1,36 @@
+﻿<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Atelier · Office3D</title>
+  <link rel="stylesheet" href="/office.css">
+  <style>
+    body.atelier-page { display: flex; flex-direction: column; min-height: 100dvh; margin: 0; overflow: auto; background: var(--panel); color: var(--ink); }
+    .atelier-page header, .atelier-page footer { padding: var(--sp-3) var(--sp-5); display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-3); }
+    .atelier-page header a { margin-left: auto; color: var(--ink); }
+    .atelier-page h1, .atelier-page p { margin: 0; }
+    .atelier-page h1 { font-family: var(--font-d); }
+    .atelier-page main { position: relative; flex: 1; min-height: 55vh; background: #e4cbb2; }
+    .atelier-page canvas { display: block; width: 100%; height: 100%; position: absolute; touch-action: pan-y; cursor: grab; }
+    .atelier-page canvas:active { cursor: grabbing; }
+    .atelier-page #atelier-status { flex: 1 1 14rem; }
+    .atelier-page .atelier-camera { display: flex; gap: var(--sp-1); }
+  </style>
+  <script defer src="/vendor/three.min.js"></script>
+  <script defer src="/js/atelier.js"></script>
+</head>
+<body class="atelier-page">
+  <header><h1>Atelier</h1><a href="/">Torna a Office3D</a></header>
+  <main id="atelier-scene" aria-label="Atelier 3D con un tavolo comune e due colleghi"></main>
+  <footer>
+    <p id="atelier-status" role="status">Ada e Leo sono al tavolo. C’è un posto per te.</p>
+    <button class="btn" id="atelier-wave" type="button">Saluta</button>
+    <button class="btn primary" id="atelier-seat" type="button" aria-pressed="false">Prendi posto</button>
+    <div class="atelier-camera" role="group" aria-label="Ruota la vista">
+      <button class="btn" id="atelier-left" type="button" aria-label="Ruota a sinistra">↶</button>
+      <button class="btn" id="atelier-right" type="button" aria-label="Ruota a destra">↷</button>
+    </div>
+  </footer>
+</body>
+</html>

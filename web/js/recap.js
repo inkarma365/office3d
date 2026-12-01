@@ -48,10 +48,10 @@ function onSnapshotHistory(msg) {
 // A dry line of office gossip under some facts. The fact stays first and says what happened; the quip is only for fun.
 // It is picked from the line's own key, so the same line keeps the same quip each time the list is drawn.
 const QUIPS = {
-  clash: ['Incident report filed: two agents, one file.', 'HR has been told. Nobody is in trouble yet.', 'Witnesses say they both reached for it at once.'],
-  rough: ['The coffee machine saw everything.', 'Colleagues report quiet muttering.', 'The keyboard is said to be fine.'],
-  merged: ['Left the desk tidier than they found it.', 'Somebody bring cake.'],
-  team: ['Held a meeting. Nobody took minutes.', 'Delegated with confidence.'],
+  clash: ['Rapporto d’incidente compilato: due robot, un file.', 'Le risorse umane sono state avvisate. Per ora nessuno è nei guai.', 'I testimoni dicono che ci hanno messo mano nello stesso istante.'],
+  rough: ['La macchinetta del caffè ha visto tutto.', 'I colleghi segnalano qualche borbottio.', 'Pare che la tastiera stia bene.'],
+  merged: ['Ha lasciato la scrivania più in ordine di come l’ha trovata.', 'Qualcuno porti una torta.'],
+  team: ['Ha fatto una riunione. Nessuno ha preso appunti.', 'Ha delegato con sicurezza.'],
 };
 function quipFor(kind, key) { const l = QUIPS[kind]; let h = 0; for (const c of key) h = h * 31 + c.charCodeAt(0) | 0; return l[Math.abs(h) % l.length]; }
 
@@ -72,16 +72,16 @@ function recapLines(since, until = Infinity) {
     if (e.failed) r.failed++;
     if (e.type === 'SubagentStop') r.subs++;
   }
-  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
   const lines = [];
-  for (const c of clashes) if (c.since > since && c.since <= until) lines.push({ a: c.a, project: c.a.project?.key || '', rank: 0, text: `edited ${c.file} while ${c.b.name} did too`, quip: quipFor('clash', `${c.file}|${c.a.name}|${c.b.name}`) });
+  for (const c of clashes) if (c.since > since && c.since <= until) lines.push({ a: c.a, project: c.a.project?.key || '', rank: 0, text: `ha modificato ${c.file} insieme a ${c.b.name}`, quip: quipFor('clash', `${c.file}|${c.a.name}|${c.b.name}`) });
   for (const [id, r] of by) {
     const a = live.byId.get(id), here = a && !a.gone;
     if (!here && !r.ended) continue;
-    const parts = [r.done && 'finished', r.merged && 'merged work', r.failed && plural(r.failed, 'failed command'), r.subs && plural(r.subs, 'subagent') + ' reported back', r.ended && 'closed the session'].filter(Boolean);
+    const parts = [r.done && 'ha finito', r.merged && 'ha consegnato il lavoro', r.failed && plural(r.failed, 'passaggio non riuscito', 'passaggi non riusciti'), r.subs && plural(r.subs, 'aiutante ha riferito', 'aiutanti hanno riferito'), r.ended && 'ha lasciato l’ufficio'].filter(Boolean);
     if (!parts.length) continue;
     const s = r.session || {};
-    lines.push({ a: here ? a : null, project: here ? a.project?.key || '' : s.project || '', name: here ? a.name : s.title || s.project || 'A session', rank: r.done || r.ended ? 1 : 2, text: parts.join(' · '),
+    lines.push({ a: here ? a : null, project: here ? a.project?.key || '' : s.project || '', name: here ? a.name : s.title || s.project || 'Un membro della squadra', rank: r.done || r.ended ? 1 : 2, text: parts.join(' · '),
       quip: r.failed >= STUCK_AFTER ? quipFor('rough', id) : r.merged ? quipFor('merged', id) : r.subs >= 2 ? quipFor('team', id) : '' });
   }
   return lines.sort((x, y) => x.rank - y.rank);
@@ -91,8 +91,8 @@ function showRecap() {
   const since = missedSince, lines = recapLines(since, missedUntil);
   if (!lines.length) { clearMissed(); return; }
   const cut = recapLog.length && recapLog[0].at > since && recapLog.length >= recentMax;
-  $('#recap-title').textContent = `While you were away · last here ${ago(since + clockSkew)} ago`;
-  $('#recap-note').textContent = `Only the bridge's last ${recentMax} events are kept, so earlier activity isn't shown.`;
+  $('#recap-title').textContent = `Mentre eri via · ultima visita ${ago(since + clockSkew)} fa`;
+  $('#recap-note').textContent = `L’ufficio conserva solo gli ultimi ${recentMax} eventi, quindi quelli precedenti non compaiono.`;
   $('#recap-note').hidden = !cut;
   recapList.innerHTML = lines.map(({ a, project, name, rank, text, quip }) => {
     const what = `<span class="need-who"><span class="need-top"><b>${esc(a ? a.name : name)}</b>${project ? `<span class="need-meta">${esc(project)}</span>` : ''}</span><span class="need-what${rank === 0 ? ' warn' : ''}" title="${esc(text)}">${rank === 0 ? '⚠ ' : ''}${esc(text)}</span>${quip ? `<span class="need-quip">${esc(quip)}</span>` : ''}</span>`;
@@ -107,7 +107,7 @@ function refreshMissed() {
   const n = missedSince ? recapLines(missedSince, missedUntil).length : 0;
   if (!n) { clearMissed(); return; }
   $('#recap-count').textContent = n > 99 ? '99+' : String(n);
-  bellEl.setAttribute('aria-label', `What you missed: ${n} ${n === 1 ? 'update' : 'updates'}`);
+  bellEl.setAttribute('aria-label', `Cosa ti sei perso: ${n} novità`);
   bellEl.hidden = false;
   if (!recapEl.hidden) showRecap();
 }

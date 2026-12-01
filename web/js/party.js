@@ -14,21 +14,21 @@ function updateMusicBtn() {
   const b = $('#music-btn'); if (!b) return;
   b.hidden = !(viewMode === 'roof' && MODE === 'live' && live.connected && musicSupported);
   b.setAttribute('aria-pressed', musicOn);
-  $('#music-label').textContent = musicOn ? 'My music is on' : 'Play my music';
+  $('#music-label').textContent = musicOn ? 'La mia musica è accesa' : 'Metti la mia musica';
   b.setAttribute('aria-label', $('#music-label').textContent);
-  b.title = musicOn ? 'The DJ plays your Spotify or Apple Music song. Click to stop.' : 'Let the DJ play the song Spotify or Apple Music is playing on this Mac';
+  b.title = musicOn ? 'Il DJ suona il tuo brano di Spotify o Apple Music. Clicca per fermarlo.' : 'Fai suonare al DJ il brano che Spotify o Apple Music stanno riproducendo su questo Mac';
 }
 function setMusicOn(on) {
   musicOn = on; try { localStorage.setItem('agent-office:music', on ? 'on' : 'off'); } catch (_) {}
   if (!on) music = null;
   if (live.ws && live.ws.readyState === 1) live.ws.send(JSON.stringify({ type: 'music', on }));
-  if (on) toast('The DJ will play what Spotify or Apple Music is playing. macOS asks once; nothing leaves your Mac.');
+  if (on) toast('Il DJ suonerà quello che stai ascoltando su Spotify o Apple Music. macOS lo chiede una volta sola; nulla esce dal tuo Mac.');
   updateMusicBtn();
 }
 $('#music-btn').onclick = () => setMusicOn(!musicOn);
-const DJ_MIX = ['Merge Conflict (Club Mix)', 'Green Checks', 'Rebase at Midnight', 'Hotfix Hustle', 'Standup Shuffle',
-  'Null Pointer Groove', 'Lint Free', 'Ship It Friday', '404 Love', 'Cache Me Outside', 'Works On My Machine', 'Deploy Disco'];
-const MUSIC_LOOK = { spotify: ['NOW PLAYING ON SPOTIFY', '#1ED760'], music: ['NOW PLAYING ON APPLE MUSIC', '#FA586A'], mix: ["DJ BOT'S OFFICE MIX", '#8BE9F5'] };
+const DJ_MIX = ['Revisione Finale (Club Mix)', 'Tutto Verde', 'Brief a Mezzanotte', 'Consegna Express', 'Riunione Shuffle',
+  'Preventivo Groove', 'Pixel Perfetto', 'Venerdì di Consegna', 'Amore 404', 'Notte a Brera', 'Sul Mio PC Funziona', 'Deploy Disco'];
+const MUSIC_LOOK = { spotify: ['ORA IN ONDA SU SPOTIFY', '#1ED760'], music: ['ORA IN ONDA SU APPLE MUSIC', '#FA586A'], mix: ['IL MIX DI DJ BOT', '#8BE9F5'] };
 const nowPlaying = () => music || { source: 'mix', title: DJ_MIX[Math.floor(Date.now() / 200_000) % DJ_MIX.length], artist: 'DJ Bot' };
 let screenKey = '';
 function drawDjScreen(np) {

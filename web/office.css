@@ -495,3 +495,59 @@ body.live .speed-top, body.live .demo-only{display:none}
   .pill.s-waiting,.toast,.fl-num.party,.needs-head .dot,.wall-tile.s-waiting .light{animation:none}
 }
 #empty-check{margin-top:12px}
+
+/* ---------- Office3D ---------- */
+/* Tabs and parts that only make sense in one place: the lobby (Nina's chat) or a client's office (their project). */
+.o3d-only,.lobby-only,.session-only{display:none}
+body.o3d .o3d-only{display:inline-flex}
+body.o3d-lobby .lobby-only,body.o3d-session .session-only{display:block}
+body:not(.o3d-lobby) .lobby-only,body:not(.o3d-session) .session-only{display:none!important}
+/* What a hosted office can't do: local music, VR, model packs, connecting coding tools, the demo controls, approvals. */
+body.o3d #music-btn,body.o3d .speed-top,body.o3d #vr-btn,body.o3d #pack-setting,body.o3d #connect-title,body.o3d #connect-list,
+body.o3d #setup-card,body.o3d #roster-group,body.o3d #d-open,body.o3d #d-spawn,body.o3d #d-form,body.o3d #d-defer,body.o3d #chg-open,
+body.o3d #empty,body.o3d #update-toast,body.o3d .demo-only,body.o3d #mode-switch,body.o3d #replay-guide,body.o3d #opt-code,
+body.o3d .cust .city-views,body.o3d #d-perm,body.o3d .o3d-hide{display:none!important}
+body.o3d .cust .city-views:has(#milan-duomo:not([hidden])){display:flex!important}
+.o3d-pane{display:flex;flex-direction:column}
+.o3d-pane[hidden]{display:none}
+.o3d-chat-wrap{display:flex;flex-direction:column;gap:var(--sp-2);min-height:100%}
+.o3d-chat{list-style:none;margin:0;padding:var(--sp-1);display:flex;flex-direction:column;gap:var(--sp-2);flex:1}
+.o3d-msg p{margin:0}
+.o3d-msg{max-width:90%;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);font:400 var(--fs-body-lg)/18px var(--font-b);color:var(--ink);overflow-wrap:anywhere}
+.o3d-msg.from-nina{align-self:flex-start;background:var(--panel-2);border:1px solid var(--line)}
+.o3d-msg.from-me{align-self:flex-end;background:color-mix(in srgb,var(--accent) 16%,transparent)}
+.o3d-msg.from-error{align-self:stretch;max-width:none;background:color-mix(in srgb,var(--s-err) 12%,transparent);color:var(--ink-2)}
+.o3d-open{margin-top:var(--sp-2)}
+.o3d-typing{margin:0 var(--sp-2);font:400 var(--fs-body)/16px var(--font-b);color:var(--muted);display:flex;align-items:center;gap:var(--sp-1)}
+.o3d-typing[hidden]{display:none}
+.o3d-typing span{width:5px;height:5px;border-radius:50%;background:var(--muted);animation:o3d-dot 1s infinite ease-in-out}
+.o3d-typing span:nth-child(2){animation-delay:.15s}.o3d-typing span:nth-child(3){animation-delay:.3s;margin-right:var(--sp-1)}
+@keyframes o3d-dot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-2px)}}
+.o3d-form{display:flex;gap:var(--sp-2);align-items:flex-end;position:sticky;bottom:0;background:var(--glass);padding-top:var(--sp-1)}
+.o3d-form textarea{flex:1;min-width:0;resize:none;min-height:36px;max-height:140px;padding:var(--sp-2) var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--ink);font:400 var(--fs-body-lg)/18px var(--font-b)}
+.o3d-form textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent);outline:none}
+.o3d-form .btn{height:36px}
+.o3d-privacy{margin:0 var(--sp-1);font:400 var(--fs-caption)/16px var(--font-b);color:var(--muted)}
+.o3d-chat-wrap h3,.o3d-pane h3:not(.o3d-title){font:600 var(--fs-caption)/16px var(--font-b);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:var(--sp-4) var(--sp-2) 0}
+.o3d-team{list-style:none;margin:0;padding:0 var(--sp-2);display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-1) var(--sp-3)}
+.o3d-team li{display:flex;align-items:center;gap:var(--sp-2);min-width:0;font:400 var(--fs-body)/16px var(--font-b);color:var(--muted)}
+.o3d-team i{width:8px;height:8px;border-radius:var(--r-sm);flex:none}
+.o3d-team b{color:var(--ink);font-weight:600}
+.o3d-team span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#o3d-project{padding:var(--sp-2)}
+.o3d-stage{display:flex;align-items:center;gap:var(--sp-2);margin:0;font:600 var(--fs-body)/16px var(--font-b);color:var(--s-work)}
+.o3d-stage .dot{width:8px;height:8px;border-radius:50%;background:currentColor}
+.o3d-title{margin:var(--sp-2) 0 0;font:700 var(--fs-display)/26px var(--font-d);color:var(--ink)}
+.o3d-client{margin:var(--sp-1) 0 0;font:400 var(--fs-body-lg)/18px var(--font-b);color:var(--muted)}
+.o3d-tags{display:flex;flex-wrap:wrap;gap:var(--sp-1);margin:var(--sp-3) 0 0}
+.o3d-tags span{padding:2px var(--sp-2);border-radius:var(--r-sm);background:var(--panel-3);font:500 var(--fs-caption)/16px var(--font-b);color:var(--ink-2)}
+.o3d-brief{margin:var(--sp-4) 0 0;display:grid;gap:var(--sp-1)}
+.o3d-brief dt{font:600 var(--fs-caption)/16px var(--font-b);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-top:var(--sp-2)}
+.o3d-brief dd{margin:0;font:400 var(--fs-body-lg)/19px var(--font-b);color:var(--ink)}
+#o3d-project .note{margin:var(--sp-4) 0 0}
+.o3d-msg p+p,.o3d-msg ul+p,.o3d-msg p+ul{margin-top:var(--sp-2)}
+.o3d-msg ul{margin:0;padding-left:var(--sp-4)}
+.o3d-msg b{font-weight:600}
+.o3d-msg p+p,.o3d-msg ul+p,.o3d-msg p+ul{margin-top:var(--sp-2)}
+.o3d-msg ul{margin:0;padding-left:var(--sp-4)}
+.o3d-msg b{font-weight:600}

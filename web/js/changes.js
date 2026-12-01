@@ -13,13 +13,13 @@ const unreviewed = c => { const seen = reviewedOf(c.root).sigs; return c.files.f
 const inCheckout = (c, file) => file.startsWith('/') ? (file.startsWith(c.root + '/') ? file.slice(c.root.length + 1) : file) : (c.prefix || '') + file;
 // One row of the war room's review board: what a session's checkout holds that you haven't reviewed, files with a reported edit first.
 function reviewRow(m, c, seen, now, subs = []) {
-  const row = { m, name: m.name, color: m.color, state: m.state, subs: subs.map(s => ({ name: s.name, color: s.color, state: s.state })), run: m.lastRun || null, tone: 'wait', note: 'Reading the checkout…', count: 0, total: 0, add: 0, del: 0, files: [] };
+  const row = { m, name: m.name, color: m.color, state: m.state, subs: subs.map(s => ({ name: s.name, color: s.color, state: s.state })), run: m.lastRun || null, tone: 'wait', note: 'In lavorazione…', count: 0, total: 0, add: 0, del: 0, files: [] };
   if (!c) return row;
   if (!c.ok) return { ...row, tone: 'none', note: c.error };
   const by = new Map(); for (const [file, t] of m.touched || []) by.set(inCheckout(c, file), t);
   const files = c.files.filter(f => seen[f.path] !== f.sig).map(f => { const t = by.get(f.path), at = t ? t.at : 0; return { path: f.path, add: f.add, del: f.del, at, fresh: now - at < EDIT_FRESH_MS, color: t?.who?.color || null, by: t?.who?.name || null }; }).sort((a, b) => b.at - a.at);
   const sum = k => c.files.reduce((n, f) => n + (f[k] || 0), 0);
-  return { ...row, tone: files.length ? 'todo' : c.files.length ? 'clear' : 'none', note: c.files.length ? '' : 'No changes', count: files.length, total: c.files.length, add: sum('add'), del: sum('del'), files };
+  return { ...row, tone: files.length ? 'todo' : c.files.length ? 'clear' : 'none', note: c.files.length ? '' : 'Nessuna modifica', count: files.length, total: c.files.length, add: sum('add'), del: sum('del'), files };
 }
 function noteWork(who, e) {
   const m = mainOf(who), at = e.at || Date.now();
@@ -43,11 +43,11 @@ function demoChanges(m) {
 }
 const changesOf = m => !m.live ? demoChanges(m) : (chg.get(m.sessionId) || {}).data || null;
 async function loadChanges(m, force) {
-  if (!m.live || !m.sessionId || !m.cwd) return;
+  if (!m.live || !m.sessionId || !m.cwd || MODE !== 'demo') return;   // Office3D: a hosted office has no checkout to read
   const st = chg.get(m.sessionId) || {}; chg.set(m.sessionId, st);
   if (st.busy || (!force && Date.now() - (st.at || 0) < CHG_POLL_MS)) return;
   st.busy = true; if (reviewing === m) renderReview();
-  try { st.data = await (await officeAuth.fetch('/api/changes?session=' + encodeURIComponent(m.sessionId))).json(); } catch (_) { st.data = { ok: false, error: 'The office server did not answer' }; }
+  try { st.data = await (await officeAuth.fetch('/api/changes?session=' + encodeURIComponent(m.sessionId))).json(); } catch (_) { st.data = { ok: false, error: 'L’ufficio non ha risposto' }; }
   st.busy = false; st.at = Date.now(); m.chgStale = false;
   if (selected && mainOf(selected) === m) detailDirty = true;
   if (reviewing === m) renderReview();
@@ -80,18 +80,18 @@ function renderGlance(a) {
   el.style.setProperty('--c', le ? le.who.color : m.color);
   const todo = has ? unreviewed(c) : [], seenAt = has && reviewedOf(c.root).at;
   $('#chg-n').textContent = has ? todo.length : '';
-  $('#chg-what').textContent = has ? (todo.length ? `file${todo.length === 1 ? '' : 's'} to review` : 'files to review: all caught up') : !c ? 'Reading the checkout…' : c.ok ? 'Nothing changed in this checkout' : c.error;
-  $('#chg-since').textContent = !has ? '' : (seenAt ? `Since your review at ${hm(seenAt)}` : c.base ? `Since ${c.base}` : 'Not committed yet') + ` · ${c.files.length} changed in all`;
+  $('#chg-what').textContent = has ? (todo.length ? 'file da rivedere' : 'file da rivedere: tutto in pari') : !c ? 'Modifiche in lavorazione…' : c.ok ? 'Nessuna modifica per ora' : c.error;
+  $('#chg-since').textContent = !has ? '' : (seenAt ? `Dalla tua revisione delle ${hm(seenAt)}` : c.base ? `Da ${c.base}` : 'Non ancora salvato') + ` · ${c.files.length} modificati in tutto`;
   $('#chg-open').hidden = !has;
   $('#chg-edit').hidden = !le;
   if (le) {
     const ed = codeOn && le.edit, by = le.who !== a ? ` · ${le.who.name}` : '';
-    $('#chg-edit-head').innerHTML = `Latest reported edit · ${hm(le.at)}${esc(by)} · <b title="${esc(le.file)}">${esc(fileName(le.file))}</b>`;
+    $('#chg-edit-head').innerHTML = `Ultima modifica · ${hm(le.at)}${esc(by)} · <b title="${esc(le.file)}">${esc(fileName(le.file))}</b>`;
     const code = $('#chg-edit-code'); code.hidden = !ed || !(ed.del.length + ed.add.length);
-    code.innerHTML = code.hidden ? '' : codeLines(ed.del, ed.add) + (ed.more ? `<span class="ln hunk">${ed.more} more line${ed.more === 1 ? '' : 's'}</span>` : '');
+    code.innerHTML = code.hidden ? '' : codeLines(ed.del, ed.add) + (ed.more ? `<span class="ln hunk">${ed.more === 1 ? '1 riga in più' : `altre ${ed.more} righe`}</span>` : '');
   }
   const warn = $('#chg-warn'), n = has ? c.shared.length : 0; warn.hidden = !n;
-  if (n) warn.textContent = `⚠ ${n} other agent${n === 1 ? ' shares' : 's share'} this checkout, so the list may include their work.`;
+  if (n) warn.textContent = `⚠ ${n === 1 ? 'Un altro robot lavora' : `Altri ${n} robot lavorano`} sugli stessi file, quindi l’elenco può includere il loro lavoro.`;
 }
 // The review window: the checkout's files on the left, one file's changes on the right. Nothing in the right pane moves while you read.
 const review = $('#review');
@@ -103,28 +103,28 @@ $('#chg-open').onclick = () => selected && openReview(selected);
 function renderReview() {
   const m = reviewing; if (!m) return;
   const c = changesOf(m), ok = c && c.ok;
-  $('#rv-title').textContent = `Changes in ${m.project.key}`;
-  $('#rv-sub').textContent = !c ? 'Reading the checkout…' : !ok ? c.error : `${c.branch || 'detached'} · ${c.base ? `since ${c.base}` : 'not committed yet'} · read at ${hm(c.at)}`;
+  $('#rv-title').textContent = `Modifiche in ${m.project.key}`;
+  $('#rv-sub').textContent = !c ? 'Lettura dei file…' : !ok ? c.error : `${c.branch || 'senza ramo'} · ${c.base ? `da ${c.base}` : 'non ancora salvato'} · letto alle ${hm(c.at)}`;
   const warn = $('#rv-warn'), n = ok ? c.shared.length : 0; warn.hidden = !n;
-  if (n) warn.textContent = `⚠ ${n} other agent${n === 1 ? ' shares' : 's share'} this checkout. Git can't tell whose change is whose; the dots show which agent reported an edit to a file.`;
+  if (n) warn.textContent = `⚠ ${n === 1 ? 'Un altro robot lavora' : `Altri ${n} robot lavorano`} sugli stessi file. Non si può sapere di chi sia ogni modifica: i pallini mostrano quale robot ha segnalato una modifica a un file.`;
   const seen = ok ? reviewedOf(c.root).sigs : {}, now = Date.now(), by = new Map();
   if (ok) for (const [file, t] of m.touched || []) by.set(inCheckout(c, file), t);
   const top = ok ? Math.max(1, ...c.files.map(f => (f.add || 0) + (f.del || 0))) : 1;
   $('#rv-files').innerHTML = !ok ? '' : c.files.map(f => { const t = by.get(f.path), fresh = t && now - t.at < EDIT_FRESH_MS;
-    const note = f.status === 'modified' ? '' : f.status[0].toUpperCase() + f.status.slice(1);
-    const who = t ? `<i class="dot${fresh ? ' now' : ''}" style="--c:${t.who.color}"></i>${esc(t.who.name)} · ${fresh ? 'edit just reported' : `edit reported ${hm(t.at)}`}` : '';
+    const note = f.status === 'modified' ? '' : { added: 'Aggiunto', deleted: 'Eliminato', renamed: 'Rinominato', copied: 'Copiato', untracked: 'Nuovo' }[f.status] || f.status[0].toUpperCase() + f.status.slice(1);
+    const who = t ? `<i class="dot${fresh ? ' now' : ''}" style="--c:${t.who.color}"></i>${esc(t.who.name)} · ${fresh ? 'modifica appena segnalata' : `modifica segnalata alle ${hm(t.at)}`}` : '';
     return `<li><button class="${seen[f.path] === f.sig ? 'seen' : ''}${rvDiff && rvDiff.path === f.path ? ' sel' : ''}" data-path="${esc(f.path)}"><span class="path" title="${esc(f.path)}">&lrm;${esc(f.path)}</span>`
-      + `<span class="num">${f.add == null ? 'binary' : `<b>+${f.add}</b> <i>−${f.del}</i>`}</span>${note || who ? `<small>${[note, who].filter(Boolean).join(' · ')}</small>` : ''}</button></li>`; }).join('')
-    || '<li><p style="margin:10px;color:var(--muted)">Nothing has changed in this checkout.</p></li>';
+      + `<span class="num">${f.add == null ? 'binario' : `<b>+${f.add}</b> <i>−${f.del}</i>`}</span>${note || who ? `<small>${[note, who].filter(Boolean).join(' · ')}</small>` : ''}</button></li>`; }).join('')
+    || '<li><p style="margin:10px;color:var(--muted)">Non è cambiato niente.</p></li>';
   const pane = $('#rv-diff'), cur = rvDiff && ok && c.files.find(f => f.path === rvDiff.path);
-  if (!rvDiff) pane.innerHTML = `<p>${codeOn ? 'Select a file to see its changes. They stay still while you read.' : 'Code is hidden. Turn on “Show code” in Customize to read changes here.'}</p>`;
-  else if (rvDiff.loading) pane.innerHTML = '<p>Reading…</p>';
+  if (!rvDiff) pane.innerHTML = `<p>${codeOn ? 'Scegli un file per vederne le modifiche. Restano ferme mentre leggi.' : 'I dettagli sono nascosti. Attiva “Mostra i dettagli delle modifiche” in Personalizza per leggerli qui.'}</p>`;
+  else if (rvDiff.loading) pane.innerHTML = '<p>Lettura…</p>';
   else if (rvDiff.error) pane.innerHTML = `<p>${esc(rvDiff.error)}</p>`;
-  else pane.innerHTML = (cur && cur.sig !== rvDiff.sig ? '<div class="stale">This file changed since you opened it.<button class="btn sm" id="rv-reload">Show the new version</button></div>' : '')
+  else pane.innerHTML = (cur && cur.sig !== rvDiff.sig ? '<div class="stale">Il file è cambiato da quando l’hai aperto.<button class="btn sm" id="rv-reload">Mostra la nuova versione</button></div>' : '')
     + `<div class="code">${rvDiff.text.split('\n').filter(l => !/^(diff --git |index |--- |\+\+\+ |new file mode|deleted file mode)/.test(l)).map(l => `<span class="ln ${l.startsWith('@@') ? 'hunk' : l[0] === '+' ? 'add' : l[0] === '-' ? 'del' : ''}">${esc(/^[+ -]/.test(l) ? l.slice(1) : l) || ' '}</span>`).join('')}</div>`
-    + (rvDiff.truncated ? '<p>This diff is long. The rest is in your editor.</p>' : '');
+    + (rvDiff.truncated ? '<p>Le modifiche sono lunghe: il resto è nel tuo editor.</p>' : '');
   const run = m.lastRun, runEl = $('#rv-run');
-  runEl.innerHTML = run ? `<span class="${run.failed ? 'bad' : 'ok'}">${run.failed ? '✗ Last command failed' : '✓ Last command passed'}</span> · ${hm(run.at)} · one command, not a verdict on the checkout<b title="${esc(run.cmd)}">${esc(run.cmd)}</b>` : '';
+  runEl.innerHTML = run ? `<span class="${run.failed ? 'bad' : 'ok'}">${run.failed ? '✗ L’ultimo comando non è andato' : '✓ L’ultimo comando è riuscito'}</span> · ${hm(run.at)} · un solo comando, non un giudizio su tutto il lavoro<b title="${esc(run.cmd)}">${esc(run.cmd)}</b>` : '';
   const chat = $('#rv-chat'); chat.hidden = !(m.live && hostName(m)); if (!chat.hidden) chat.textContent = openLabel(m);
   $('#rv-mark').disabled = !ok || !unreviewed(c).length;
   const rf = $('#rv-refresh'); rf.hidden = !m.live; rf.disabled = !!(chg.get(m.sessionId) || {}).busy;
@@ -134,7 +134,7 @@ async function showDiff(path) {
   rvDiff = { path, sig: f.sig, loading: true }; renderReview();
   let d;
   if (!m.live) { const e = DEMO_EDITS[hashStr(path) % DEMO_EDITS.length]; d = { ok: true, text: `@@ -${10 + hashStr(path) % 80},6 +${10 + hashStr(path) % 80},7 @@\n   // demo: invented lines\n${e.del.map(l => '-' + l).join('\n')}${e.del.length ? '\n' : ''}${e.add.map(l => '+' + l).join('\n')}` }; }
-  else try { d = await (await officeAuth.fetch(`/api/changes/diff?session=${encodeURIComponent(m.sessionId)}&path=${encodeURIComponent(path)}`)).json(); } catch (_) { d = { ok: false, error: 'The office server did not answer' }; }
+  else try { d = await (await officeAuth.fetch(`/api/changes/diff?session=${encodeURIComponent(m.sessionId)}&path=${encodeURIComponent(path)}`)).json(); } catch (_) { d = { ok: false, error: 'L’ufficio non ha risposto' }; }
   if (reviewing !== m || !rvDiff || rvDiff.path !== path) return;
   rvDiff = d.ok ? { path, sig: f.sig, text: d.text, truncated: d.truncated } : { path, sig: f.sig, error: d.error };
   renderReview(); $('#rv-diff').scrollTop = 0;
@@ -146,7 +146,7 @@ $('#rv-refresh').onclick = () => reviewing && loadChanges(reviewing, true);
 $('#rv-mark').onclick = () => {                 // these versions are seen; a later edit to any of them brings it back
   const c = reviewing && changesOf(reviewing); if (!c || !c.ok) return;
   try { localStorage.setItem('agent-office:reviewed:' + c.root, JSON.stringify({ at: Date.now(), sigs: Object.fromEntries(c.files.map(f => [f.path, f.sig])) })); } catch (_) {}
-  renderReview(); detailDirty = true; toast(`Marked ${c.files.length} file${c.files.length === 1 ? '' : 's'} as reviewed`);
+  renderReview(); detailDirty = true; toast(`${c.files.length} file segnat${c.files.length === 1 ? 'o' : 'i'} come rivist${c.files.length === 1 ? 'o' : 'i'}`);
 };
 function setCodeOn(v) { codeOn = v; $('#opt-code').checked = v; detailDirty = true; if (!v) { rvDiff = null; for (const a of agents) if (a.lastEdit) a.lastEdit.edit = null; } if (reviewing) renderReview(); }
 $('#opt-code').onchange = e => { uiPrefs.code = e.target.checked; saveUi(); setCodeOn(e.target.checked); if (live.ws && live.ws.readyState === 1) live.ws.send(JSON.stringify({ type: 'code', show: e.target.checked })); };
@@ -160,11 +160,11 @@ function fitTail(x, s, max) { if (x.measureText(s).width <= max) return s; while
 function drawReviewBoard(rows, zoomed) {
   const x = term.x, W = 2048, H = 768, HEAD = 84, more = rows.length - BOARD_ROWS; rows = rows.slice(0, BOARD_ROWS);
   x.textAlign = 'left'; x.fillStyle = '#0A1115'; x.fillRect(0, 0, W, H); x.fillStyle = '#131E24'; x.fillRect(0, 0, W, HEAD);
-  x.fillStyle = '#DDE7EB'; x.font = `600 34px ${SANS}`; x.fillText('R E V I E W   B O A R D', 40, 54);
+  x.fillStyle = '#DDE7EB'; x.font = `600 34px ${SANS}`; x.fillText('L A   S Q U A D R A', 40, 54);
   x.fillStyle = '#7D8F98'; x.font = `500 28px ${SANS}`; x.fillText(fitText(x, curFloor.name, 560), 480, 54);
-  x.textAlign = 'right'; x.fillText((more > 0 ? `${more} more not shown · ` : '') + (zoomed ? 'Click a row to open its changes · Esc to go back' : 'Click to read'), W - 40, 54); x.textAlign = 'left';
+  x.textAlign = 'right'; x.fillText((more > 0 ? `altri ${more} non mostrati · ` : '') + (zoomed ? 'Clicca una riga per vederne le modifiche · Esc per tornare' : 'Clicca per leggere'), W - 40, 54); x.textAlign = 'left';
   term.rows = [];
-  if (!rows.length) { x.font = `500 38px ${SANS}`; x.textAlign = 'center'; x.fillText('No agents on this floor', W / 2, H / 2 + 40); x.textAlign = 'left'; }
+  if (!rows.length) { x.font = `500 38px ${SANS}`; x.textAlign = 'center'; x.fillText('Nessun robot su questo piano', W / 2, H / 2 + 40); x.textAlign = 'left'; }
   const rowH = Math.min(342, (H - HEAD) / Math.max(1, rows.length));
   rows.forEach((r, i) => {
     const y = HEAD + i * rowH; term.rows.push({ y0: y, y1: y + rowH, m: r.m });
@@ -172,31 +172,31 @@ function drawReviewBoard(rows, zoomed) {
     x.fillStyle = r.color; x.beginPath(); x.arc(58, y + 46, 16, 0, 7); x.fill();
     x.fillStyle = '#F2F5F6'; x.font = '700 40px "Bricolage Grotesque", sans-serif'; const name = fitText(x, r.name, 640); x.fillText(name, 90, y + 60);
     const nx = 90 + x.measureText(name).width + 24; x.fillStyle = STATUS[r.state].hex; x.font = `600 28px ${SANS}`; x.fillText(STATUS[r.state].label, nx, y + 58);
-    x.font = `700 40px ${SANS}`; const right = r.tone === 'todo' ? `${r.count} to review` : r.tone === 'clear' ? 'All reviewed ✓' : fitText(x, r.note, 700), lim = W - 72 - x.measureText(right).width;
+    x.font = `700 40px ${SANS}`; const right = r.tone === 'todo' ? `${r.count} da rivedere` : r.tone === 'clear' ? 'Tutto rivisto ✓' : fitText(x, r.note, 700), lim = W - 72 - x.measureText(right).width;
     x.font = `600 28px ${SANS}`; let sx = nx + x.measureText(STATUS[r.state].label).width + 36;
     for (let k = 0; k < r.subs.length; k++) { const s = r.subs[k], nm = fitText(x, s.name, 280), st = STATUS[s.state], w = 26 + x.measureText(nm).width + 12 + x.measureText(st.label).width, rest = r.subs.length - k;
       if (sx + w > lim - (rest > 1 ? 70 : 0)) { x.fillStyle = '#7D8F98'; x.fillText(`+${rest}`, sx, y + 58); break; }   // never run into the review count
       x.fillStyle = s.color; x.beginPath(); x.arc(sx + 8, y + 48, 8, 0, 7); x.fill();
       x.fillStyle = '#DDE7EB'; x.fillText(nm, sx + 26, y + 58); x.fillStyle = st.hex; x.fillText(st.label, sx + 26 + x.measureText(nm).width + 12, y + 58); sx += w + 32; }
     x.textAlign = 'right'; x.fillStyle = TONE[r.tone]; x.font = `700 40px ${SANS}`; x.fillText(right, W - 40, y + 60);
-    x.fillStyle = '#7D8F98'; x.font = `500 26px ${SANS}`; if (r.total) x.fillText(`+${r.add} −${r.del} · ${r.total} changed`, W - 40, y + 104);
+    x.fillStyle = '#7D8F98'; x.font = `500 26px ${SANS}`; if (r.total) x.fillText(`+${r.add} −${r.del} · ${r.total} modificati`, W - 40, y + 104);
     x.textAlign = 'left'; x.font = `500 26px ${MONO}`;
     if (r.run) { x.fillStyle = r.run.failed ? '#FF7B72' : '#6FD69A'; x.fillText(fitText(x, `${r.run.failed ? '✗' : '✓'} ${r.run.cmd}`, 1280) + ` · ${hm(r.run.at)}`, 90, y + 104); }
     const lines = Math.floor((rowH - 124) / 38), slots = lines * 2, over = r.files.length > slots ? r.files.length - slots + 1 : 0;
     r.files.slice(0, over ? slots - 1 : slots).forEach((f, k) => { const fx = 90 + (k % 2) * 964, fy = y + 150 + Math.floor(k / 2) * 38;
       if (f.fresh) { x.fillStyle = f.color || r.color; x.beginPath(); x.arc(fx - 20, fy - 9, 7, 0, 7); x.fill(); }
       x.fillStyle = '#DDE7EB'; x.fillText(fitTail(x, f.path, 700), fx, fy);
-      x.textAlign = 'right'; x.fillStyle = '#7D8F98'; x.fillText(f.add == null ? 'binary' : `+${f.add} −${f.del}`, fx + 900, fy); x.textAlign = 'left'; });
-    if (over && slots) { x.fillStyle = '#7D8F98'; x.fillText(`and ${over} more`, 90 + ((slots - 1) % 2) * 964, y + 150 + Math.floor((slots - 1) / 2) * 38); }
+      x.textAlign = 'right'; x.fillStyle = '#7D8F98'; x.fillText(f.add == null ? 'binario' : `+${f.add} −${f.del}`, fx + 900, fy); x.textAlign = 'left'; });
+    if (over && slots) { x.fillStyle = '#7D8F98'; x.fillText(`e altri ${over}`, 90 + ((slots - 1) % 2) * 964, y + 150 + Math.floor((slots - 1) / 2) * 38); }
   });
   term.t.needsUpdate = true;
 }
 function drawLatestEdit(le) {
   const x = board.x, W = 1536, H = 560;
   x.textAlign = 'left'; x.fillStyle = '#F7F8F6'; x.fillRect(0, 0, W, H);
-  x.fillStyle = '#5B6A72'; x.font = `600 30px ${SANS}`; x.fillText('L A T E S T   E D I T', 44, 62);
+  x.fillStyle = '#5B6A72'; x.font = `600 30px ${SANS}`; x.fillText('U L T I M A   M O D I F I C A', 44, 62);
   x.fillStyle = '#C9D1D4'; x.fillRect(44, 84, W - 88, 3);
-  if (!le) { x.fillStyle = '#6A7A82'; x.font = `500 34px ${SANS}`; x.fillText('No edits reported on this floor yet', 44, 150); board.t.needsUpdate = true; return; }
+  if (!le) { x.fillStyle = '#6A7A82'; x.font = `500 34px ${SANS}`; x.fillText('Ancora nessuna modifica su questo piano', 44, 150); board.t.needsUpdate = true; return; }
   x.textAlign = 'right'; x.fillText(hm(le.at), W - 44, 62); x.textAlign = 'left';
   x.fillStyle = le.who.color; x.beginPath(); x.arc(60, 134, 14, 0, 7); x.fill();
   x.fillStyle = '#15212A'; x.font = `600 34px ${SANS}`; const who = fitText(x, le.who.name, 420); x.fillText(who, 88, 146);
@@ -210,8 +210,8 @@ function drawLatestEdit(le) {
     x.fillStyle = sign === '+' ? '#8FE3AE' : '#FF9B93'; x.fillText(fitText(x, `${sign} ${l}`, W - 120), 60, y + 28); });
   const rest = all.length - Math.min(all.length, cut) + (ed ? ed.more : 0);
   x.fillStyle = '#7D8F98';
-  if (!all.length) x.fillText(codeOn ? 'No changed lines were reported for this edit' : 'Code is hidden. Turn on “Show code” in Customize.', 60, 230);
-  else if (rest) x.fillText(`${rest} more line${rest === 1 ? '' : 's'}`, 60, 196 + cut * 39 + 28);
+  if (!all.length) x.fillText(codeOn ? 'Per questa modifica non ci sono righe da mostrare' : 'I dettagli sono nascosti. Attivali in Personalizza.', 60, 230);
+  else if (rest) x.fillText(rest === 1 ? '1 riga in più' : `altre ${rest} righe`, 60, 196 + cut * 39 + 28);
   board.t.needsUpdate = true;
 }
 // Redrawn only when what they show has changed.
@@ -220,7 +220,7 @@ function drawScreens(force) {
   const mains = boardMains(), now = Date.now(), zoomed = viewMode === 'screen';
   const rows = mains.map(m => { const c = changesOf(m); if (m.live && !c) loadChanges(m); return reviewRow(m, c, c && c.ok ? reviewedOf(c.root).sigs : {}, now, agents.filter(a => a.parent === m && !a.gone)); });
   const le = mains.map(m => m.lastEdit).filter(Boolean).sort((a, b) => b.at - a.at)[0] || null;
-  const sig = JSON.stringify([curFloor.name, zoomed, codeOn, rows.map(r => ({ ...r, m: r.m.id })), le && [le.at, le.file, le.who.id, le.edit]]);
+  const sig = JSON.stringify([curFloor.name, zoomed, codeOn, rows.map(r => ({ ...r, m: r.m.id })), le && [le.at, le.file, le.who.id, le.edit], o3d.brief]);
   if (!force && sig === screenSig) return; screenSig = sig;
-  drawReviewBoard(rows, zoomed); drawLatestEdit(le);
+  drawReviewBoard(rows, zoomed); if (o3d.brief) drawBrief(o3d.brief); else drawLatestEdit(le);
 }

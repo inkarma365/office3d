@@ -34,5 +34,14 @@ test('bake joins relation segments, retains courtyards and avoids duplicate memb
   ], [0, 0]);
   assert.equal(buildings.length, 1); assert.equal(buildings[0].rings.length, 2);
   assert.equal(buildings[0].h, 30); assert.equal(coverage.height, 1);
+  assert.equal(buildings[0].heightSource, 'height');
   assert.ok(buildings[0].rings[0].flat().every(v => Math.abs(v * 10 - Math.round(v * 10)) < 1e-6));
+});
+test('every baked building records where its height came from', () => {
+  const ring = [{ lat: .002, lon: .002 }, { lat: .002, lon: .003 }, { lat: .003, lon: .003 }, { lat: .002, lon: .002 }];
+  const { buildings } = bake([
+    { type: 'way', id: 1, tags: { building: 'yes', 'building:levels': '6' }, geometry: ring },
+    { type: 'way', id: 2, tags: { building: 'yes' }, geometry: ring }
+  ], [0, 0]);
+  assert.deepEqual(buildings.map(b => [b.h, b.heightSource]), [[19.2, 'levels'], [15, 'default']]);
 });

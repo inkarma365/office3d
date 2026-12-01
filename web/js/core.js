@@ -1,5 +1,5 @@
 const stage = document.getElementById('stage');
-if (typeof THREE === 'undefined') { stage.innerHTML = '<p class="fail">The 3D engine did not load. Check your connection and reload.</p>'; throw new Error('three.js did not load'); }
+if (typeof THREE === 'undefined') { stage.innerHTML = '<p class="fail">Il motore 3D non si è caricato. Controlla la connessione e ricarica la pagina.</p>'; throw new Error('three.js did not load'); }
 
 /* ---------- helpers ---------- */
 const $ = s => document.querySelector(s);
@@ -25,72 +25,72 @@ function roundedBox(w, h, d, r, bevel = .04) {
 
 /* ---------- data ---------- */
 const STATUS = {
-  thinking: { label: 'Thinking', hex: '#7C6CF2' },
-  working:  { label: 'Working',  hex: '#1FB0C6' },
-  waiting:  { label: 'Needs you', hex: '#F2A22C' },
-  done:     { label: 'Done',     hex: '#3FB65E' },
-  idle:     { label: 'Idle',     hex: '#8A979C' },
+  thinking: { label: 'Ragiona', hex: '#7C6CF2' },
+  working:  { label: 'Al lavoro',  hex: '#1FB0C6' },
+  waiting:  { label: 'Ti aspetta', hex: '#F2A22C' },
+  done:     { label: 'Finito',     hex: '#3FB65E' },
+  idle:     { label: 'In pausa',     hex: '#8A979C' },
 };
 const PALETTE = ['#3FA7D6','#F25F5C','#59CD90','#FAC05E','#A78BFA','#EE6C9F','#2EC4B6','#F79D65'];
 // Spoken names for the swatches in Customize, so a screen reader says "coral", not a hex code.
-const COLOR_NAMES = { '#3FA7D6': 'sky blue', '#F25F5C': 'coral', '#59CD90': 'mint', '#FAC05E': 'marigold', '#A78BFA': 'lavender', '#EE6C9F': 'pink', '#2EC4B6': 'teal', '#F79D65': 'peach',
-  '#15212A': 'ink', '#F4F1EA': 'cream', '#FFB400': 'amber', '#2B59C3': 'cobalt', '#E4572E': 'vermilion', '#98A4AA': 'slate', '#6CB26B': 'leaf green', '#B16AD9': 'violet', '#FF7EB6': 'bubblegum' };
+const COLOR_NAMES = { '#3FA7D6': 'azzurro', '#F25F5C': 'corallo', '#59CD90': 'menta', '#FAC05E': 'giallo oro', '#A78BFA': 'lavanda', '#EE6C9F': 'rosa', '#2EC4B6': 'verde acqua', '#F79D65': 'pesca',
+  '#15212A': 'inchiostro', '#F4F1EA': 'crema', '#FFB400': 'ambra', '#2B59C3': 'cobalto', '#E4572E': 'vermiglio', '#98A4AA': 'ardesia', '#6CB26B': 'verde foglia', '#B16AD9': 'viola', '#FF7EB6': 'rosa confetto' };
 const PROJECTS = [
   { key:'listly', agent:'Ada', color:'#3FA7D6',
-    prompts:['Add drag-and-drop reordering to the list view','Fix due-date timezone bug','Write tests for the recurring task scheduler','Add dark mode to the settings page'],
+    prompts:['Riordino trascinando gli elementi della lista','Correggi il fuso orario delle scadenze','Scrivi i test per le attività ricorrenti','Aggiungi il tema scuro alle impostazioni'],
     files:['src/components/TaskList.tsx','src/lib/recurrence.ts','src/api/tasks.ts','src/store/settings.ts','tests/recurrence.test.ts'],
     greps:['reorderTasks(','parseRecurrence','useSettings','dueDate'],
     cmds:['npm test -- recurrence','npm run lint','npm run typecheck'],
     risky:['git push origin feat/dark-mode','npx prisma migrate deploy'],
-    subTasks:['Find every place due dates are computed','Map the drag-and-drop event flow'] },
+    subTasks:['Trova dove si calcolano le scadenze','Ricostruisci il flusso del trascinamento'] },
   { key:'recipe-box', agent:'Kit', color:'#F25F5C',
-    prompts:['Speed up the recipe search endpoint','Add a grocery list export button','Fix the flaky save-recipe e2e test','Rate-limit the public recipe API'],
+    prompts:['Velocizza la ricerca delle ricette','Aggiungi l’esportazione della lista della spesa','Sistema il test instabile del salvataggio ricette','Limita le richieste alle ricette pubbliche'],
     files:['server/routes/recipes.ts','server/db/queries.ts','web/app/search/page.tsx','e2e/save-recipe.spec.ts','server/middleware/rateLimit.ts'],
     greps:['searchRecipes(','SELECT * FROM recipes','useGroceryList','waitForSelector'],
     cmds:['pnpm test recipes','pnpm e2e save-recipe','pnpm build'],
     risky:['rm -rf .next && pnpm build','git push --force-with-lease'],
-    subTasks:['Profile the slowest search queries','Find flaky waits in the e2e specs'] },
+    subTasks:['Trova le ricerche più lente','Trova le attese instabili nei test'] },
   { key:'cloudcast', agent:'Nova', color:'#59CD90',
-    prompts:['Wire live radar into the hourly forecast','Add a severe-weather push alert','Make the map view work on mobile','Add a 10-day forecast toggle'],
+    prompts:['Collega il radar alle previsioni orarie','Aggiungi l’allerta maltempo','Fai funzionare la mappa sul telefono','Aggiungi le previsioni a 10 giorni'],
     files:['bridge/server.ts','bridge/alerts/push.sh','web/scene/Radar.ts','web/ui/Forecast.tsx','stations.json'],
     greps:['RadarFrame','push.send(','setForecastRange','alerts.enabled'],
     cmds:['npm test','npx tsc --noEmit','npm run build'],
     risky:['chmod +x bridge/alerts/*.sh','npm publish --dry-run'],
-    subTasks:['List every push-alert trigger','Check radar refresh rate on slow connections'] },
+    subTasks:['Elenca cosa fa scattare le allerte','Controlla il radar con connessioni lente'] },
   { key:'inkwell', agent:'Reno', color:'#FAC05E',
-    prompts:["Summarize this week's starred notes",'Refactor the tag-suggestion prompt','Add a Markdown export button','Dedupe notes by title similarity'],
+    prompts:['Riassumi le note preferite della settimana','Riscrivi i suggerimenti delle etichette','Aggiungi l’esportazione in Markdown','Togli le note doppie con titoli simili'],
     files:['scoring/prompt.md','tagging/suggest.py','export/markdown.py','pipeline/dedupe.py','tests/test_suggest.py'],
     greps:['def suggest_tags','title_similarity','to_markdown(','threshold'],
     cmds:['pytest tests/test_suggest.py','ruff check .','python -m pipeline.run --dry'],
     risky:['python -m pipeline.run --send-digest','git push origin main'],
-    subTasks:['Sample 50 notes and flag outliers','Find where tags are cached'] },
+    subTasks:['Controlla 50 note e segnala le anomalie','Trova dove si salvano le etichette'] },
 ];
 const SCENES = {
-  loft: { label:'Daylight', dark:false, bg:'#E3E5E2', skyTop:'#6FA6D6', skyMid:'#DDE9F0', skyLow:'#B9C4CA', haze:'#D6E1E7', cityDark:0, cityLit:0, floor:'#C9AE8A', wall:'#F2F1EE', oak:'#B98B5E', white:'#F6F6F3', black:'#23272A',
+  loft: { label:'Giorno', dark:false, bg:'#E3E5E2', skyTop:'#6FA6D6', skyMid:'#DDE9F0', skyLow:'#B9C4CA', haze:'#D6E1E7', cityDark:0, cityLit:0, floor:'#C9AE8A', wall:'#F2F1EE', oak:'#B98B5E', white:'#F6F6F3', black:'#23272A',
     fabric:'#8E9C94', fabric2:'#C9744F', leather:'#9A5B34', felt1:'#6F8F7A', felt2:'#C98B6B', rug:'#E4DCCF', rug2:'#3E5C6B',
     cabinet:'#2F3A40', tile:'#E7E3DC', chair:'#3A4146', lamps:.2, sky:'#E8EEF3', ground:'#857D70', hemi:.58, sun:.62, sunColor:'#FFF3E4',
     screenOff:'#1E262B', glass:'#CFE6EE', grid:'#8B8173' },
-  golden: { label:'Golden hour', dark:false, bg:'#E8C9AE', skyTop:'#3E5F9A', skyMid:'#F4B489', skyLow:'#7D6A6A', haze:'#E3B597', cityDark:.3, cityLit:.45,
+  golden: { label:'Tramonto', dark:false, bg:'#E8C9AE', skyTop:'#3E5F9A', skyMid:'#F4B489', skyLow:'#7D6A6A', haze:'#E3B597', cityDark:.3, cityLit:.45,
     floor:'#D9C4A6', wall:'#F2EEE8', oak:'#B98B5E', white:'#F6F4F0', black:'#23272A',
     fabric:'#8E9C94', fabric2:'#C9744F', leather:'#9A5B34', felt1:'#6F8F7A', felt2:'#C98B6B', rug:'#E8DCCB', rug2:'#3E5C6B',
     cabinet:'#2F3A40', tile:'#E7E1D8', chair:'#3A4146', lamps:.6, sky:'#F2D6BE', ground:'#6E5C54', hemi:.5, sun:.66, sunColor:'#FFB77A',
     screenOff:'#1E262B', glass:'#F2D4BE', grid:'#8B8173' },
-  night: { label:'Night shift', dark:true, bg:'#0B1014', skyTop:'#050A18', skyMid:'#1C2748', skyLow:'#0A0F1E', haze:'#131B33', cityDark:.84, cityLit:1, floor:'#54473A', wall:'#2C353C', oak:'#4A3A2C', white:'#3A4146', black:'#0F1215',
+  night: { label:'Notte', dark:true, bg:'#0B1014', skyTop:'#050A18', skyMid:'#1C2748', skyLow:'#0A0F1E', haze:'#131B33', cityDark:.84, cityLit:1, floor:'#54473A', wall:'#2C353C', oak:'#4A3A2C', white:'#3A4146', black:'#0F1215',
     fabric:'#34403C', fabric2:'#6E3B28', leather:'#5A3620', felt1:'#2F4A3A', felt2:'#5E3F30', rug:'#2A2F33', rug2:'#1D3440',
     cabinet:'#1C2226', tile:'#353B40', chair:'#2A3135', lamps:1.7, sky:'#8499BC', ground:'#1A1F24', hemi:.78, sun:.3, sunColor:'#8FA8D8',
     screenOff:'#12181C', glass:'#6F9FB8', grid:'#4A4038' },
-  greenhouse: { label:'Greenhouse', dark:false, bg:'#DDE5D5', skyTop:'#8FBCD6', skyMid:'#EAF0E4', skyLow:'#C3CBBC', haze:'#DCE4D6', cityDark:0, cityLit:0, floor:'#CDB592', wall:'#EEF0E6', oak:'#8A6443', white:'#F3F1EA', black:'#2B2F2A',
+  greenhouse: { label:'Serra', dark:false, bg:'#DDE5D5', skyTop:'#8FBCD6', skyMid:'#EAF0E4', skyLow:'#C3CBBC', haze:'#DCE4D6', cityDark:0, cityLit:0, floor:'#CDB592', wall:'#EEF0E6', oak:'#8A6443', white:'#F3F1EA', black:'#2B2F2A',
     fabric:'#7E9A74', fabric2:'#D2A15B', leather:'#8C5A34', felt1:'#5E7F5A', felt2:'#B7C79F', rug:'#E8E1CC', rug2:'#5E7F5A',
     cabinet:'#4E6048', tile:'#E4E8DA', chair:'#48573F', lamps:.18, sky:'#F2F2E6', ground:'#7E7C66', hemi:.6, sun:.6, sunColor:'#FFEFD2',
     screenOff:'#252B22', glass:'#D5ECD9', grid:'#8C7A5E' },
 };
-const PLACE = { desk:'Desk', sofa:'Lounge sofa', armchair:'Lounge chair', pouf:'Pouf', stool:'Café counter', hightable:'Hot desk',
-  booth:'Focus booth', meeting:'War room', library:'Library', coffee:'Coffee bar', hoops:'Basketball machine', beanbag:'Beanbag', arcade:'Arcade' };
+const PLACE = { desk:'Scrivania', sofa:'Divano', armchair:'Poltrona', pouf:'Pouf', stool:'Bancone del bar', hightable:'Postazione libera',
+  booth:'Cabina silenziosa', meeting:'Sala riunioni', library:'Biblioteca', coffee:'Angolo caffè', hoops:'Canestro', beanbag:'Poltrona a sacco', arcade:'Sala giochi' };
 const LOUNGE_WORK = ['sofa','armchair','hightable','stool','booth'];
-Object.assign(PLACE, { roofsofa:'Sofa', roofchair:'Lounge chair', barstool:'Bar', firepit:'Fire pit', lounger:'Sun lounger', rail:'View', dance:'Dance floor' });
-const IDLE_ACTIVITY = { coffee:'Making a flat white', hoops:'Shooting hoops', arcade:'Playing an arcade game', beanbag:'Lounging on a beanbag', pouf:'Chatting in the lounge', sofa:'Relaxing on the sofa',
-  stool:'Having a coffee at the counter' };
-const PREFS = { anywhere:'Anywhere', desk:'Own desk', lounge:'Lounge first' };
+Object.assign(PLACE, { roofsofa:'Divano', roofchair:'Poltrona', barstool:'Bar', firepit:'Braciere', lounger:'Lettino', rail:'Panorama', dance:'Pista da ballo' });
+const IDLE_ACTIVITY = { coffee:'Si fa un caffè', hoops:'Tira a canestro', arcade:'Gioca ai videogiochi', beanbag:'Si rilassa sulla poltrona a sacco', pouf:'Chiacchiera nel salotto', sofa:'Si rilassa sul divano',
+  stool:'Prende un caffè al bancone' };
+const PREFS = { anywhere:'Ovunque', desk:'La sua scrivania', lounge:'Prima il salotto' };
 
 /* ---------- renderer / scene ---------- */
 const scene = new THREE.Scene();

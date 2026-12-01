@@ -194,7 +194,7 @@ const neon = canvasTex(512, 128);
 function drawNeon() {
   const x = neon.x; x.clearRect(0, 0, 512, 128); x.textAlign = 'center'; x.font = '700 76px "Bricolage Grotesque", sans-serif';
   x.shadowColor = '#FF7A59'; x.shadowBlur = sceneT.dark ? 26 : 10; x.fillStyle = sceneT.dark ? '#FFD2C2' : '#E4573A';
-  x.fillText('agent office', 256, 90); x.fillText('agent office', 256, 90); neon.t.needsUpdate = true;
+  x.fillText('office3d', 256, 90); x.fillText('office3d', 256, 90); neon.t.needsUpdate = true;
 }
 
 /* ---------- zone: lifts ---------- */
@@ -321,7 +321,7 @@ function drawArcade(m, p, scores) {
   x.font = '700 10px "IBM Plex Mono", monospace'; x.textAlign = 'left';
   if (!p) {
     x.fillStyle = '#FFD84A'; x.fillText('HI', 8, 14); x.fillStyle = '#FFFFFF'; x.fillText(String(m.best || 0).padStart(5, '0'), 26, 14);
-    if (Math.floor(t * 1.6) % 2) { x.fillStyle = '#FF5D8F'; x.textAlign = 'center'; x.font = '700 13px "IBM Plex Mono", monospace'; x.fillText('INSERT COIN', W / 2, 106); }
+    if (Math.floor(t * 1.6) % 2) { x.fillStyle = '#FF5D8F'; x.textAlign = 'center'; x.font = '700 13px "IBM Plex Mono", monospace'; x.fillText('INSERISCI GETTONE', W / 2, 106); }
     x.fillStyle = '#FFD84A'; x.beginPath(); const hx = 20 + ((t * 30) % (W - 40)); x.arc(hx, 60, 7, .5, Math.PI * 2 - .5); x.lineTo(hx, 60); x.fill();
     x.textAlign = 'left'; m.tex.t.needsUpdate = true; return;
   }
@@ -350,9 +350,9 @@ function updateArcade(dt) {
 }
 function drawScore(m, score, name) {
   const x = m.scoreTex.x; x.fillStyle = '#0B0D0F'; x.fillRect(0, 0, 256, 96);
-  x.fillStyle = '#FF3B30'; x.font = '700 18px "IBM Plex Mono", monospace'; x.fillText('SCORE', 14, 28);
+  x.fillStyle = '#FF3B30'; x.font = '700 18px "IBM Plex Mono", monospace'; x.fillText('PUNTI', 14, 28);
   x.font = '700 60px "IBM Plex Mono", monospace'; x.textAlign = 'right'; x.fillText(String(score).padStart(2, '0'), 244, 78); x.textAlign = 'left';
-  x.fillStyle = '#FFB199'; x.font = '500 17px "IBM Plex Sans", sans-serif'; x.fillText(fitText(x, name || 'insert agent', 128), 14, 80);
+  x.fillStyle = '#FFB199'; x.font = '500 17px "IBM Plex Sans", sans-serif'; x.fillText(fitText(x, name || 'tocca a te', 128), 14, 80);
   m.scoreTex.t.needsUpdate = true;
 }
 // One shot every HOOP_PERIOD: pick up, raise, shoot in an arc, swish (or clang off the rim), roll back down the ramp.

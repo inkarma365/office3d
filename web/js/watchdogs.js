@@ -25,10 +25,10 @@ function addClash(a, b, file, now, replay, since = now) {
   if (c) { c.at = Math.max(c.at, now); c.since = Math.min(c.since, since); saveClashes(); return; }
   const mesh = new THREE.Mesh(clashGeo, clashMat); mesh.visible = false; scene.add(mesh);
   clashes.push({ a, b, file, at: now, since, mesh }); uiDirty = true; detailDirty = true; saveClashes();
-  for (const x of [a, b]) emit(x, 'SameFile', `${file} · also edited by ${(x === a ? b : a).name}`);
+  for (const x of [a, b]) emit(x, 'SameFile', `${file} · lo modifica anche ${(x === a ? b : a).name}`);
   if (replay) return;
-  toast({ title: `Both editing ${file}`, detail: `${a.name} and ${b.name} may overwrite each other`, tip: `${fullName(a)} and ${fullName(b)} may overwrite each other` }, 'Find', () => select(a, true), a, 'waiting');
-  chime('needs', a.parent || a); nudgeTitle(`⚠ ${a.name} and ${b.name} share a file`);
+  toast({ title: `Stesso file: ${file}`, detail: `${a.name} e ${b.name} potrebbero sovrascriversi il lavoro`, tip: `${fullName(a)} e ${fullName(b)} potrebbero sovrascriversi il lavoro` }, 'Trova', () => select(a, true), a, 'waiting');
+  chime('needs', a.parent || a); nudgeTitle(`⚠ ${a.name} e ${b.name} sono sullo stesso file`);
 }
 // A red bar between the two agents while they share a file; it goes once the overlap is CLASH_MS old or one leaves.
 function updateClashes() {
@@ -55,9 +55,9 @@ function noteResult(who, e, replay) {
 function setStuck(a, v, replay) {
   const was = a.stuck; a.stuck = v; a.pose = poseFor(a); a.labelDirty = true; uiDirty = true; detailDirty = true;
   if (!v || replay || (was && was.key === v.key)) return;
-  emit(a, 'GoingInCircles', `${v.label} failed ${v.n} times`);
-  toast({ title: `${v.label} failed ${v.n} times in a row`, detail: `${a.name} · may be going in circles` }, 'Find', () => select(a, true), a, 'waiting');
-  chime('needs', a.parent || a); nudgeTitle(`↻ ${a.name} is going in circles`);
+  emit(a, 'GoingInCircles', `${v.label}: non è andato ${v.n} volte`);
+  toast({ title: `${v.label}: non è andato ${v.n} volte di fila`, detail: `${a.name} · forse gira a vuoto` }, 'Trova', () => select(a, true), a, 'waiting');
+  chime('needs', a.parent || a); nudgeTitle(`↻ ${a.name} gira a vuoto`);
 }
 // How worked up a stuck agent looks: 0 calm, 1 hands on its head, 2 pacing. Only the scene shows this; the panels keep saying it plainly.
 const panicOf = a => !a.stuck || !a.busy || a.state === 'waiting' ? 0 : a.stuck.n >= PACE_AFTER ? 2 : 1;
@@ -73,7 +73,7 @@ function setContext(a, c, replay) {
   if (k >= CTX_WARN || before >= CTX_WARN) uiDirty = true;
   if (k >= CTX_WARN && before < CTX_WARN && !a.ctxWarned && !replay) {
     a.ctxWarned = true;
-    toast({ title: `Context ${Math.round(k * 100)}% full`, detail: `${a.name} · compacting soon`, ms: 6000 }, openOrFind(a), null, a, 'idle');   // a heads-up, not a request: plain face, gone in 6 s
+    toast({ title: `Memoria piena al ${Math.round(k * 100)}%`, detail: `${a.name} · tra poco riassume gli appunti`, ms: 6000 }, openOrFind(a), null, a, 'idle');   // a heads-up, not a request: plain face, gone in 6 s
   }
 }
 
@@ -98,17 +98,20 @@ function liveMain(s, instant) {
   const saved = loadAgentPrefs(s.cwd);
   const same = agents.filter(x => x.kind === 'main' && x.project.key === s.project).length;
   const fallback = s.project + (same ? ` ${same + 1}` : '');
-  const custom = customName(saved, s.project), name = custom || chatName(s.title) || fallback;
-  const color = saved.color || PALETTE[hashStr(s.cwd || s.id) % PALETTE.length];
+  const fixed = s.name ? chatName(s.name) : '';                     // Office3D: a team member keeps their own name
+  const custom = fixed || customName(saved, s.project), name = custom || chatName(s.title) || fallback;
+  // The team look is the starting point. Keep the appearance the viewer chose in this browser.
+  const look = saved.look || s.look;
+  const color = saved.color || s.color || PALETTE[hashStr(s.cwd || s.id) % PALETTE.length];
   a = createAgent({ name, kind: 'main', color, home, project: { key: s.project, agent: fallback }, cwd: s.cwd, sessionId: s.id, title: s.title || null, customName: !!custom,
-                    entrypoint: s.entrypoint, agentName: s.agent, hostApp: s.app, hostTerm: s.term, hostChat: s.chat, hostT3Thread: s.t3Thread, pref: saved.pref || 'anywhere', look: saved.look ? { ...saved.look, intern: false } : undefined, live: true, subs: new Map(), streak: 0, floor });
-  if (isNew && !instant) toast(`${s.project} moved into floor ${floorNum(floor)}`, 'Go there', () => flyToFloor(floor.i));
+                    entrypoint: s.entrypoint, agentName: s.agent, hostApp: s.app, hostTerm: s.term, hostChat: s.chat, hostT3Thread: s.t3Thread, pref: saved.pref || 'anywhere', look: look ? { ...look, intern: false } : undefined, role: s.role || null, member: s.member || null, live: true, subs: new Map(), streak: 0, floor });
+  if (isNew && !instant) toast(`${s.project} occupa il piano ${floorNum(floor)}`, 'Vai', () => flyToFloor(floor.i));
   home.by = a.id; if (home.type === 'desk') { home.owner = a; deskDirty = true; if (floor === curFloor) home.chairMat.color.set(color); }
   a.ws = home;
-  if (instant) { a.spot = home; a.where = 'Own desk'; a.g.position.set(home.x, 0, home.z); a.yaw = a.yawT = yawOf(home.face); a.arrivedAt = 0; }
+  if (instant) { a.spot = home; a.where = 'La sua scrivania'; a.g.position.set(home.x, 0, home.z); a.yaw = a.yawT = yawOf(home.face); a.arrivedAt = 0; }
   else { a.spot = DOOR; a.g.position.set(DOOR.x, 0, DOOR.z); a.yaw = a.yawT = -Math.PI / 2; a.appear = 0; walkTo(a, home).then(() => { a.pose = poseFor(a); }); }
   live.byId.set(s.id, a);
-  applyStatus(a, s.status || 'idle', s.activity || 'Session started');
+  applyStatus(a, s.status || 'idle', s.activity || 'Arrivato in ufficio');
   sendFaces(a);
   buildCustomize(); setModeLine();
   return a;
@@ -116,12 +119,12 @@ function liveMain(s, instant) {
 function liveSub(a, id, type, instant, task) {
   let sub = a.subs.get(id); if (sub && !(sub.gone && sub.leaving)) return sub;
   const fl = a.floor, home = subSeat(a, type);
-  sub = createAgent({ name: task || type || 'Subagent', kind: 'sub', agentId: id, subType: type || 'subagent', color: mix(a.color, '#ffffff', .35), home, parent: a, project: a.project, live: true, streak: 0, floor: fl });
+  sub = createAgent({ name: task || type || 'Aiutante', kind: 'sub', agentId: id, subType: type || 'aiutante', color: mix(a.color, '#ffffff', .35), home, parent: a, project: a.project, live: true, streak: 0, floor: fl });
   home.by = sub.id; sub.ws = home;
   if (instant) { sub.spot = home; sub.where = PLACE[home.type]; sub.g.position.set(home.x, 0, home.z); sub.yaw = sub.yawT = yawOf(home.face); }
   else { sub.spot = DOOR; sub.g.position.set(DOOR.x, 0, DOOR.z); sub.yaw = sub.yawT = -Math.PI / 2; sub.appear = 0; walkTo(sub, home).then(() => { sub.pose = poseFor(sub); }); }
   a.subs.set(id, sub);
-  applyStatus(sub, 'thinking', 'Starting');
+  applyStatus(sub, 'thinking', 'Inizia');
   return sub;
 }
 async function leaveOffice(a, note) {
@@ -129,7 +132,7 @@ async function leaveOffice(a, note) {
   const t = a.leaveT = (a.leaveT || 0) + 1, off = () => a.leaveT !== t;   // comeBack() bumps leaveT: stop at the next await
   if (a.onRoof) { await Promise.race([leaveRoof(a), wait(20)]); if (off()) return; }
   if (a.subs) for (const sub of a.subs.values()) leaveOffice(sub);
-  applyStatus(a, 'done', note || (a.kind === 'sub' ? `Reported back to ${a.parent.name}` : 'Signing off'));
+  applyStatus(a, 'done', note || (a.kind === 'sub' ? `Ha riferito a ${a.parent.name}` : 'Esce dall’ufficio'));
   await wait(1.2); if (off()) return;
   a.gone = true; deskDirty = true;
   if (a.home) { if (a.home.by === a.id) a.home.by = null; if (a.home.owner === a) { a.home.owner = null; if (a.floor === curFloor) a.home.chairMat.color.set(sceneT.chair); } if (a.home.screen && a.floor === curFloor) a.home.screen.color.set(sceneT.screenOff); }
@@ -195,11 +198,11 @@ $('#opt-sound').onchange = e => { uiPrefs.sound = e.target.checked; saveUi(); if
 // A finished subagent stays at its seat until its main agent has come over and looked at the work, like a senior dev
 // reading over a junior's shoulder. The main agent lets it go once it moves on (its next tool call, reply or stop).
 function queueReview(a, sub) {
-  sub.awaitingReview = true; sub.reviewSince = performance.now(); applyStatus(sub, 'done', `Done · waiting for ${a.name}`);
+  sub.awaitingReview = true; sub.reviewSince = performance.now(); applyStatus(sub, 'done', `Finito · aspetta ${a.name}`);
   (a.reviewQ ||= []).push(sub);
   if (!a.review) reviewSubs(a);
 }
-const reviewLabel = sub => `Reviewing “${sub.name}”`;
+const reviewLabel = sub => `Controlla “${sub.name}”`;
 async function reviewSubs(a) {
   a.reviewDone = false;
   while (a.reviewQ.length && !a.exiting) {
@@ -209,19 +212,19 @@ async function reviewSubs(a) {
     for (const t = simTime; a.comingDown && simTime - t < 20;) await wait(.3);
     if (a.onRoof) { a.comingDown = true; await Promise.race([leaveRoof(a), wait(20)]); a.comingDown = false; }
     if (!a.reviewDone && a.state !== 'waiting') applyStatus(a, 'thinking', reviewLabel(sub));
-    applyStatus(sub, 'done', `Done · ${a.name} is coming over`);
+    applyStatus(sub, 'done', `Finito · arriva ${a.name}`);
     await Promise.race([walkTo(a, besideSpot(sub.dest || sub.spot || sub.home)), wait(30)]);
-    a.where = `Beside ${sub.name}`; a.pose = poseFor(a);
-    if (sub.awaitingReview) applyStatus(sub, 'done', `${a.name} is reviewing the work`);
+    a.where = `Accanto a ${sub.name}`; a.pose = poseFor(a);
+    if (sub.awaitingReview) applyStatus(sub, 'done', `${a.name} controlla il lavoro`);
     const t0 = simTime;
     await wait(REVIEW_MIN_S);
     while (!a.exiting && sub.awaitingReview && !a.reviewDone && !a.reviewQ.length && simTime - t0 < REVIEW_MAX_S) await wait(.25);
-    if (sub.awaitingReview) { sub.awaitingReview = false; leaveOffice(sub, `Let go by ${a.name}`); }
+    if (sub.awaitingReview) { sub.awaitingReview = false; leaveOffice(sub, `Congedato da ${a.name}`); }
   }
   a.review = null;
   if (a.exiting) return;
   // It had already finished (a background subagent reported back later), or nothing new came in: not stuck "Reviewing".
-  if (a.reported && (a.reported[0] === 'done' || a.reported[0] === 'idle' || a.activity?.startsWith('Reviewing “'))) applyStatus(a, ...a.reported);
+  if (a.reported && (a.reported[0] === 'done' || a.reported[0] === 'idle' || a.activity?.startsWith('Controlla “'))) applyStatus(a, ...a.reported);
   const next = a.afterReview || workSpot(a); a.afterReview = null;
   place(a, next, true);
 }

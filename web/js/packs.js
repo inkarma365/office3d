@@ -190,7 +190,7 @@ async function loadPackFolder() {
 }
 async function fetchPacks() { const r = await officeAuth.fetch('/api/packs'); if (!r.ok) throw 0; return r.json(); }
 async function loadPacks() {
-  if (STATIC_WEB) { $('#pack-setting').hidden = true; return; }
+  if (STATIC_WEB || HOSTED_OFFICE) { $('#pack-setting').hidden = true; return; }
   try { packList = await fetchPacks(); } catch (_) { $('#pack-setting').hidden = true; return; }
   renderPacks(); loadPackFolder();
   if (uiPrefs.pack && packList.some(p => p.id === uiPrefs.pack)) applyPack(uiPrefs.pack);

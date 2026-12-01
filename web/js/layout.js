@@ -23,7 +23,7 @@ function setPanelOpen(open) {
 }
 function setLiftOpen(open) {
   liftEl.classList.toggle('collapsed', !open);
-  const b = $('#lift-toggle'); b.setAttribute('aria-expanded', open); b.setAttribute('aria-label', open ? 'Hide floors' : 'Show floors'); b.title = open ? 'Hide floors  [' : 'Show floors  [';
+  const b = $('#lift-toggle'); b.setAttribute('aria-expanded', open); b.setAttribute('aria-label', open ? 'Nascondi i piani' : 'Mostra i piani'); b.title = open ? 'Nascondi i piani  [' : 'Mostra i piani  [';
   uiPrefs.lift = open; saveUi();
   if (open) liftToCurrent();
 }
@@ -49,11 +49,11 @@ function layout() {
   let ox = 0, oy = 0;
   if (isMobile()) {
     const st = stage.getBoundingClientRect(), pr = panel.getBoundingClientRect(), folded = panel.classList.contains('collapsed'), hb = $('#panel-hide');
-    hb.setAttribute('aria-label', folded ? 'Show the panel' : 'Fold the panel down'); hb.title = hb.getAttribute('aria-label');
+    hb.setAttribute('aria-label', folded ? 'Mostra il pannello' : 'Abbassa il pannello'); hb.title = hb.getAttribute('aria-label');
     if (detail.hidden) oy = Math.max(0, pr.height / 2 - 24);
     else oy = h / 2 - (detail.getBoundingClientRect().bottom + pr.top) / 2 + st.top;   // centre the view in the gap between card and list
   }
-  else { ox = appEl.classList.contains('panel-off') ? 0 : (panel.offsetWidth + 16) / 2; const hb = $('#panel-hide'); hb.setAttribute('aria-label', 'Hide panel'); hb.title = 'Hide panel  ]'; }
+  else { ox = appEl.classList.contains('panel-off') ? 0 : (panel.offsetWidth + 16) / 2; const hb = $('#panel-hide'); hb.setAttribute('aria-label', 'Nascondi il pannello'); hb.title = 'Nascondi il pannello  ]'; }
   vo.zoomed = viewMode === 'screen'; if (vo.zoomed) ({ ox, oy } = screenFrame(w, h));
   Object.assign(vo, { tx: ox, ty: oy, w, h });
   if (!vo.init || reduced) { vo.x = ox; vo.y = oy; vo.init = true; }
