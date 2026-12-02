@@ -103,6 +103,7 @@
     </div>
     <div class="tabpane cat-pane" id="tab-catalog" hidden>
       <h2 class="cat-title">Spazi in affitto</h2>
+      <div id="cat-karma" class="karma-box" hidden></div>
       <p class="note" id="cat-status" role="status" hidden></p>
       <div id="cat-list"></div>
     </div>
@@ -240,7 +241,8 @@
     <div class="rv-body"><ol class="rv-files" id="rv-files"></ol><div class="rv-diff" id="rv-diff"></div></div>
     <footer><div class="rv-run" id="rv-run"></div><button class="btn" id="rv-refresh" title="Rileggi i file">Aggiorna</button><button class="btn" id="rv-chat" hidden></button><button class="btn primary" id="rv-mark">Segna come rivisto</button></footer>
   </dialog>
-  <dialog class="city-picker" id="city-picker" aria-labelledby="city-title" aria-describedby="city-description">
+  <dialog class="city-picker rent-dlg" id="rent-dlg" aria-label="Affitto di uno spazio"></dialog>
+  <dialog class="city-picker" id="city-picker"aria-labelledby="city-title" aria-describedby="city-description">
     <h2 id="city-title">Scegli la tua città</h2>
     <p id="city-description">Scegli il panorama fuori dalle finestre. Puoi cambiarlo da Personalizza.</p>
     <div class="themes" id="city-choices"></div>
