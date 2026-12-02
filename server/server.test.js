@@ -57,20 +57,39 @@ test('the office page is served for / and /s/<id>, with a policy that allows its
     assert.match(r.headers.get('content-security-policy'), new RegExp(`wss://${host.replace(/\./g, '\\.')}`));
     assert.equal(r.headers.get('x-frame-options'), 'DENY');
   }
-  // three.js: only the two module files the page imports, as JavaScript, cached for a year under a versioned path.
+  // Only the builds used by the normal and experimental pages are served.
   const v = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).dependencies.three;
-  for (const f of ['three.module.js', 'three.core.js']) {
+  for (const f of ['three.module.js', 'three.core.js', 'three.webgpu.js', 'three.tsl.js']) {
     const r = await fetch(base + `/vendor/three-${v}/` + f);
     assert.equal(r.status, 200, f);
     assert.match(r.headers.get('content-type'), /^text\/javascript/);
     assert.equal(r.headers.get('cache-control'), 'public, max-age=31536000, immutable');
   }
   // Old unversioned paths, a wrong version, files outside the list and traversal all answer 404.
-  for (const f of ['three.module.js', 'three.core.js', 'three-0.0.1/three.module.js', `three-${v}/three.min.js`, `three-${v}/three.webgpu.js`, `three-${v}/..%2fpackage.json`, `three-${v}/%2e%2e/package.json`, `three-${v}/`, `three-${v}/x/three.core.js`, '..%2fpackage.json'])
+  for (const f of ['three.module.js', 'three.core.js', 'three-0.0.1/three.module.js', `three-${v}/three.min.js`, `three-${v}/three.webgpu.nodes.js`, `three-${v}/..%2fpackage.json`, `three-${v}/%2e%2e/package.json`, `three-${v}/`, `three-${v}/x/three.core.js`, '..%2fpackage.json'])
     assert.equal((await fetch(base + '/vendor/' + f)).status, 404, f);
   // A raw path that climbs out of web/ (fetch would tidy it up first, so send it by hand).
   const raw = await new Promise(r => http.get({ host: '127.0.0.1', port: app.server.address().port, path: '/js/..%2f..%2fpackage.json' }, res => { res.resume(); r(res.statusCode); }));
   assert.equal(raw, 403);
+});
+
+test('only an explicit renderer flag changes the office page bytes', async () => {
+  const index = fs.readFileSync(path.join(root, 'web', 'index.html'), 'utf8');
+  for (const page of ['/', '/index.html', '/s/abcdefghijklmnop1234']) {
+    for (const query of ['', '?gpu=off', '?demo']) {
+      assert.equal(await (await fetch(base + page + query)).text(), index);
+    }
+    for (const gpu of ['webgpu', 'webgl2']) {
+      const response = await fetch(base + page + '?gpu=' + gpu);
+      assert.equal(await response.text(), index.replace('src="js/three-global.js"', 'src="/js/three-gpu-eval.js"'));
+      assert.match(response.headers.get('content-security-policy'), /script-src 'self'/);
+    }
+  }
+  assert.match(await (await fetch(base + '/atelier.html?gpu=webgpu')).text(), /src="\/js\/three-global\.js"/);
+  const loader = await (await fetch(base + '/js/three-gpu-eval.js')).text();
+  const pinned = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).dependencies.three;
+  assert.ok(loader.includes(`from '/vendor/three-${pinned}/three.webgpu.js'`));
+  assert.ok(loader.includes(`from '/vendor/three-${pinned}/three.module.js'`));
 });
 
 test('three-global.js imports the three.js version that package.json pins', () => {

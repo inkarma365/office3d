@@ -20,7 +20,7 @@ const WEB = path.join(ROOT, 'web');
 // Only these build files are served, nothing else from node_modules.
 const THREE_BUILD = path.join(ROOT, 'node_modules', 'three', 'build');
 const THREE_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', 'three', 'package.json'), 'utf8')).version;
-const VENDOR_FILES = new Set(['three.module.js', 'three.core.js']);
+const VENDOR_FILES = new Set(['three.module.js', 'three.core.js', 'three.webgpu.js', 'three.tsl.js']);
 const MAX_BODY = 256 * 1024;
 const MAX_WS_MESSAGE = 16 * 1024;
 const WS_PROTOCOL = 'office3d';
@@ -78,9 +78,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
   }
   const readJson = async req => { const v = JSON.parse(await readBody(req)); if (!isObject(v)) throw Object.assign(new Error('not an object'), { status: 400 }); return v; };
 
-  function sendFile(req, res, file, extra = {}) {
-    fs.readFile(file, (err, buf) => {
+  function sendFile(req, res, file, extra = {}, transform) {
+    fs.readFile(file, (err, original) => {
       if (err) { res.writeHead(404); res.end('Non trovato'); return; }
+      const buf = transform ? transform(original.toString('utf8')) : original;
       const type = MIME[path.extname(file)] || 'application/octet-stream';
       const page = type.startsWith('text/html') ? { 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': pagePolicy(buf.toString('utf8'), req.headers.host) } : {};
       const cache = /\/(cities|vendor)\//.test(file.replace(/\\/g, '/')) ? 'public, max-age=86400' : 'no-cache';
@@ -245,7 +246,14 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
         ? sendFile(req, res, path.join(THREE_BUILD, vendor[2]), { 'Cache-Control': 'public, max-age=31536000, immutable' })
         : deny(req, res, 404);
     }
-    if (p === '/' || /^\/s\/[A-Za-z0-9_-]{16,40}\/?$/.test(p)) return sendFile(req, res, path.join(WEB, 'index.html'));
+    if (p === '/' || p === '/index.html' || /^\/s\/[A-Za-z0-9_-]{16,40}\/?$/.test(p)) {
+      const gpu = url.searchParams.get('gpu');
+      if (gpu === 'webgpu' || gpu === 'webgl2') {
+        return sendFile(req, res, path.join(WEB, 'index.html'), {}, html =>
+          html.replace('src="js/three-global.js"', 'src="/js/three-gpu-eval.js"'));
+      }
+      return sendFile(req, res, path.join(WEB, 'index.html'));
+    }
     const file = path.resolve(WEB, decodeURIComponent(p).replace(/^\/+/, ''));
     if (!file.startsWith(WEB + path.sep) || path.basename(file).startsWith('.')) return deny(req, res, 403);
     return sendFile(req, res, file);

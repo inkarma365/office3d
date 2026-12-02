@@ -11,7 +11,7 @@
 import { chromium } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { INIT, SCENES, openScene, startServer } from './perf-probe.mjs';
+import { INIT, SCENES, openScene, startServer, launchArgs as perfLaunchArgs } from './perf-probe.mjs';
 
 const SHOTS = [
   { id: 'lobby-day', scene: 'lobby', theme: 'loft' },
@@ -25,7 +25,8 @@ const SHOTS = [
   { id: 'far-night', scene: 'lobby', theme: 'night', then: () => { viewMilanDuomo(); goal.radius = 1600; } },
 ];
 
-const launchArgs = () => ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', ...(process.env.PERF_NO_SANDBOX ? ['--no-sandbox', '--disable-setuid-sandbox'] : [])];
+const launchArgs = () => process.env.PERF_COMPARE ? perfLaunchArgs(true) :
+  ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', ...(process.env.PERF_NO_SANDBOX ? ['--no-sandbox', '--disable-setuid-sandbox'] : [])];
 // Frozen clocks: performance.now and Date.now drive the party beat, blinking screens and the DJ's song title.
 const FREEZE = () => { const t0 = 1_800_000_000_000; Date.now = () => t0; const p = 100_000; performance.now = () => p; };
 
