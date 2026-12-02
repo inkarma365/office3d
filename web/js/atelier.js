@@ -205,6 +205,13 @@
   const leo = person({ x: 1.37, z: -.63, angle: -.45, shirt: clay, skin: '#e1a882', hair: '#74442f', seated: true });
   const guest = person({ x: -1.59, z: 2.18, angle: 2.38, shirt: cream, skin: '#8f5036', hair: '#2c1e19', seated: false });
   let seated = false, sittingPose = false, greet = -Infinity, angle = .43, orbit = angle, pointer;
+  // The scene is still most of the time, so a frame is drawn only when something changed: the first frame, a resize,
+  // a late font or a lost and restored context (`dirty`), or any value that moves (`lastDrawn`).
+  let dirty = true, lastDrawn = '';
+  const redraw = () => { dirty = true; };
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(redraw);
+  addEventListener('load', redraw);
+  renderer.domElement.addEventListener('webglcontextrestored', redraw);
   wave.onclick = () => {
     greet = performance.now();
     status.textContent = 'Ada ricambia il saluto. «Ciao, accomodati pure!»';
@@ -238,24 +245,31 @@
     const halfHeight = Math.max(3.66, 5.75 / ratio);
     Object.assign(camera, { left: -ratio * halfHeight, right: ratio * halfHeight, top: halfHeight, bottom: -halfHeight });
     camera.updateProjectionMatrix();
+    redraw();
   }).observe(view);
   renderer.setAnimationLoop(time => {
     const ease = reduceMotion ? 1 : .15;
     orbit += (angle - orbit) * ease;
+    if (Math.abs(angle - orbit) < 1e-4) orbit = angle;     // the ease never quite arrives: stop when the eye cannot tell
     camera.position.set(Math.sin(orbit) * 11, 6.8, Math.cos(orbit) * 11);
     camera.lookAt(0, .62, -.22);
     const elapsed = (time - greet) / 1000;
-    ada.arms[1].rotation.z = elapsed < 1.8 && !reduceMotion ? 2 + Math.sin(elapsed * 15) * .25 : .25;
+    ada.arms[1].rotation.z = elapsed < 1.8 && !reduceMotion ? 2 + Math.sin(elapsed * 15) * .25 : .25;   // the frame after the wave puts the arm back
     ada.head.rotation.y = -.13;
     leo.head.rotation.y = .12;
     guest.p.position.x += ((seated ? 1.26 : -1.59) - guest.p.position.x) * ease;
     guest.p.position.z += ((seated ? 2.05 : 2.18) - guest.p.position.z) * ease;
     guest.p.rotation.y += ((seated ? 3.75 : 2.38) - guest.p.rotation.y) * ease;
+    for (const [axis, to] of [['x', seated ? 1.26 : -1.59], ['z', seated ? 2.05 : 2.18]]) if (Math.abs(to - guest.p.position[axis]) < 1e-4) guest.p.position[axis] = to;
+    if (Math.abs((seated ? 3.75 : 2.38) - guest.p.rotation.y) < 1e-4) guest.p.rotation.y = seated ? 3.75 : 2.38;
     const atSeat = seated && Math.abs(guest.p.position.x - 1.26) < .1;
     if (atSeat !== sittingPose) {
       sittingPose = atSeat;
       guest.pose(sittingPose);
     }
+    const now = [orbit, ada.arms[1].rotation.z, guest.p.position.x, guest.p.position.z, guest.p.rotation.y, sittingPose].join();
+    if (!dirty && now === lastDrawn) return;
+    dirty = false; lastDrawn = now;
     renderer.render(scene, camera);
   });
 })();
