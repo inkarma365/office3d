@@ -78,13 +78,16 @@ test('the Via Torino view shows the street, its 18 buildings and their addresses
   const button = page.locator('#milan-street');
   await expect(button).toHaveText('Guarda Via Torino');
   await button.focus(); await page.keyboard.press('Enter');
-  const view = await page.evaluate(() => new Promise(done => setTimeout(() => {
-    const street = cityBuildings.street('via-torino'), mid = street.line[Math.floor(street.line.length / 2)];
-    const p = new THREE.Vector3(mid[0], GROUND_Y, mid[1]).project(camera);
-    done({ mode: viewMode, x: p.x, y: p.y, z: p.z });
-  }, 1500)));
+  // software WebGL draws few frames a second: wait until the camera has reached the view
+  await page.waitForFunction(() => Math.abs(cam.theta - goal.theta) < .01 && Math.abs(cam.phi - goal.phi) < .01 && Math.abs(cam.radius - goal.radius) < 1
+    && cam.target.distanceTo(goal.target) < 1, null, { timeout: 120_000, polling: 250 });
+  const view = await page.evaluate(() => {
+    // both ends of the street are on screen
+    const line = cityBuildings.street('via-torino').line; camera.updateMatrixWorld();
+    return { mode: viewMode, ends: [line[0], line[line.length - 1]].map(([x, z]) => new THREE.Vector3(x, GROUND_Y, z).project(camera)).map(p => ({ x: p.x, y: p.y, z: p.z })) };
+  });
   expect(view.mode).toBe('roof');
-  expect(Math.abs(view.x)).toBeLessThan(1); expect(Math.abs(view.y)).toBeLessThan(1); expect(view.z).toBeLessThan(1);   // on screen
+  for (const p of view.ends) { expect(Math.abs(p.x)).toBeLessThan(1); expect(Math.abs(p.y)).toBeLessThan(1); expect(p.z).toBeLessThan(1); }
   const gone = await page.evaluate(async () => {
     await setCity('gangnam');
     const group = city.children.find(g => g.name === 'city-tiles');

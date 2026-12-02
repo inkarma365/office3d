@@ -70,15 +70,18 @@ function viewMilanDuomo() {
   setFollow(false); goRoofView(); camera.fov = 50; camera.updateProjectionMatrix();
   goal.phi = 1.52; goal.theta = Math.atan2(-x, -z); goal.radius = 168; goal.target.x = x / d * 150; goal.target.z = z / d * 150;
 }
-// Customize → Milano → Via Torino: from above the Duomo end, down the street toward the office, so both rows of
-// buildings are in the picture. The roof view keeps the orbit centre at the roof's height, so the centre is put on
-// the line from the camera to a point two thirds down the street, where that line passes the roof's height.
+// Customize → Milano → Via Torino: from high above the Duomo end, down the street toward the office, so the whole
+// street and both rows of buildings are in the picture. The roof view keeps the orbit centre at the roof's height, so
+// the centre is put where the line from the camera to the middle of the street passes that height.
 function viewMilanStreet(id = 'via-torino') {
   const street = cityBuildings.street(id); if (!street || street.line.length < 2) return false;
-  const line = street.line, [sx, sz] = line[0], [ex, ez] = line[line.length - 1], len = Math.hypot(ex - sx, ez - sz), ux = (ex - sx) / len, uz = (ez - sz) / len;
+  const line = street.line, lengths = line.slice(1).map((p, i) => Math.hypot(p[0] - line[i][0], p[1] - line[i][1]));
+  let half = lengths.reduce((a, b) => a + b, 0) / 2, k = 0; while (k < lengths.length - 1 && half > lengths[k]) half -= lengths[k++];
+  const t = half / (lengths[k] || 1), px = line[k][0] + (line[k + 1][0] - line[k][0]) * t, pz = line[k][1] + (line[k + 1][1] - line[k][1]) * t;   // the middle
+  const [sx, sz] = line[0], d = Math.hypot(px - sx, pz - sz) || 1, ux = (px - sx) / d, uz = (pz - sz) / d;
   setFollow(false); goRoofView(); camera.fov = 50; camera.updateProjectionMatrix();
-  const roofY = yOff + (floors.length - 1) * FLOOR_H + ROOF_Y, camH = roofY + 75;           // camera 75 m above the roof line
-  const cx = sx - ux * 70, cz = sz - uz * 70, px = sx + ux * len * .66, pz = sz + uz * len * .66;   // camera, aim on the street
+  const roofY = yOff + (floors.length - 1) * FLOOR_H + ROOF_Y, camH = roofY + 110;          // camera 110 m above the roof line
+  const cx = sx - ux * 150, cz = sz - uz * 150;                                               // and 150 m behind the Duomo end
   const f = (camH - roofY) / (camH - GROUND_Y), tx = cx + (px - cx) * f, tz = cz + (pz - cz) * f;
   const dx = cx - tx, dz = cz - tz, flat = Math.hypot(dx, dz), dy = camH - roofY;
   goal.target.x = tx; goal.target.z = tz; goal.theta = Math.atan2(dx, dz); goal.radius = Math.hypot(flat, dy); goal.phi = Math.atan2(flat, dy);
