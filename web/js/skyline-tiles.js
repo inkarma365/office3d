@@ -21,9 +21,9 @@ function tileCentroid(ring) {
   if (Math.abs(a) < 1e-9) return [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
   return [x / (3 * a), z / (3 * a)];
 }
-// Reads a small JSON file. XHR with responseType "json" hands over the parsed file in one task (its load event);
+// Reads a city JSON file. XHR with responseType "json" hands over the parsed file in one task (its load event);
 // fetch() then json() needs about three, and while software WebGL draws a frame each task waits for a whole frame.
-function tileJSON(url, signal) {
+function cityJSON(url, signal) {
   return new Promise((resolve, reject) => {
     if (signal.aborted) return reject(new Error('aborted'));
     const x = new XMLHttpRequest(), stop = () => x.abort();
@@ -140,7 +140,7 @@ const cityTiles = (() => {
   }
   function load(tile) {
     const session = s; tile.state = 'load';
-    tileJSON(`cities/${session.id}/${tile.file}`, session.abort.signal)
+    cityJSON(`cities/${session.id}/${tile.file}`, session.abort.signal)
       .then(data => { if (session !== s) return; tile.data = data; tile.state = 'arrived'; advance(); })
       .catch(() => {
         if (session !== s || session.abort.signal.aborted) return;
@@ -218,7 +218,7 @@ const cityTiles = (() => {
     async open(id, signal) {
       if (!this.covers(id)) return false;
       let manifest;
-      try { manifest = await tileJSON(`cities/${id}/manifest.json`, signal); }
+      try { manifest = await cityJSON(`cities/${id}/manifest.json`, signal); }
       catch (_) { return false; }
       if (signal.aborted || manifest.city !== id || !Array.isArray(manifest.tiles) || !manifest.lod || !manifest.pilot) return false;
       this.close();

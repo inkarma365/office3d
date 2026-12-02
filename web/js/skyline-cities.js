@@ -76,8 +76,8 @@ async function setCity(id) {
   document.querySelectorAll('[data-city]').forEach(b => b.setAttribute('aria-busy', b.dataset.city === id && id !== cityKey));
   const controller = cityController = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
-  const whole = () => fetch(`cities/${id}.json`, { signal: controller.signal }).then(async response => {
-    if (!response.ok) throw new Error('City unavailable'); const data = await response.json();
+  // cityJSON (skyline-tiles.js): one task to hand over the parsed file, where fetch() and json() take about three.
+  const whole = () => cityJSON(`cities/${id}.json`, controller.signal).then(data => {
     if (data.id !== id) throw new Error('Wrong city'); return data;
   });
   try {
