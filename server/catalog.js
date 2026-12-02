@@ -171,13 +171,16 @@ export function createCatalog(raw) {
   return api;
 }
 
-// Demo listing: five made-up buildings in Milan. Ids are placeholders that a later step maps to real buildings.
+// Demo listing: five real buildings of the Milan pilot tiles (web/cities/milan/tile-*.json), well in view from the
+// lobby camera, over three tiles; names, addresses and units are made up. `floors` is the count the city draws
+// (cityBuildings.info(id).levels). The seed runs only on an empty catalogue, so a database seeded with the older
+// placeholder ids (demo:milan-1 ...) keeps them and never gets ten buildings: empty it to get these.
 const DEMO = [
-  ['demo:milan-1', 'Palazzo Aurora', 'Via dell’Esempio 10', 5, [[0, 'N1', 'negozio', 85, 520000, 'affittato', 'Caffè Luna', 'orbita'], [0, 'N2', 'negozio', 60, 410000, 'libero'], [1, 'U1', 'ufficio', 120, 380000, 'libero'], [2, 'U2', 'ufficio', 95, 310000, 'riservato'], [3, 'U3', 'ufficio', 140, 450000, 'affittato', 'Studio Verde', 'prisma']]],
-  ['demo:milan-2', 'Torre Navigli', 'Alzaia Immaginaria 4', 8, [[0, 'N1', 'negozio', 70, 480000, 'libero'], [1, 'U1', 'ufficio', 200, 720000, 'affittato', 'Pixel Forge', 'modulo'], [2, 'U2', 'ufficio', 200, 730000, 'libero'], [4, 'U3', 'ufficio', 110, 410000, 'riservato'], [6, 'U4', 'ufficio', 90, 350000, 'libero'], [7, 'U5', 'ufficio', 250, 990000, 'affittato', 'Nord Ovest Legal', 'tall']]],
-  ['demo:milan-3', 'Casa Mercanti', 'Piazza di Prova 2', 4, [[0, 'N1', 'negozio', 45, 390000, 'affittato', 'Libreria Tre Stelle', 'round'], [0, 'N2', 'negozio', 50, 400000, 'libero'], [0, 'N3', 'negozio', 38, 330000, 'riservato'], [1, 'U1', 'ufficio', 75, 270000, 'libero'], [2, 'U2', 'ufficio', 80, 280000, 'libero'], [3, 'U3', 'ufficio', 160, 520000, 'affittato', 'Atelier Rosa', 'compact'], [3, 'U4', 'ufficio', 55, 210000, 'libero']]],
-  ['demo:milan-4', 'Residenza Garibaldi', 'Corso Fittizio 88', 6, [[0, 'N1', 'negozio', 120, 850000, 'libero'], [1, 'U1', 'ufficio', 65, 260000, 'riservato'], [2, 'U2', 'ufficio', 65, 265000, 'affittato', 'Bottega Digitale', 'orbita'], [5, 'U3', 'ufficio', 180, 640000, 'libero']]],
-  ['demo:milan-5', 'Officine Isola', 'Via Segnaposto 21', 3, [[0, 'N1', 'negozio', 90, 560000, 'libero'], [0, 'N2', 'negozio', 75, 470000, 'affittato', 'Forno Nuovo', 'prisma'], [1, 'U1', 'ufficio', 100, 330000, 'libero'], [2, 'U2', 'ufficio', 100, 340000, 'riservato'], [2, 'U3', 'ufficio', 130, 430000, 'libero'], [2, 'U4', 'ufficio', 60, 230000, 'affittato', 'Studio Tre', 'modulo']]],
+  ['osm:w435768728', 'Palazzo Aurora', 'Via dell’Esempio 10', 5, [[0, 'N1', 'negozio', 85, 520000, 'affittato', 'Caffè Luna', 'orbita'], [0, 'N2', 'negozio', 60, 410000, 'libero'], [1, 'U1', 'ufficio', 120, 380000, 'libero'], [2, 'U2', 'ufficio', 95, 310000, 'riservato'], [3, 'U3', 'ufficio', 140, 450000, 'affittato', 'Studio Verde', 'prisma']]],
+  ['osm:w501465867', 'Torre Navigli', 'Alzaia Immaginaria 4', 8, [[0, 'N1', 'negozio', 70, 480000, 'libero'], [1, 'U1', 'ufficio', 200, 720000, 'affittato', 'Pixel Forge', 'modulo'], [2, 'U2', 'ufficio', 200, 730000, 'libero'], [4, 'U3', 'ufficio', 110, 410000, 'riservato'], [6, 'U4', 'ufficio', 90, 350000, 'libero'], [7, 'U5', 'ufficio', 250, 990000, 'affittato', 'Nord Ovest Legal', 'tall']]],
+  ['osm:r6462575', 'Casa Mercanti', 'Piazza di Prova 2', 6, [[0, 'N1', 'negozio', 45, 390000, 'affittato', 'Libreria Tre Stelle', 'round'], [0, 'N2', 'negozio', 50, 400000, 'libero'], [0, 'N3', 'negozio', 38, 330000, 'riservato'], [1, 'U1', 'ufficio', 75, 270000, 'libero'], [2, 'U2', 'ufficio', 80, 280000, 'libero'], [3, 'U3', 'ufficio', 160, 520000, 'affittato', 'Atelier Rosa', 'compact'], [3, 'U4', 'ufficio', 55, 210000, 'libero']]],
+  ['osm:w435768727', 'Residenza Garibaldi', 'Corso Fittizio 88', 6, [[0, 'N1', 'negozio', 120, 850000, 'libero'], [1, 'U1', 'ufficio', 65, 260000, 'riservato'], [2, 'U2', 'ufficio', 65, 265000, 'affittato', 'Bottega Digitale', 'orbita'], [5, 'U3', 'ufficio', 180, 640000, 'libero']]],
+  ['osm:r7182751', 'Officine Isola', 'Via Segnaposto 21', 8, [[0, 'N1', 'negozio', 90, 560000, 'libero'], [0, 'N2', 'negozio', 75, 470000, 'affittato', 'Forno Nuovo', 'prisma'], [1, 'U1', 'ufficio', 100, 330000, 'libero'], [2, 'U2', 'ufficio', 100, 340000, 'riservato'], [2, 'U3', 'ufficio', 130, 430000, 'libero'], [2, 'U4', 'ufficio', 60, 230000, 'affittato', 'Studio Tre', 'modulo']]],
 ];
 /** Fills the catalogue with the demo listing, but only when `enabled` and the catalogue is empty. Returns how many buildings it added. */
 export function seedDemo(raw, enabled) {

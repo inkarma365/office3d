@@ -76,13 +76,25 @@ test('demo seed: only when asked and only into an empty catalogue', () => {
   assert.equal(seedDemo(a.raw, true), 5);
   const cat = createCatalog(a.raw), pub = cat.publicCatalog('milan');
   assert.equal(pub.buildings.length, 5);
-  for (const b of pub.buildings) { assert.match(b.id, /^demo:milan-\d$/); assert.ok(b.units.length >= 3 && b.units.length <= 8); }
+  for (const b of pub.buildings) { assert.match(b.id, /^osm:[wr][0-9]+$/); assert.ok(b.units.length >= 3 && b.units.length <= 8); }
+  // Real pilot buildings, in at least three tiles; the floor count is the one the city draws (3.2 m a floor, at least 1).
+  const pilot = new Map(), dir = new URL('../web/cities/milan/', import.meta.url);
+  for (const f of fs.readdirSync(dir).filter(f => /^tile-.*\.json$/.test(f))) {
+    const t = JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8')); for (const x of t.buildings) pilot.set(x.id, { ...x, tile: t.tile });
+  }
+  for (const b of pub.buildings) {
+    const p = pilot.get(b.id); assert.ok(p, `${b.id} is not a pilot building`); assert.ok(p.h > 12, `${b.id} is too low to click`);
+    assert.equal(b.floors, Math.max(1, Math.round(p.h / 3.2)), b.id);
+  }
+  assert.ok(new Set(pub.buildings.map(b => pilot.get(b.id).tile)).size >= 3);
   const all = pub.buildings.flatMap(b => b.units);
   assert.deepEqual([...new Set(all.map(u => u.status))].sort(), ['affittato', 'libero', 'riservato']);
   assert.ok(new Set(all.filter(u => u.tenant).map(u => u.tenant.avatar)).size >= 3);
   assert.equal(seedDemo(a.raw, true), 0);                                      // not empty any more
   const b = openDb(':memory:'); createCatalog(b.raw).createBuilding({ id: 'osm:w1', city: 'milan', name: 'A', address: 'B', floors: 1 });
   assert.equal(seedDemo(b.raw, true), 0);                                      // one real building is enough to skip it
+  const c = openDb(':memory:'); createCatalog(c.raw).createBuilding({ id: 'demo:milan-1', city: 'milan', name: 'A', address: 'B', floors: 1 });
+  assert.equal(seedDemo(c.raw, true), 0);                                      // an old demo id: kept, no second listing on top
 });
 
 // ---- the HTTP side: tokens, status codes, public fields ----

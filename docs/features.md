@@ -47,7 +47,7 @@ Nella lobby, la scheda **Spazi** del pannello mostra gli spazi da affittare negl
 - `POST /api/admin/catalog/units/<id>/status` con `{ "from": "riservato", "to": "affittato", "tenantName": "…", "tenantAvatar": "orbita" }`. Passaggi ammessi: libero→riservato, riservato→libero, riservato→affittato, affittato→libero. `from` è lo stato che l'amministratore ha visto: se l'unità è già cambiata, la risposta è 409 e non cambia nulla.
 - Gli avatar sono i modelli di robot dell'ufficio: `round`, `tall`, `compact`, `orbita`, `prisma`, `modulo`.
 
-**Elenco di prova.** Con `CATALOG_DEMO_SEED=1` nel `.env`, un catalogo **vuoto** si riempie con 5 edifici inventati di Milano (`demo:milan-1` …). Se c'è già un edificio, non succede nulla.
+**Elenco di prova.** Con `CATALOG_DEMO_SEED=1` nel `.env`, un catalogo **vuoto** si riempie con 5 edifici veri di Milano, ben visibili dalla hall. Nomi, indirizzi e unità sono inventati. Se c'è già un edificio, non succede nulla. Un catalogo riempito con i vecchi codici di prova (`demo:milan-1` …) li tiene: per avere i nuovi, svuotalo prima.
 
 ## Ufficio del cliente
 
