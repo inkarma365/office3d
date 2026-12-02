@@ -481,7 +481,7 @@ body.o3d-lobby .lobby-only,body.o3d-session .session-only{display:block}
 body:not(.o3d-lobby) .lobby-only,body:not(.o3d-session) .session-only{display:none!important}
 /* What a hosted office can't do: VR, the demo controls, approvals. */
 body.o3d .speed-top,body.o3d #vr-btn,
-body.o3d #roster-group,body.o3d #d-open,body.o3d #d-spawn,body.o3d #d-form,body.o3d #d-defer,body.o3d #chg-open,
+body.o3d #roster-group,body.o3d #d-open,body.o3d #d-spawn,body.o3d #d-form,body.o3d #chg-open,
 body.o3d #empty,body.o3d .demo-only,body.o3d #mode-switch,body.o3d #replay-guide,body.o3d #opt-code,
 body.o3d .cust .city-views,body.o3d #d-perm,body.o3d .o3d-hide{display:none!important}
 body.o3d .cust .city-views:has(#milan-duomo:not([hidden])){display:flex!important}
