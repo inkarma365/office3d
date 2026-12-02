@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { openDb } from './db.js';
-import { createCatalog, seedDemo, readDemo, rentKarmaFor, ROBOT_MODELS, CatalogError, DEMO_FILE } from './catalog.js';
+import { createCatalog, seedDemo, readDemo, rentKarmaFor, ROBOT_MODELS, CatalogError } from './catalog.js';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -77,18 +77,21 @@ test('demo seed: only when asked and only into an empty catalogue', () => {
   const a = openDb(':memory:');
   assert.equal(seedDemo(a.raw, false), 0);
   assert.equal(a.raw.prepare('SELECT COUNT(*) n FROM buildings').get().n, 0);
-  assert.equal(seedDemo(a.raw, true), 5);
+  // the shipped listing (scripts/demo-street.mjs writes it): every building in it goes in
+  const count = readDemo().buildings.length;
+  assert.equal(seedDemo(a.raw, true), count);
   const cat = createCatalog(a.raw), pub = cat.publicCatalog('milan');
-  assert.equal(pub.buildings.length, 5);
-  for (const b of pub.buildings) { assert.match(b.id, /^osm:[wr][0-9]+$/); assert.ok(b.units.length >= 3 && b.units.length <= 8); }
-  // Real pilot buildings, in at least three tiles; the floor count is the one the city draws (3.2 m a floor, at least 1).
+  assert.equal(pub.buildings.length, count);
+  for (const b of pub.buildings) { assert.match(b.id, /^osm:[wr][0-9]+$/); assert.ok(b.units.length >= 1 && b.units.length <= 8); }   // a kiosk has one shop
+  // Real pilot buildings, in at least three tiles; the floor count is at most the one the city draws (3.2 m a floor,
+  // at least 1): a kiosk-sized footprint is listed as one shop on one floor.
   const pilot = new Map(), dir = new URL('../web/cities/milan/', import.meta.url);
   for (const f of fs.readdirSync(dir).filter(f => /^tile-.*\.json$/.test(f))) {
     const t = JSON.parse(fs.readFileSync(new URL(f, dir), 'utf8')); for (const x of t.buildings) pilot.set(x.id, { ...x, tile: t.tile });
   }
   for (const b of pub.buildings) {
     const p = pilot.get(b.id); assert.ok(p, `${b.id} is not a pilot building`); assert.ok(p.h > 12, `${b.id} is too low to click`);
-    assert.equal(b.floors, Math.max(1, Math.round(p.h / 3.2)), b.id);
+    assert.ok(b.floors >= 1 && b.floors <= Math.max(1, Math.round(p.h / 3.2)), b.id);
   }
   assert.ok(new Set(pub.buildings.map(b => pilot.get(b.id).tile)).size >= 3);
   const all = pub.buildings.flatMap(b => b.units);
@@ -106,7 +109,14 @@ test('demo seed: only when asked and only into an empty catalogue', () => {
 test('demo listing file: the format is checked on load, with clear errors, and a bad file adds nothing', () => {
   assert.equal(readDemo().city, 'milan');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-')), file = path.join(dir, 'demo.json');
-  const good = JSON.parse(fs.readFileSync(DEMO_FILE, 'utf8'));
+  // A small listing of its own, so the errors below do not depend on the shipped one.
+  const unit = (code, kind, floor, status = 'libero', tenant = null, robot = null) => ({ floor, code, kind, sqm: 50, status, tenant, robot, rentKarma: null });
+  const good = { city: 'milan', buildings: [
+    { id: 'osm:w11', name: 'Via Prova 1', address: 'Via Prova 1', floors: 3, units: [unit('N1', 'negozio', 0, 'affittato', 'Bar Uno', 'round'), unit('N2', 'negozio', 0)] },
+    { id: 'osm:w12', name: 'Via Prova 2', address: 'Via Prova 2', floors: 2, units: [unit('N1', 'negozio', 0), unit('U1', 'ufficio', 1)] },
+    { id: 'osm:r13', name: 'Via Prova 3', address: 'Via Prova 3', floors: 2, units: [unit('N1', 'negozio', 0)] }] };
+  fs.writeFileSync(file, JSON.stringify(good)); assert.equal(readDemo(file).buildings.length, 3);
+  assert.equal(seedDemo(openDb(':memory:').raw, true, file), 3);
   const tryWith = (mutate, re) => {
     const d = structuredClone(good); mutate(d); fs.writeFileSync(file, typeof d === 'string' ? d : JSON.stringify(d));
     assert.throws(() => readDemo(file), re);
@@ -117,7 +127,7 @@ test('demo listing file: the format is checked on load, with clear errors, and a
   fs.writeFileSync(file, '{ nope'); assert.throws(() => readDemo(file), /JSON/);
   tryWith(d => { d.city = 'Milano'; }, /city/);
   tryWith(d => { d.buildings = []; }, /almeno un edificio/);
-  tryWith(d => { d.buildings[1].extra = 1; }, /edificio 2 \(osm:w501465867\): campo non previsto "extra"/);
+  tryWith(d => { d.buildings[1].extra = 1; }, /edificio 2 \(osm:w12\): campo non previsto "extra"/);
   tryWith(d => { d.buildings[0].units[1].status = 'venduto'; }, /unità 2 \(N2\): "status"/);
   tryWith(d => { d.buildings[0].units[0].tenant = null; }, /"tenant"/);
   tryWith(d => { d.buildings[0].units[1].robot = 'orbita'; }, /"robot"/);
@@ -126,7 +136,7 @@ test('demo listing file: the format is checked on load, with clear errors, and a
   // Errors the catalogue finds (floor above the roof) also name the building and the unit, and roll everything back.
   const d = structuredClone(good); d.buildings[2].units[0].floor = 99; fs.writeFileSync(file, JSON.stringify(d));
   const db = openDb(':memory:');
-  assert.throws(() => seedDemo(db.raw, true, file), /edificio 3 \(osm:r6462575\), unità N1: Piano/);
+  assert.throws(() => seedDemo(db.raw, true, file), /edificio 3 \(osm:r13\), unità N1: Piano/);
   assert.equal(db.raw.prepare('SELECT COUNT(*) AS n FROM buildings').get().n, 0);
   // An explicit Karma rent and an empty euro price are kept as given.
   const e = structuredClone(good); e.buildings[0].units[1].rentKarma = 999; delete e.buildings[0].units[1].priceCents; fs.writeFileSync(file, JSON.stringify(e));

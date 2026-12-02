@@ -7,7 +7,9 @@
 const TILE_RECHECK_M = 20;
 // occluders: landmark materials that may stand between the camera and a pilot building (see at()); boxes: where the
 // landmarks stand, as [centre, half size in metres, height], so a click far from them never raycasts their meshes.
-const TILED_CITIES = { milan: { view: MILAN_VIEW_CENTER, materials: milanMats, near: milanFootprint, far: milanBlock, replaced: milanReplaced,
+// street: the material of the streets in the manifest (Gangnam's middle street layer: vertex colours, a polygon
+// offset over the paving, and the same night tint in applyScene).
+const TILED_CITIES = { milan: { view: MILAN_VIEW_CENTER, materials: milanMats, street: () => gangnamStreetMats[1], near: milanFootprint, far: milanBlock, replaced: milanReplaced,
   occluders: () => [duomoMat, milanTowerMat, landmarkTrimMat],
   boxes: () => [...MILAN_LANDMARKS.map(l => [l.center, { duomo: 95, galleria: 115 }[l.kind] || 45, l.height]), ...MILAN_CONTEXT.map(t => [t.center, 35, t.height])] } };
 // Area centroid of a ring: the same function as ringCentroid in scripts/bake-city.mjs. A footprint belongs to the
@@ -98,7 +100,7 @@ const cityTiles = (() => {
       const parts = [b.rings, ...(b.more || [])].filter(rings => Array.isArray(rings) && rings.every(ok) && !kit.replaced(rings[0], s.manifest.center, s.offset))
         .map(rings => ({ h: b.h, heightSource: b.heightSource, rings }));
       if (!parts.length) continue;   // a landmark, the monument or the office stands here: it replaces the footprint
-      const item = { id: b.id, tile: tile.key, heightSource: b.heightSource, parts, box: new THREE.Box3() };
+      const item = { id: b.id, tile: tile.key, heightSource: b.heightSource, address: typeof b.a === 'string' ? b.a : null, parts, box: new THREE.Box3() };
       for (const part of parts) {
         part.height = milanProfile(part).height;
         part.world = part.rings.map(r => r.map(([x, z]) => [x + s.offset[0], z + s.offset[1]]));
@@ -148,6 +150,51 @@ const cityTiles = (() => {
         if (!tile.retried) { tile.retried = true; load(tile); return; }   // one more try
         tile.state = 'failed'; advance();
       });
+  }
+  // The streets of the manifest as one flat strip each, merged into one mesh (one draw call, no texture): asphalt
+  // between two lighter pavement edges, by vertex colour. It lies on the paving and the depth offset of its material
+  // keeps it in front (no z-fighting at rooftop distance). It casts no shadow.
+  const STREET_PAVEMENT = 1.8, ASPHALT = new THREE.Color('#5F5E5C'), PAVEMENT = new THREE.Color('#B3ACA2');
+  function streetStrip(line, width, offset, y) {
+    const half = width / 2, across = [[-half - STREET_PAVEMENT, PAVEMENT], [-half, PAVEMENT], [-half, ASPHALT], [half, ASPHALT], [half, PAVEMENT], [half + STREET_PAVEMENT, PAVEMENT]];
+    const pos = [], col = [], nor = [], index = [], n = line.length;
+    for (let i = 0; i < n; i++) {
+      // the side direction at a point: the mean of the two segments' normals, stretched so the edges stay parallel
+      const a = line[Math.max(0, i - 1)], b = line[Math.min(n - 1, i + 1)], p = line[i];
+      const d0 = i ? norm(p[0] - a[0], p[1] - a[1]) : null, d1 = i < n - 1 ? norm(b[0] - p[0], b[1] - p[1]) : null;
+      const dir = d0 && d1 ? norm(d0[0] + d1[0], d0[1] + d1[1]) : d0 || d1, cos = d0 && d1 ? Math.max(.5, dir[0] * d1[0] + dir[1] * d1[1]) : 1;
+      const sx = -dir[1] / cos, sz = dir[0] / cos;
+      for (const [o, c] of across) { pos.push(p[0] + offset[0] + sx * o, y, p[1] + offset[1] + sz * o); col.push(c.r, c.g, c.b); nor.push(0, 1, 0); }
+    }
+    const k = across.length;
+    for (let i = 0; i < n - 1; i++) for (let j = 0; j < k - 1; j++) {
+      const v = i * k + j;
+      for (const t of [[v, v + 1, v + k], [v + 1, v + k + 1, v + k]]) {
+        const ax = pos[t[0] * 3], az = pos[t[0] * 3 + 2], bx = pos[t[1] * 3], bz = pos[t[1] * 3 + 2], cx = pos[t[2] * 3], cz = pos[t[2] * 3 + 2];
+        index.push(...((bz - az) * (cx - ax) - (bx - ax) * (cz - az) > 0 ? t : [t[0], t[2], t[1]]));   // every face looks up
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(index); g.computeBoundingSphere();
+    return g;
+  }
+  function norm(x, z) { const l = Math.hypot(x, z) || 1; return [x / l, z / l]; }
+  function drawStreets() {
+    const parts = s.streets.filter(st => st.line.length >= 2).map(st => streetStrip(st.line, st.width, s.offset, GROUND_Y - .05));
+    if (!parts.length) return;
+    const geo = parts.length > 1 ? concatStreets(parts) : parts[0];
+    s.street = new THREE.Mesh(geo, TILED_CITIES[s.id].street()); s.street.name = 'city-streets'; s.street.matrixAutoUpdate = false; group.add(s.street);
+  }
+  function concatStreets(parts) {
+    const out = new THREE.BufferGeometry(), index = []; let base = 0;
+    for (const name of ['position', 'normal', 'color']) {
+      const array = new Float32Array(parts.reduce((n, g) => n + g.attributes[name].array.length, 0)); let at = 0;
+      for (const g of parts) { array.set(g.attributes[name].array, at); at += g.attributes[name].array.length; }
+      out.setAttribute(name, new THREE.BufferAttribute(array, 3));
+    }
+    for (const g of parts) { for (const v of g.index.array) index.push(v + base); base += g.attributes.position.count; g.dispose(); }
+    out.setIndex(index); out.computeBoundingSphere(); return out;
   }
   function drawHighlight() {
     if (s.overlay) { s.overlay.geometry.dispose(); group.remove(s.overlay); s.overlay = null; }
@@ -215,6 +262,16 @@ const cityTiles = (() => {
     } finally { raycaster.far = Infinity; }
   }
 
+  // The streets of a manifest that look valid; a broken entry is left out, never drawn half.
+  function streetsOf(manifest) {
+    const ok = st => st && typeof st.id === 'string' && typeof st.name === 'string' && Array.isArray(st.line) && st.line.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))
+      && Array.isArray(st.buildings) && st.buildings.every(b => b && typeof b.id === 'string');
+    return (Array.isArray(manifest.streets) ? manifest.streets.filter(ok) : []).map(st => ({ ...st, width: st.width > 0 ? st.width : 9 }));
+  }
+  function onStreet(id) {
+    for (const st of s.streets) { const b = st.buildings.find(x => x.id === id); if (b) return { id: st.id, name: st.name, side: b.side, order: b.order }; }
+    return null;
+  }
   return {
     covers: id => settings.on && Object.hasOwn(TILED_CITIES, id),
     // Reads the manifest. The tiles start loading with start(), once the street level of the city is set.
@@ -228,7 +285,7 @@ const cityTiles = (() => {
       const abort = new AbortController(); signal.addEventListener('abort', () => abort.abort(), { once: true });
       const offset = cityPoint(manifest.center, TILED_CITIES[id].view);
       none = false;
-      const session = s = { id, manifest, offset, abort, ready, all: deferred(), next: 0, order: [], whole: null, meshes: [], byId: new Map(), shown: false, highlight: wanted, overlay: null,
+      const session = s = { id, manifest, offset, abort, ready, all: deferred(), next: 0, order: [], whole: null, meshes: [], byId: new Map(), shown: false, highlight: wanted, overlay: null, street: null, streets: streetsOf(manifest),
         tiles: manifest.tiles.filter(t => t.file && t.buildings > 0).map(t => ({ key: t.key, file: t.file, bounds: t.bounds, state: 'wait', level: null, items: [], cache: {},
           box: new THREE.Box3(new THREE.Vector3(t.bounds[0] + offset[0], GROUND_Y, t.bounds[1] + offset[1]), new THREE.Vector3(t.bounds[2] + offset[0], GROUND_Y, t.bounds[3] + offset[1])) })) };
       // A cancelled load settles its promises, so whoever waits on them goes on (and sees it was cancelled).
@@ -242,6 +299,7 @@ const cityTiles = (() => {
       s.tiles.forEach(t => { t.box.min.y = t.box.max.y = GROUND_Y; });
       s.landmarkBoxes = TILED_CITIES[s.id].boxes().map(([center, r, h]) => { const [x, z] = cityPoint(center, TILED_CITIES[s.id].view);
         return new THREE.Box3(new THREE.Vector3(x - r, GROUND_Y, z - r), new THREE.Vector3(x + r, GROUND_Y + h + 5, z + r)); });
+      drawStreets();
       s.order = [...s.tiles].sort((a, b) => distance(a, target.x, GROUND_Y, target.z) - distance(b, target.x, GROUND_Y, target.z));
       s.order.forEach(load);
       if (!s.order.length) advance();
@@ -255,6 +313,7 @@ const cityTiles = (() => {
       for (const t of s.tiles) for (const level of Object.values(t.cache)) for (const g of level) if (g) g.dispose();
       for (const m of s.meshes) if (m) m.geometry.dispose();
       if (s.overlay) s.overlay.geometry.dispose();
+      if (s.street) s.street.geometry.dispose();
       group.clear(); settle(s.ready, false); settle(s.all, false);
       if (s.ready === ready) ready = deferred();
       s = null;
@@ -309,7 +368,11 @@ const cityTiles = (() => {
     },
     info(id) {
       const item = s && s.byId.get(id); if (!item) return null;
-      return { id: item.id, h: item.h, heightSource: item.heightSource, levels: item.levels, center: { ...item.center }, tile: item.tile };
+      return { id: item.id, h: item.h, heightSource: item.heightSource, levels: item.levels, center: { ...item.center }, tile: item.tile, address: item.address, street: onStreet(id) };
+    },
+    street(id) {
+      const st = s && s.streets.find(x => x.id === id); if (!st) return null;
+      return { id: st.id, name: st.name, line: st.line.map(([x, z]) => [x + s.offset[0], z + s.offset[1]]), buildings: [...st.buildings].sort((a, b) => a.order - b.order).map(b => b.id) };
     },
     highlight(id) { wanted = id || null; if (!s) return false; s.highlight = wanted; drawHighlight(); return !!s.overlay; },
     ids: () => s ? [...s.byId.keys()] : [],
@@ -322,10 +385,18 @@ const cityTiles = (() => {
 //                                       office or a landmark is nearer on that line; see-through glass does not
 //                                       count). Test it on a click,
 //                                       not on every pointer move: tile boxes first, then a few footprints.
-//   cityBuildings.info(id)              { id, h, heightSource, levels, center: { x, z }, tile } or null. h is the
-//                                       height drawn, in metres (heightSource "default": an estimate, not map data);
-//                                       levels is the floor count estimated from h (3.2 m a floor, at least 1);
-//                                       center is in scene coordinates; tile is the key of its tile.
+//   cityBuildings.info(id)              { id, h, heightSource, levels, center: { x, z }, tile, address, street } or
+//                                       null. h is the height drawn, in metres (heightSource "default": an estimate,
+//                                       not map data); levels is the floor count estimated from h (3.2 m a floor, at
+//                                       least 1); center is in scene coordinates; tile is the key of its tile.
+//                                       address is the real address ("Via Torino 20"), the street name alone when
+//                                       its number is not known, or null off the mapped streets. street is
+//                                       { id, name, side: "L"|"R" (walking away from the Duomo), order (1 = nearest
+//                                       the Duomo) } or null.
+//   cityBuildings.street(id)            { id, name, line: [[x, z], ...] in scene coordinates, buildings: [ids from
+//                                       the Duomo end] } or null; for example cityBuildings.street('via-torino').
+//                                       It lists every building of the street, also one whose tile is not in yet.
+//                                       The street itself is drawn as one flat strip (one draw call).
 //   cityBuildings.highlight(id)         marks that building with a see-through yellow shell (null clears). One draw
 //                                       call in all; it stays through a change of level of detail. Asked before
 //                                       the building's tile is in (or in another city), it is kept and drawn as
@@ -338,6 +409,7 @@ const cityTiles = (() => {
 const cityBuildings = {
   at: (clientX, clientY) => cityTiles.at(clientX, clientY),
   info: id => cityTiles.info(id),
+  street: id => cityTiles.street(id),
   highlight: id => cityTiles.highlight(id),
   ids: () => cityTiles.ids(),
   whenReady: () => cityTiles.whenReady(),

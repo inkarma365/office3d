@@ -121,8 +121,131 @@ export function bakeTiles(buildings, meta, { bounds, size, lod } = MILAN_TILES) 
     lod, buildings: list.reduce((n, t) => n + t.buildings, 0), tiles: list };
   return { manifest, files };
 }
+// --- Streets (pilot: Via Torino) ---
+// A street comes from a small OpenStreetMap snapshot committed next to this script (streets-milan.json: the street's
+// ways and the address nodes that name it). The enrichment adds data and never moves a footprint: the manifest gets
+// `streets` and a tile record that has a known address gets `a`. Same snapshot and same tiles, same bytes.
+export const MILAN_STREETS = [{ id: 'via-torino', name: 'Via Torino', width: 9, frontage: 12 }];
+const STREETS_FILE = new URL('./streets-milan.json', import.meta.url);
+// The Overpass request of `--streets --refresh`: the ways called Via Torino and every object with that street address.
+const STREETS_QUERY = '[out:json][timeout:90];(nwr["addr:street"="Via Torino"](45.4580,9.1850,45.4690,9.1950);way["name"="Via Torino"](45.4580,9.1850,45.4690,9.1950););out geom tags;';
+// Keeps from the Overpass answer only what the bake reads: way geometry and the address of each node.
+export function trimStreetAnswer(raw) {
+  const ways = raw.elements.filter(e => e.type === 'way' && e.tags?.highway && e.tags.name && e.geometry?.length)
+    .map(e => ({ id: e.id, name: e.tags.name, highway: e.tags.highway, geometry: e.geometry.map(p => [p.lat, p.lon]) })).sort((a, b) => a.id - b.id);
+  const addresses = raw.elements.filter(e => e.type === 'node' && e.tags?.['addr:street'])
+    .map(e => ({ id: e.id, lat: e.lat, lon: e.lon, street: e.tags['addr:street'], number: e.tags['addr:housenumber'] || null })).sort((a, b) => a.id - b.id);
+  return { source: '© OpenStreetMap contributors', license: 'ODbL-1.0', sourceDate: raw.osm3s?.timestamp_osm_base, query: STREETS_QUERY, ways, addresses };
+}
+const pointSeg = ([x, z], [ax, az], [bx, bz]) => {
+  const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+  return { d: Math.hypot(x - ax - t * dx, z - az - t * dz), t };
+};
+const segSeg = (a, b, c, d) => {
+  const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  if (cross(a, b, c) * cross(a, b, d) < 0 && cross(c, d, a) * cross(c, d, b) < 0) return 0;   // they cross
+  return Math.min(pointSeg(a, c, d).d, pointSeg(b, c, d).d, pointSeg(c, a, b).d, pointSeg(d, a, b).d);
+};
+// Clips a polyline to the rectangle [x0, z0, x1, z1]; keeps the first run inside (the street enters the pilot once).
+function clipLine(line, [x0, z0, x1, z1]) {
+  const inside = ([x, z]) => x >= x0 && x <= x1 && z >= z0 && z <= z1, out = [];
+  const cut = (p, q) => {   // the point where p -> q crosses the border, p inside, q outside
+    let t = 1;
+    for (const [k, lo, hi] of [[0, x0, x1], [1, z0, z1]]) {
+      const d = q[k] - p[k]; if (!d) continue;
+      for (const edge of [lo, hi]) { const u = (edge - p[k]) / d; if (u >= 0 && u < t) t = u; }
+    }
+    return [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  };
+  for (let i = 0; i < line.length; i++) {
+    if (inside(line[i])) { if (!out.length && i) out.push(cut(line[i], line[i - 1])); out.push(line[i]); }
+    else if (out.length) { out.push(cut(line[i - 1], line[i])); break; }
+  }
+  return out;
+}
+// The street's centre line from the end nearest the snapshot's centre (the Duomo): it follows the ways end to end and
+// at a fork takes the way that leads away from the centre (a one-way loop back toward it is left out).
+export function streetLine(snapshot, name, center, bounds) {
+  const ways = snapshot.ways.filter(w => w.name === name).map(w => w.geometry.map(([lat, lon]) => project(lat, lon, center)));
+  const key = p => p.map(v => v.toFixed(2)).join(','), far = p => Math.hypot(p[0], p[1]);
+  let at = ways.flatMap(w => [w[0], w[w.length - 1]]).reduce((a, p) => far(p) < far(a) ? p : a);
+  const line = [at], used = new Set();
+  for (;;) {
+    const next = ways.map((w, i) => ({ i, w: key(w[0]) === key(at) ? w : key(w[w.length - 1]) === key(at) ? [...w].reverse() : null }))
+      .filter(o => o.w && !used.has(o.i) && far(o.w[o.w.length - 1]) > far(at)).sort((a, b) => far(b.w[b.w.length - 1]) - far(a.w[a.w.length - 1]))[0];
+    if (!next) break;
+    used.add(next.i); line.push(...next.w.slice(1)); at = next.w[next.w.length - 1];
+  }
+  return clipLine(line, bounds).map(p => p.map(v => Math.round(v * 10) / 10));
+}
+// House numbers as a visitor reads them: "17n02" (an inner door of number 17) -> "17", "30;32" -> "30-32".
+export function cleanNumber(raw) {
+  if (!raw) return null;
+  const parts = [...new Set(String(raw).split(';').map(p => p.trim().replace(/^(\d+[a-z]?)[np]\d+$/i, '$1')).filter(Boolean))];
+  return parts.length ? parts.join('-') : null;
+}
+const numberOrder = (a, b) => parseInt(a, 10) - parseInt(b, 10) || (a < b ? -1 : a > b ? 1 : 0);
+// The street record of the manifest and the address of each building on it. A building fronts the street when an
+// edge of one of its footprints comes within `frontage` metres of the centre line. Side: left or right walking away
+// from the Duomo (x east, z south). Order: where its centroid falls along the line. Numbers: the address nodes inside
+// its footprints, cleaned; a building without one gets the street name only (no number is ever guessed).
+export function bakeStreet(snapshot, records, { id, name, width, frontage }, center, bounds) {
+  const line = streetLine(snapshot, name, center, bounds), segs = line.slice(1).map((p, i) => [line[i], p]);
+  const along = []; let total = 0; for (const [a, b] of segs) { along.push(total); total += Math.hypot(b[0] - a[0], b[1] - a[1]); }
+  const nodes = snapshot.addresses.filter(n => n.street === name).map(n => ({ p: project(n.lat, n.lon, center), number: cleanNumber(n.number) }));
+  const rows = [];
+  for (const r of records) {
+    const parts = [r.rings, ...(r.more || [])];
+    const gap = Math.min(...parts.flatMap(rings => rings[0].map((p, i, ring) => Math.min(...segs.map(([a, b]) => segSeg(p, ring[(i + 1) % ring.length], a, b))))));
+    if (gap > frontage) continue;
+    let best = { d: Infinity }; segs.forEach(([a, b], k) => { const q = pointSeg(r.c, a, b); if (q.d < best.d) best = { ...q, k }; });
+    const [a, b] = segs[best.k], left = (b[1] - a[1]) * (r.c[0] - a[0]) - (b[0] - a[0]) * (r.c[1] - a[1]) > 0;
+    const inBuilding = p => parts.some(rings => contains(rings[0], p) && !rings.slice(1).some(h => contains(h, p)));
+    const labels = [...new Set(nodes.filter(n => n.number && inBuilding(n.p)).map(n => n.number))].sort(numberOrder);
+    // a lone number already inside a "30-32" label is not repeated
+    const numbers = labels.filter(l => !labels.some(o => o !== l && o.split('-').includes(l)));
+    rows.push({ id: r.id, side: left ? 'L' : 'R', at: along[best.k] + best.t * Math.hypot(b[0] - a[0], b[1] - a[1]), numbers });
+  }
+  rows.sort((p, q) => p.at - q.at || (p.id < q.id ? -1 : 1));
+  const buildings = rows.map(({ id: bid, side, numbers }, i) => ({ id: bid, side, order: i + 1, numbers }));
+  const addresses = new Map(buildings.map(b => [b.id, b.numbers.length ? `${name} ${b.numbers.join(', ')}` : name]));
+  return { street: { id, name, line, width, buildings }, addresses };
+}
+// Adds the streets to a baked pilot: `streets` in the manifest, `a` (the address) in the tile records on a street.
+// Runs on the output of bakeTiles or on the committed files (an old `a` is replaced), and fixes the byte counts.
+export function applyStreets(manifest, files, snapshot, streets = MILAN_STREETS) {
+  const tiles = files.map(([name, text]) => [name, JSON.parse(text)]), records = tiles.flatMap(([, t]) => t.buildings);
+  for (const r of records) delete r.a;
+  const baked = streets.map(s => bakeStreet(snapshot, records, s, manifest.center, manifest.pilot.bounds));
+  for (const r of records) for (const { addresses } of baked) if (addresses.has(r.id)) { r.a = addresses.get(r.id); break; }
+  const out = tiles.map(([name, t]) => [name, JSON.stringify(t) + '\n']), bytes = new Map(out.map(([name, text]) => [name, Buffer.byteLength(text)]));
+  const { streets: _, streetsSource: __, ...rest } = manifest;
+  const next = { ...rest, tiles: manifest.tiles.map(t => t.file ? { ...t, bytes: bytes.get(t.file) } : t),
+    streetsSource: { source: snapshot.source, license: snapshot.license, sourceDate: snapshot.sourceDate }, streets: baked.map(b => b.street) };
+  return { manifest: next, files: out };
+}
+async function readStreets(refresh) {
+  if (refresh) {
+    const endpoint = process.env.OVERPASS_URL || 'https://overpass-api.de/api/interpreter';
+    const response = await fetch(endpoint, { method: 'POST', headers: { 'User-Agent': 'city-bake/1.0 (offline OpenStreetMap export)' }, body: new URLSearchParams({ data: STREETS_QUERY }), signal: AbortSignal.timeout(120000) });
+    if (!response.ok) throw new Error(`Overpass ${response.status}: ${await response.text()}`);
+    const raw = await response.json(); if (raw.remark) throw new Error(raw.remark);
+    const snapshot = trimStreetAnswer(raw); await writeFile(STREETS_FILE, JSON.stringify(snapshot) + '\n'); return snapshot;
+  }
+  return JSON.parse(await readFile(STREETS_FILE, 'utf8'));
+}
+// `--streets` only: enriches the committed tiles with the street snapshot, without fetching or baking the buildings.
+async function enrichCommittedTiles(id, refresh) {
+  const dir = new URL(`../web/cities/${id}/`, import.meta.url), read = async f => (await readFile(new URL(f, dir), 'utf8')).replace(/\r\n/g, '\n');
+  const manifest = JSON.parse(await read('manifest.json')), names = manifest.tiles.filter(t => t.file).map(t => t.file);
+  const out = applyStreets(manifest, await Promise.all(names.map(async n => [n, await read(n)])), await readStreets(refresh));
+  for (const [name, text] of out.files) await writeFile(new URL(name, dir), text);
+  await writeFile(new URL('manifest.json', dir), JSON.stringify(out.manifest) + '\n');
+  for (const s of out.manifest.streets) console.log(`${s.name}: ${s.buildings.length} buildings, ${s.buildings.filter(b => b.numbers.length).length} with a number, line ${s.line.length} points`);
+}
 async function writeTiles(id, buildings, meta) {
-  const dir = new URL(`../web/cities/${id}/`, import.meta.url), { manifest, files } = bakeTiles(buildings, meta);
+  const dir = new URL(`../web/cities/${id}/`, import.meta.url), baked = bakeTiles(buildings, meta);
+  const { manifest, files } = applyStreets(baked.manifest, baked.files, await readStreets(false));
   await mkdir(dir, { recursive: true });
   for (const old of await readdir(dir)) if (/^tile-.*\.json$/.test(old)) await rm(new URL(old, dir));
   for (const [name, text] of files) await writeFile(new URL(name, dir), text);
@@ -132,6 +255,9 @@ async function writeTiles(id, buildings, meta) {
 // `--raw <file>` bakes a saved Overpass answer (repeatable, offline); `--save-raw <file>` keeps the answer it fetched.
 async function main() {
   const args = process.argv.slice(2), flag = name => { const i = args.indexOf(name); return i < 0 ? null : args.splice(i, 2)[1]; };
+  const switches = new Set(args.filter(a => a === '--streets' || a === '--refresh')), rest = args.filter(a => !switches.has(a));
+  if (switches.has('--streets')) return enrichCommittedTiles('milan', switches.has('--refresh'));
+  args.length = 0; args.push(...rest);
   const rawFile = flag('--raw'), saveRaw = flag('--save-raw'), ids = args; if (!ids.length) ids.push(...Object.keys(CITIES));
   if ((rawFile || saveRaw) && ids.length !== 1) throw new Error('--raw and --save-raw take one city');
   for (const id of ids) {

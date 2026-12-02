@@ -323,7 +323,7 @@ export function createKarma(raw, { welcome = 2000, periodMs = 30 * DAY, maxLease
         if (!next) return events;
         try {
           const e = tx(() => { const l = q.lease.get(next.id); return l && l.state !== 'ended' && l.paid_until <= t ? settleOne(l) : null; });
-          if (e) events.push(e);
+          if (e) events.push(e); else failed.add(next.id);   // listed as due but not settled: skip it, or this loop would never end
         } catch (err) {
           failed.add(next.id);
           log.error(`[karma] rinnovo del contratto ${next.id} non riuscito, riprovo al prossimo giro: ${err.message}`);
