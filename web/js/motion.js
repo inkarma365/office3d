@@ -228,9 +228,7 @@ async function runSub(parent, type, task) {
 // A robot that leaves gives back its GPU memory (both renderers listen for dispose) and its portraits.
 function releaseAgent(a) {
   forgetFaces(a);
-  const shared = new Set([JOINT, ...Object.values(mats)]), owned = new Set();
-  a.g.traverse(o => { if (o.isSprite) return; if (o.geometry) o.geometry.dispose(); if (o.material && !shared.has(o.material)) owned.add(o.material); });
-  owned.forEach(m => m.dispose());
+  releaseRig(a.g);
   a.faceTex.dispose(); a.L.t.dispose(); a.label.material.dispose();
 }
 function removeAgent(a) {
