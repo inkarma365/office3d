@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Deploys Office3D to office.inkarma.it (site user "office" on cloud.inkarma.it, SSH alias office-inkarma).
+# Deploys Office3D to office.inkarma.it over SSH. DEPLOY_HOST is an alias from your own ~/.ssh/config (host, user and key stay out of the repository).
 # Copies the app without node_modules, .env, data or tests, installs production dependencies and restarts pm2.
 # The server's own .env (keys, SMTP) stays where it is and is never overwritten.
 set -euo pipefail

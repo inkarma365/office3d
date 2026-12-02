@@ -1,12 +1,12 @@
 # Deploy su office.inkarma.it
 
-- **Server**: cloud.inkarma.it (CloudPanel 2.5, Debian 12). Sito Node.js `office.inkarma.it`, utente `office`, porta app **3047**.
-- **Accesso**: `ssh office-inkarma` (chiave `~/.ssh/office_inkarma`, alias in `~/.ssh/config`). Niente root per il lavoro normale.
-- **App**: `/home/office/htdocs/office.inkarma.it`. Database: `/home/office/data/office3d.sqlite`.
-- **Segreti**: `/home/office/htdocs/office.inkarma.it/.env` (permessi 600). Il deploy non lo tocca mai.
-- **Processo**: pm2 dell'utente `office` (`pm2 status`, `pm2 logs office3d`), ripartenza al boot via `@reboot pm2 resurrect` nel crontab.
+- **Server**: un server Debian con CloudPanel (il suo indirizzo non è nel repository). Sito Node.js `office.inkarma.it`, porta app **3047**.
+- **Accesso**: `ssh office-inkarma`. L'alias sta in `~/.ssh/config` di chi fa il deploy, con indirizzo, utente e chiave (niente di tutto ciò è nel repository). Niente root per il lavoro normale.
+- **App**: la cartella del sito, `htdocs/office.inkarma.it` nella home dell'utente del sito. Database: `data/office3d.sqlite`, accanto alla cartella `htdocs`.
+- **Segreti**: `.env` nella cartella dell'app (permessi 600). Il deploy non lo tocca mai.
+- **Processo**: pm2 dell'utente del sito (`pm2 status`, `pm2 logs office3d`), ripartenza al boot via `@reboot pm2 resurrect` nel crontab.
 - **nginx**: vhost di CloudPanel, già con `Upgrade`/`Connection` per i WebSocket e timeout 900 s; il server manda un ping ogni 30 s.
-- **TLS**: Let's Encrypt da CloudPanel (`clpctl lets-encrypt:install:certificate --domainName=office.inkarma.it`, da root), rinnovo automatico.
+- **TLS**: Let's Encrypt da CloudPanel, rinnovo automatico.
 - **DNS**: Cloudflare, record diretto al server. Il proxy Cloudflare si può accendere: supporta i WebSocket.
 
 ## Aggiornare
