@@ -105,8 +105,8 @@ button{font:inherit;color:inherit}
 .topbar .seg{align-self:stretch;align-items:stretch;flex-wrap:nowrap;padding:4px;border-radius:var(--r-lg);background:var(--glass)}
 .topbar .seg button{height:auto;padding:0 12px;border-radius:var(--r-md);font-size:var(--fs-body-lg)}
 .topbar .seg button[aria-pressed="true"]{background:var(--panel-3);box-shadow:none}
-.vr-btn,.music-btn,.wall-btn{height:auto;padding:0 14px;border-radius:var(--r-lg);background:var(--glass);font-weight:500}
-.vr-btn:hover,.music-btn:hover,.wall-btn:hover{background:var(--panel-2)}
+.vr-btn,.wall-btn{height:auto;padding:0 14px;border-radius:var(--r-lg);background:var(--glass);font-weight:500}
+.vr-btn:hover,.wall-btn:hover{background:var(--panel-2)}
 .vr-btn small{color:var(--muted);font-size:var(--fs-caption);font-weight:400}
 .bell-btn{height:auto;padding:0 12px;border-radius:var(--r-lg);background:var(--glass);display:inline-flex;align-items:center;gap:6px}
 .bell-btn:hover,.bell-btn[aria-expanded="true"]{background:var(--panel-2)}
@@ -127,9 +127,6 @@ button{font:inherit;color:inherit}
 .roster{display:flex;flex-direction:column;gap:2px}
 .setup-card{margin:8px 0;padding:16px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel-2);font:400 var(--fs-body-lg)/20px var(--font-b);color:var(--muted);display:flex;flex-direction:column;gap:8px}
 .setup-card b{color:var(--ink);font-size:var(--fs-body-lg)}
-.connect-list{display:flex;flex-direction:column;gap:4px}
-.connect-row{display:flex;align-items:center;justify-content:space-between;gap:12px;height:44px;padding:0 12px;border:1px solid var(--line);border-radius:var(--r-md)}
-.connect-row .state{font-size:var(--fs-body);color:var(--muted)}
 
 /* agent list */
 .floor-row{display:flex;align-items:center;gap:8px;width:100%;border:0;background:transparent;padding:16px 8px 4px;cursor:pointer;text-align:left;font:400 var(--fs-body)/16px var(--font-b);color:var(--muted)}
@@ -249,7 +246,6 @@ details.cust-agent[open] summary::after{transform:rotate(180deg)}
 .guide p{margin:0;color:var(--muted)}
 .guide .guide-step{font-size:var(--fs-caption);text-transform:uppercase;letter-spacing:.08em}
 .guide-target{outline:3px solid var(--accent);outline-offset:4px}
-#guide-tools .note{margin-top:var(--sp-3)}
 .touring #empty{display:none}   /* the tour explains the empty office itself, and the two cards overlap on a phone */
 @media(max-width:760px){.guide{bottom:auto;top:112px;padding:var(--sp-4);max-height:calc(100% - 176px);overflow:auto}.guide[data-detail="true"]{top:auto;bottom:60px;max-height:40%}.crew-choice{padding:16px 8px}}
 
@@ -441,8 +437,8 @@ body.live .speed-top, body.live .demo-only{display:none}
   .topbar{gap:6px}
   .brand p{display:none}
   .topbar .seg button{padding:0 10px}
-  .vr-btn,.music-btn{width:40px;padding:0}
-  .vr-btn span,.music-btn span{display:none}
+  .vr-btn{width:40px;padding:0}
+  .vr-btn span{display:none}
   .panel{top:auto;left:0;right:0;bottom:0;width:auto;height:44%;border-radius:var(--r-lg) var(--r-lg) 0 0;border-left:0;border-right:0;border-bottom:0}
   .panel.collapsed{height:auto}
   .panel.collapsed .tabpane{display:none}
@@ -483,8 +479,8 @@ body.live .speed-top, body.live .demo-only{display:none}
 body.o3d .o3d-only{display:inline-flex}
 body.o3d-lobby .lobby-only,body.o3d-session .session-only{display:block}
 body:not(.o3d-lobby) .lobby-only,body:not(.o3d-session) .session-only{display:none!important}
-/* What a hosted office can't do: local music, VR, model packs, connecting coding tools, the demo controls, approvals. */
-body.o3d #music-btn,body.o3d .speed-top,body.o3d #vr-btn,body.o3d #connect-title,body.o3d #connect-list,
+/* What a hosted office can't do: VR, the demo controls, approvals. */
+body.o3d .speed-top,body.o3d #vr-btn,
 body.o3d #roster-group,body.o3d #d-open,body.o3d #d-spawn,body.o3d #d-form,body.o3d #d-defer,body.o3d #chg-open,
 body.o3d #empty,body.o3d .demo-only,body.o3d #mode-switch,body.o3d #replay-guide,body.o3d #opt-code,
 body.o3d .cust .city-views,body.o3d #d-perm,body.o3d .o3d-hide{display:none!important}

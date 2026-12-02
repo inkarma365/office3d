@@ -31,10 +31,6 @@
       <button id="view-3d" aria-pressed="true">3D</button>
       <button id="view-plan" aria-pressed="false">Pianta</button>
     </div>
-    <button class="btn music-btn glass" id="music-btn" hidden aria-pressed="false" aria-label="Metti la mia musica">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
-      <span id="music-label">Metti la mia musica</span>
-    </button>
     <div class="seg glass speed-top" role="group" aria-label="Velocità della demo">
       <button data-speed="0" aria-pressed="false">Pausa</button>
       <button data-speed="1" aria-pressed="true">1×</button>
@@ -141,8 +137,6 @@
       <div class="toggles o3d-hide">
         <label title="Se spento, l’ufficio mostra solo i nomi dei file, mai le righe modificate."><input type="checkbox" id="opt-code" checked> Mostra i dettagli delle modifiche</label>
       </div>
-      <h3 id="connect-title" hidden>Collega la squadra</h3>
-      <div class="connect-list" id="connect-list" hidden></div>
       <h3 class="o3d-hide">Primi passi</h3>
       <button class="btn" id="replay-guide">Rifai il giro dell’ufficio</button>
       <h3 class="demo-only">Velocità della demo</h3>
@@ -231,7 +225,6 @@
   </dialog>
   <section class="guide" id="office-guide" aria-labelledby="guide-title" hidden>
     <div><p class="guide-step" id="guide-step"></p><h2 id="guide-title" tabindex="-1" aria-describedby="guide-step guide-body"></h2><p id="guide-body"></p></div>
-    <div id="guide-tools"></div>
     <div class="guide-actions"><button class="btn ghost" id="guide-skip">Salta il giro</button><button class="btn" id="guide-back">Indietro</button><button class="btn" id="guide-action" hidden></button><button class="btn primary" id="guide-next">Avanti</button></div>
   </section>
   <dialog class="review" id="review" aria-labelledby="rv-title">

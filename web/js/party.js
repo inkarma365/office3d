@@ -5,31 +5,10 @@ const canDance = a => isParty() && a.onRoof && a.spot?.type === 'dance';
 const BPM = 118, partyBeat = () => performance.now() / 1000 * BPM / 60;
 const PARTY_COLORS = ['#FF4FA3', '#7C6CF2', '#3DCBE0', '#F5B342', '#52C96F'];
 let partyBar = -1;
-// What the DJ plays: your Spotify song, else your Apple Music song (the server asks the apps on this Mac),
-// else plan B, DJ Bot's own office mix, a new made-up track every few minutes.
-// Asking those apps makes macOS show a permission prompt, so it's off until you turn it on from the rooftop.
-let music = null, musicSupported = false;
-let musicOn = (() => { try { return localStorage.getItem('agent-office:music') === 'on'; } catch (_) { return false; } })();
-function updateMusicBtn() {
-  const b = $('#music-btn'); if (!b) return;
-  b.hidden = !(viewMode === 'roof' && MODE === 'live' && live.connected && musicSupported);
-  b.setAttribute('aria-pressed', musicOn);
-  $('#music-label').textContent = musicOn ? 'La mia musica è accesa' : 'Metti la mia musica';
-  b.setAttribute('aria-label', $('#music-label').textContent);
-  b.title = musicOn ? 'Il DJ suona il tuo brano di Spotify o Apple Music. Clicca per fermarlo.' : 'Fai suonare al DJ il brano che Spotify o Apple Music stanno riproducendo su questo Mac';
-}
-function setMusicOn(on) {
-  musicOn = on; try { localStorage.setItem('agent-office:music', on ? 'on' : 'off'); } catch (_) {}
-  if (!on) music = null;
-  if (live.ws && live.ws.readyState === 1) live.ws.send(JSON.stringify({ type: 'music', on }));
-  if (on) toast('Il DJ suonerà quello che stai ascoltando su Spotify o Apple Music. macOS lo chiede una volta sola; nulla esce dal tuo Mac.');
-  updateMusicBtn();
-}
-$('#music-btn').onclick = () => setMusicOn(!musicOn);
 const DJ_MIX = ['Revisione Finale (Club Mix)', 'Tutto Verde', 'Brief a Mezzanotte', 'Consegna Express', 'Riunione Shuffle',
   'Preventivo Groove', 'Pixel Perfetto', 'Venerdì di Consegna', 'Amore 404', 'Notte a Brera', 'Sul Mio PC Funziona', 'Deploy Disco'];
-const MUSIC_LOOK = { spotify: ['ORA IN ONDA SU SPOTIFY', '#1ED760'], music: ['ORA IN ONDA SU APPLE MUSIC', '#FA586A'], mix: ['IL MIX DI DJ BOT', '#8BE9F5'] };
-const nowPlaying = () => music || { source: 'mix', title: DJ_MIX[Math.floor(Date.now() / 200_000) % DJ_MIX.length], artist: 'DJ Bot' };
+const MUSIC_LOOK = { mix: ['IL MIX DI DJ BOT', '#8BE9F5'] };
+const nowPlaying = () => ({ source: 'mix', title: DJ_MIX[Math.floor(Date.now() / 200_000) % DJ_MIX.length], artist: 'DJ Bot' });
 let screenKey = '';
 function drawDjScreen(np) {
   const key = `${np.source}|${np.title}|${np.artist}`; if (key === screenKey) return; screenKey = key;
@@ -44,16 +23,11 @@ function drawDjScreen(np) {
   t.needsUpdate = true;
 }
 function updateParty(dt) {
-  PARTY.group.visible = isParty(); PARTY.booth.visible = isParty() || !!music;
+  PARTY.group.visible = isParty(); PARTY.booth.visible = isParty();
   if (!roofGroup.visible || !PARTY.booth.visible) return;
   const t = performance.now() / 1000, beat = partyBeat(), pulse = Math.pow(1 - beat % 1, 3), o = Math.max(0, shellT), n = Math.floor(beat);
   PARTY.fade.forEach(([m, op]) => m.opacity = op * o);
   drawDjScreen(nowPlaying());
-  if (!isParty()) {
-    const dj = PARTY.dj; dj.pivot.position.y = 0; dj.head.rotation.x = 0;
-    dj.armL.rotation.x = dj.armR.rotation.x = -1.15;
-    return;
-  }
   PARTY.decks.forEach(d => d.rotation.y += dt * 3.5);
   const dj = PARTY.dj, bar = Math.floor(beat / 4) % 2;             // the DJ nods, works the decks, and every other bar throws a hand up
   dj.pivot.position.y = pulse * .04; dj.head.rotation.x = .18 * pulse - .05;

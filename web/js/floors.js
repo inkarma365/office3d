@@ -328,7 +328,6 @@ function renderLift() {
   const cur = viewMode === 'building' ? `<span class="fl-num">${BUILDING_ICON}</span>Tutto il palazzo`
     : viewMode === 'roof' ? `<span class="fl-num${isParty() ? ' party' : ''}">${ROOF_ICON}</span>Terrazza` : `${floorBadge(curFloor, false)}${esc(curFloor.name)}`;
   const ce = $('#lift-current'); if (ce._html !== cur) { ce.innerHTML = cur; ce._html = cur; }
-  updateMusicBtn();
 }
 
 /* ---------- theme ---------- */

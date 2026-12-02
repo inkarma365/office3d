@@ -136,10 +136,8 @@ function cyl(rt, rb, h, mat, x, y, z, parent = scene, seg = 20) {
   m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
 }
 function grp(x, z, rotY = 0, parent = scene) { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY; parent.add(g); return g; }
-// A piece of furniture a model pack can replace (see "model packs"): its built-in parts stay, hidden, for switching back.
-const SLOTS = [];
-let packChar = null;                                                // the pack's character model, when it has one: { src, opt }
-function slot(name, g) { SLOTS.push({ name, g, parts: [...g.children], model: null }); return g; }
+// Names a furniture group at its call site; nothing reads the name now.
+function slot(name, g) { return g; }
 const yawOf = f => Math.atan2(f[0], f[1]);
 function canvasTex(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; const t = new THREE.CanvasTexture(c); t.anisotropy = 4; return { c, x: c.getContext('2d'), t }; }
 function rrect(x, X, Y, W, H, R) { x.beginPath(); x.moveTo(X + R, Y); x.arcTo(X + W, Y, X + W, Y + H, R); x.arcTo(X + W, Y + H, X, Y + H, R); x.arcTo(X, Y + H, X, Y, R); x.arcTo(X, Y, X + W, Y, R); x.closePath(); }

@@ -33,20 +33,15 @@ test('dancing requires an active rooftop party and a dance-floor spot',()=>{
   assert.equal(run('animationPose(a,false)'),'cheer'); // Merge celebrations are distinct from dancing.
 });
 
-test('the visible music booth stays still in daylight and resets its night pose',()=>{
+test('the music booth is hidden and still in daylight',()=>{
   const {context,run}=setup();
   const rotation=()=>({rotation:{x:-2.8,y:2}});
   context.PARTY={group:{},booth:{},fade:[],decks:[rotation()],dj:{
     pivot:{position:{y:.04}},head:rotation(),armL:rotation(),armR:rotation()
   }};
-  Object.assign(context,{nightT:0,roofGroup:{visible:true},music:{title:'Playing'},shellT:1,
-    partyBeat:()=>2,drawDjScreen(){},nowPlaying:()=>context.music});
+  Object.assign(context,{nightT:0,roofGroup:{visible:true},shellT:1,partyBeat:()=>2,drawDjScreen(){assert.fail('the hidden booth must not redraw its screen');}});
   vm.runInContext(source('function updateParty','/* ---------- skyline'),context);
   run('updateParty(.1)');
-  assert.equal(context.PARTY.group.visible,false); assert.equal(context.PARTY.booth.visible,true);
+  assert.equal(context.PARTY.group.visible,false); assert.equal(context.PARTY.booth.visible,false);
   assert.equal(context.PARTY.decks[0].rotation.y,2);
-  assert.equal(context.PARTY.dj.pivot.position.y,0);
-  assert.equal(context.PARTY.dj.head.rotation.x,0);
-  assert.equal(context.PARTY.dj.armL.rotation.x,-1.15);
-  assert.equal(context.PARTY.dj.armR.rotation.x,-1.15);
 });

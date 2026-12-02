@@ -11,6 +11,7 @@ Tutto quello che fa Office3D, in breve. Per installare e avviare, vedi il [READM
 - [Mentre eri via](#mentre-eri-via)
 - [Giorno, notte e città](#giorno-notte-e-città)
 - [Terrazza in festa](#terrazza-in-festa)
+- [Atelier](#atelier)
 - [Demo](#demo)
 - [API per l'orchestratore](#api-per-lorchestratore)
 
@@ -167,6 +168,18 @@ La città predefinita è **Milano**. L'ufficio è una torre in centro, vicino al
 Dopo il tramonto la terrazza si anima: il DJ suona, il fuoco è acceso e il bar apre. I robot in pausa vanno a ballare. Il DJ suona brani inventati, nuovi ogni pochi minuti. Non usa musica del visitatore.
 
 Altre viste di Milano: [Torre Velasca](images/milan-velasca.png) e [Porta Nuova](images/milan-porta-nuova.png).
+
+## Atelier
+
+Un luogo a parte, con un tavolo e due colleghi, Ada e Leo. Si apre da questo indirizzo: **https://office.inkarma.it/atelier.html**. L’ufficio non ha un link verso l’atelier.
+
+Nell’atelier puoi:
+
+- **Saluta**: Ada ricambia il saluto.
+- **Prendi posto**: ti siedi al tavolo con Ada e Leo. Premi **Alzati** per lasciare il posto libero.
+- **Gira la vista**: usa i pulsanti ↶ e ↷, oppure trascina sulla scena con il mouse o con il dito.
+
+Serve un browser con WebGL. Senza WebGL la pagina dice cosa manca e disattiva i pulsanti.
 
 ## Demo
 

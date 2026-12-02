@@ -9,6 +9,7 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 | `web/` | The office page: `index.html`, `office.css` and the scripts in `web/js/` (`office3d.js`: lobby, Nina's chat, client project) |
 | `web/js/` | Scripts in load order: `auth.js`, `core.js`, `world.js`, `party.js`, `skyline*.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`, `ui.js`, `layout.js`, `vr.js`, `live.js`, `watchdogs.js`, `outcomes.js`, `changes.js`, `events.js`, `recap.js`, `tour.js`, `office3d.js`, `connection.js`, `boot.js` |
 | `web/js/skyline*.js` | `skyline.js`: shared city helpers. `skyline-milan.js`: Milan and its landmarks. `skyline-cities.js`: atmosphere, `buildRealCity`, `CITIES`, `setCity`. `skyline-life.js`: clouds, helicopter, roof lights. The floor grid is at the end of `world.js`. |
+| `web/atelier.html`, `web/js/atelier.js` | The atelier page at `/atelier.html`: a small 3D table with two colleagues. A visitor can wave, sit down and turn the view. The office does not link to it |
 | `web/cities/` | Baked city data (`milan.json`, `sf.json`, `gangnam.json`). See `web/cities/README.md`. |
 | `server/` | The Office3D server (`npm start`): many client offices, onboarding chat, admin API |
 | `tests/` | Browser tests (Playwright) |

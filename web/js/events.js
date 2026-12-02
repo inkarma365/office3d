@@ -173,7 +173,6 @@ function onSnapshot(msg) {
   if (!live.gotSnapshot) { live.gotSnapshot = true; rosterEl._html = null; uiDirty = true; setTimeout(setModeLine); }
   onOutdatedHooks(msg.outdatedHooks);
   setCodeOn(msg.showCode !== false);
-  musicSupported = !!msg.musicSupported; music = musicOn && msg.music || null; updateMusicBtn();
   const ids = new Set(msg.sessions.map(s => s.id));
   for (const [id, a] of live.byId) if (!ids.has(id)) leaveOffice(a);
   feedEl.innerHTML = '';
@@ -270,10 +269,3 @@ function onApproval(ap, fresh) {
   if (fresh) toast({ title: `Chiede di usare ${who.approval.cmd}`, detail: `${who.name} · piano ${floorNum(who.floor)}` },
     [['Consenti', () => decide(who, 'allow'), true], ['Rifiuta', () => decide(who, 'deny')], ['Trova', () => select(who, true)]], null, who, 'waiting', ap.id);
 }
-function onApprovalResolved(msg) {
-  for (const a of agents) if (a.approval && a.approval.live && a.approval.id === msg.id) { a.approval = null; detailDirty = true; uiDirty = true;
-    if (msg.decision === 'defer') setState(a, 'waiting', 'Aspetta una risposta nell’app'); }
-  document.querySelectorAll('.toast[data-approval]').forEach(t => { if (t.dataset.approval === String(msg.id)) t.remove(); });
-}
-// tour.js still reads setup.tools / setup.busy; a hosted office has no tools to connect, so they stay empty.
-const setup = { tools: null, busy: null };

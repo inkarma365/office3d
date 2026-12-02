@@ -5,19 +5,13 @@ function connectLive() {
   catch (_) { startDemo(); return; }
   const fallback = setTimeout(() => { if (!live.everConnected) { try { ws.close(); } catch (_) {} explainLocked(); } }, 8000);
   live.ws = ws;
-  ws.onopen = () => { live.connected = live.everConnected = true; clearTimeout(fallback); setModeLine(); sendPresence();
-    if (musicOn) ws.send(JSON.stringify({ type: 'music', on: true }));
-    if (uiPrefs.code === false) ws.send(JSON.stringify({ type: 'code', show: false })); };
+  ws.onopen = () => { live.connected = live.everConnected = true; clearTimeout(fallback); setModeLine(); sendPresence(); };
   ws.onmessage = m => { let msg; try { msg = JSON.parse(m.data); } catch (_) { return; }
-    if (msg.type === 'snapshot') { onSnapshot(msg); o3dOffice(msg.office); } else if (msg.type === 'office') o3dOffice(msg.office); else if (msg.type === 'event') onLiveEvent(msg.event, false);
-    else if (msg.type === 'focus-result') toast(msg.message);
-    else if (msg.type === 'code') setCodeOn(!!msg.show);
-    else if (msg.type === 'music') music = musicOn && msg.music || null;
-    else if (msg.type === 'approval') onApproval(msg.approval, true); else if (msg.type === 'approval-resolved') onApprovalResolved(msg); else if (msg.type === 'hooks-outdated') onOutdatedHooks(msg.hooks); };
+    if (msg.type === 'snapshot') { onSnapshot(msg); o3dOffice(msg.office); } else if (msg.type === 'office') o3dOffice(msg.office); else if (msg.type === 'event') onLiveEvent(msg.event, false); };
   ws.onclose = () => {
     clearTimeout(fallback);
     if (!live.everConnected) { explainLocked(); setTimeout(connectLive, 5000); return; }
-    live.connected = false; onDisconnect(); setModeLine(); updateMusicBtn(); setTimeout(connectLive, 2000);
+    live.connected = false; onDisconnect(); setModeLine(); setTimeout(connectLive, 2000);
   };
 }
 

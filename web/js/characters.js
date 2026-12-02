@@ -121,7 +121,6 @@ function buildAvatar(a) {
 // The body itself, rebuilt whenever the look changes.
 function buildRig(a) {
   const L = a.look = { ...a.look, color: a.color, accessories: [...(a.look.accessories || [])] };
-  if (a.char) { a.g.remove(a.char.root); a.char = null; }
   if (a.rig) {
     a.g.remove(a.rig); const owned = new Set(), shared = new Set([JOINT, ...Object.values(mats)]);
     a.rig.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !shared.has(o.material)) owned.add(o.material); });
@@ -227,7 +226,6 @@ function buildRig(a) {
   a.topY = (LEG + S.h + .07 + headTop + (A.includes('beanie') || A.includes('antenna') ? .2 : .04)) * (L.intern ? .9 : 1);
   a.label.position.y = a.topY + .5;
   a.faceT = 1; updateScreen(a);
-  if (packChar) attachCharacter(a);
 }
 
 // Each shell fits the same joints and leaves room for the screen and wearable accessories.

@@ -291,7 +291,7 @@ function select(a, focus) {
     $('#d-prompt').placeholder = selected.kind === 'sub' ? '' : `Dai un compito a ${selected.name}`;
     if (focus) { const p = worldPos(selected); goal.target.x = p.x; goal.target.z = p.z; if (view === '3d') goal.radius = Math.min(goal.radius, 15); }
   } else if (follow) setFollow(false);
-  if (guideStep === 1 || guideStep === 3) {
+  if (guideStep === 1 || guideStep === 2) {
     $('#office-guide').dataset.detail = !!selected;
     if (isMobile() && selected) setPanelOpen(false);
   }

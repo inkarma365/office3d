@@ -411,7 +411,6 @@ function updateAgent(a, dt, sdt) {
   // On the roof, hide tags of people working below the deck. In VR the tags are the only way to read status, so show them.
   a.label.visible = (showLabels || renderer.xr.isPresenting) && (a.onRoof || viewMode !== 'roof');
   if (a.approval && !a.approval.live && simTime > a.approval.deadline) a.approval.resolve('auto');
-  if (a.char && g.visible) poseCharacter(a);
 }
 
 /* ---------- camera ---------- */

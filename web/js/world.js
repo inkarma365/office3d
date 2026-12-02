@@ -233,7 +233,7 @@ const rLine = new THREE.LineBasicMaterial({ color: '#2B3035', transparent: true,
   [-1, 1].forEach(s => { const x = DJ[0] + s * 1.75;
     box(.7, 1.3, .6, rDoor, x, Y + .65, DJ[1] + .05, R); block(x, DJ[1] + .05, .7, .6, .1);
     [[.95, .12], [.45, .21]].forEach(([h, r]) => { const c = cyl(r, r, .03, rStone, x, Y + h, DJ[1] + .36, R, 20); c.rotation.x = Math.PI / 2; }); });
-  // the party itself only shows after dark; the DJ and the booth screen also play by day while your music is on
+  // the party, the DJ and the booth screen only show after dark
   const N = PARTY.group; R.add(N); N.visible = false;
   const B = PARTY.booth; R.add(B); B.visible = false;
   const glow = (c, op = 1) => { const m = new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: 0, depthWrite: false }); PARTY.fade.push([m, op]); return m; };
