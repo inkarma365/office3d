@@ -424,6 +424,7 @@ function buildCityChoices() {
   $('#gangnam-skyline').hidden = cityKey !== 'gangnam';
   $('#sf-skyline').hidden = $('#sf-bridge').hidden = cityKey !== 'sf';
   $('#milan-duomo').hidden = cityKey !== 'milan';
+  $('#milan-street').hidden = cityKey !== 'milan' || !cityBuildings.street('via-torino');   // no street without the tiles (?tiles=0)
   for (const selector of ['#cities', '#city-choices']) {
     if (!$(selector).children.length) $(selector).innerHTML = Object.entries(CITIES).map(([id, label]) => `<button class="theme-card city-card" data-city="${id}">${label}</button>`).join('');
     $(selector).querySelectorAll('[data-city]').forEach(b => { b.setAttribute('aria-pressed', b.dataset.city === cityKey); b.removeAttribute('aria-busy'); b.onclick = () => setCity(b.dataset.city); });
@@ -437,6 +438,7 @@ $('#sf-bridge').onclick = () => {
   setFollow(false); goRoofView(); camera.fov = 55; camera.updateProjectionMatrix(); goal.phi = 1.50; goal.theta = 1.05; goal.radius = 65; goal.target.x = -10; goal.target.z = 17;
 };
 $('#milan-duomo').onclick = () => { setFollow(false); viewMilanDuomo(); };
+$('#milan-street').onclick = () => { setFollow(false); viewMilanStreet(); };
 $('#sf-skyline').onclick = () => {
   setFollow(false); goRoofView(); camera.fov = 55; camera.updateProjectionMatrix(); goal.phi = 1.54; goal.theta = -.14; goal.radius = 55;
 };
