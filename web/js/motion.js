@@ -282,7 +282,7 @@ function updateAgent(a, dt, sdt) {
   if (a.state === 'waiting' && a.spot && a.spot.screen && !a.gone && a.floor === curFloor) a.spot.screen.color.set(Math.sin(now / 200) > 0 ? STATUS.waiting.hex : sceneT.screenOff);
   // On the roof, hide tags of people working below the deck. In VR the tags are the only way to read status, so show them.
   a.label.visible = (showLabels || renderer.xr.isPresenting) && (a.onRoof || viewMode !== 'roof');
-  if (a.approval && !a.approval.live && simTime > a.approval.deadline) a.approval.resolve('auto');
+  if (a.approval && simTime > a.approval.deadline) a.approval.resolve('auto');
   // The look (pose, limbs, face, lights) is only worth its work while the robot is drawn. It restarts from where the pose should be, not from an old one.
   if (!g.visible) { a.lookStale = true; return; }
   const snap = !!a.lookStale; a.lookStale = false;

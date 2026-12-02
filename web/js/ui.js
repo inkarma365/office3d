@@ -325,8 +325,7 @@ function renderDetail() {
   $('#d-form').hidden = !main || !!a.live; $('#d-spawn').hidden = !main || !!a.live;
   const host = a.live ? hostName(a) : null, openBtn = $('#d-open');
   openBtn.hidden = !host; if (host) openBtn.textContent = openLabel(a);
-  // While a held request shows Allow/Deny, the note would only contradict it.
-  const note = $('#d-note'); note.hidden = !a.live || !!(a.approval && a.approval.live);
+  const note = $('#d-note'); note.hidden = !a.live;
   if (!note.hidden) { const w = a.state === 'waiting'; note.classList.toggle('warn', w);
     note.textContent = w ? 'Aspetta una risposta per andare avanti.' : 'Lo stai guardando al lavoro dal vivo.'; }
 }

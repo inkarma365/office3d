@@ -88,7 +88,7 @@ function step(dt) {
   uiT += dt;
   if (uiT > .15) { uiT = 0; if (uiDirty) renderUI(); if (detailDirty) renderDetail(); }
   if (selected && selected.approval) { const ap = selected.approval, tEl = $('#d-perm-timer');
-    const txt = ap.live ? `Poi te lo chiede direttamente l’app, tra ${Math.max(0, Math.ceil((ap.expiresAt - Date.now()) / 1000))}s` : `La demo approva da sola tra ${Math.max(0, Math.ceil(ap.deadline - simTime))}s`;
+    const txt = `La demo approva da sola tra ${Math.max(0, Math.ceil(ap.deadline - simTime))}s`;
     if (tEl.textContent !== txt) tEl.textContent = txt; }
 }
 let hiddenFrames = 0;
