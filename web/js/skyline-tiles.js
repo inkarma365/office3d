@@ -91,7 +91,7 @@ const cityTiles = (() => {
       tile.items.push(item); s.byId.set(b.id, item); tile.box.union(item.box);
     }
     const [x, y, z] = cameraXYZ(); tile.level = levelFor(tile, x, y, z); build(tile, tile.level); tile.state = 'ready';
-    remerge();
+    remerge(); if (s.highlight && s.byId.has(s.highlight) && !s.overlay) drawHighlight();
   }
   function load(tile) {
     const session = s; tile.state = 'load'; session.active++;
@@ -116,6 +116,53 @@ const cityTiles = (() => {
     waiting.sort((a, b) => distance(a, target.x, GROUND_Y, target.z) - distance(b, target.x, GROUND_Y, target.z));
     while (s.active < limit && waiting.length) load(waiting.shift());
   }
+  function drawHighlight() {
+    if (s.overlay) { s.overlay.geometry.dispose(); group.remove(s.overlay); s.overlay = null; }
+    const item = s.highlight && s.byId.get(s.highlight); if (!item) return;
+    // A see-through shell half a metre outside the walls and above the roof: one draw call, whatever the level.
+    const parts = item.parts.map(part => {
+      const ring = part.world[0], [cx, cz] = tileCentroid(ring);
+      const shape = new THREE.Shape(ring.map(([x, z]) => { const d = Math.hypot(x - cx, z - cz) || 1; return new THREE.Vector2(cx + (x - cx) * (1 + .5 / d), -(cz + (z - cz) * (1 + .5 / d))); }));
+      const g = new THREE.ExtrudeGeometry(shape, { depth: part.height + .5, bevelEnabled: false, steps: 1 }); g.rotateX(-Math.PI / 2); g.translate(0, GROUND_Y, 0);
+      g.deleteAttribute('uv'); return g;
+    });
+    const geo = parts.length > 1 ? concatPlain(parts) : parts[0];
+    s.overlay = new THREE.Mesh(geo, highlightMat); s.overlay.renderOrder = 2; group.add(s.overlay);
+  }
+  function concatPlain(parts) {
+    const out = new THREE.BufferGeometry();
+    for (const name of ['position', 'normal']) {
+      const array = new Float32Array(parts.reduce((n, g) => n + g.attributes[name].array.length, 0)); let at = 0;
+      for (const g of parts) { array.set(g.attributes[name].array, at); at += g.attributes[name].array.length; g.dispose(); }
+      out.setAttribute(name, new THREE.BufferAttribute(array, 3));
+    }
+    return out;
+  }
+  const highlightMat = new THREE.MeshBasicMaterial({ color: '#FFC21A', transparent: true, opacity: .55, depthWrite: false, fog: false });
+
+  // Ray against one footprint prism (walls and roof), in world metres; returns the distance or Infinity.
+  function prismHit(ray, part) {
+    const o = ray.origin, d = ray.direction, bottom = GROUND_Y, top = GROUND_Y + part.height;
+    let best = Infinity;
+    if (Math.abs(d.y) > 1e-9) {
+      const t = (top - o.y) / d.y;
+      if (t > 0 && inside(part.world, o.x + t * d.x, o.z + t * d.z)) best = t;
+    }
+    for (const ring of part.world) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const ax = ring[j][0], az = ring[j][1], ex = ring[i][0] - ax, ez = ring[i][1] - az, wx = ax - o.x, wz = az - o.z;
+      const det = ex * d.z - d.x * ez; if (Math.abs(det) < 1e-12) continue;
+      const t = (ex * wz - wx * ez) / det, u = (d.x * wz - wx * d.z) / det, y = o.y + t * d.y;
+      if (t > 0 && t < best && u >= 0 && u <= 1 && y >= bottom && y <= top) best = t;
+    }
+    return best;
+  }
+  function inside(rings, x, z) {
+    let c = false;
+    for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++)
+      if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
+    return c;
+  }
+  const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitPoint = new THREE.Vector3();
 
   return {
     covers: id => settings.on && Object.hasOwn(TILED_CITIES, id),
@@ -129,7 +176,7 @@ const cityTiles = (() => {
       this.close();
       const abort = new AbortController(); signal.addEventListener('abort', () => abort.abort(), { once: true });
       const offset = cityPoint(manifest.center, TILED_CITIES[id].view);
-      const session = s = { id, manifest, offset, abort, ready, all: deferred(), active: 0, meshes: [], byId: new Map(), shown: false,
+      const session = s = { id, manifest, offset, abort, ready, all: deferred(), active: 0, meshes: [], byId: new Map(), shown: false, highlight: null, overlay: null,
         tiles: manifest.tiles.filter(t => t.file && t.buildings > 0).map(t => ({ key: t.key, file: t.file, state: 'wait', level: null, items: [], cache: {},
           box: new THREE.Box3(new THREE.Vector3(t.bounds[0] + offset[0], GROUND_Y, t.bounds[1] + offset[1]), new THREE.Vector3(t.bounds[2] + offset[0], GROUND_Y, t.bounds[3] + offset[1])) })) };
       // A cancelled load settles its promises, so whoever waits on them goes on (and sees it was cancelled).
@@ -143,6 +190,7 @@ const cityTiles = (() => {
       s.abort.abort();
       for (const t of s.tiles) for (const level of Object.values(t.cache)) for (const g of level) if (g) g.dispose();
       for (const m of s.meshes) if (m) m.geometry.dispose();
+      if (s.overlay) s.overlay.geometry.dispose();
       group.clear(); settle(s.ready, false); settle(s.all, false);
       if (s.ready === ready) ready = deferred();
       s = null;
@@ -172,5 +220,52 @@ const cityTiles = (() => {
     get enabled() { return settings.on; },
     // For tests and the performance probe.
     state: () => s && { id: s.id, tiles: s.tiles.map(t => ({ key: t.key, state: t.state, level: t.level, buildings: t.items.length })), meshes: group.children.length },
+
+    // --- the interface for other code, through cityBuildings below ---
+    at(clientX, clientY) {
+      if (!s) return null;
+      const rect = renderer.domElement.getBoundingClientRect(); if (!rect.width || !rect.height) return null;
+      ndc.set((clientX - rect.left) / rect.width * 2 - 1, -(clientY - rect.top) / rect.height * 2 + 1);
+      camera.updateMatrixWorld(); raycaster.setFromCamera(ndc, camera);
+      const ray = raycaster.ray, tiles = [];
+      for (const t of s.tiles) if (t.state === 'ready' && t.items.length && ray.intersectBox(t.box, hitPoint)) tiles.push([hitPoint.distanceTo(ray.origin), t]);
+      tiles.sort((a, b) => a[0] - b[0]);
+      let best = Infinity, id = null;
+      for (const [entry, t] of tiles) {
+        if (entry > best) break;   // tile boxes are tested first; a farther tile cannot hold a nearer building
+        for (const item of t.items) {
+          if (!ray.intersectBox(item.box, hitPoint)) continue;
+          for (const part of item.parts) { const d = prismHit(ray, part); if (d < best) { best = d; id = item.id; } }
+        }
+      }
+      return id;
+    },
+    info(id) {
+      const item = s && s.byId.get(id); if (!item) return null;
+      return { id: item.id, h: item.h, heightSource: item.heightSource, levels: item.levels, center: { ...item.center }, tile: item.tile };
+    },
+    highlight(id) { if (!s) return false; s.highlight = id || null; drawHighlight(); return !!s.overlay; },
+    ids: () => s ? [...s.byId.keys()] : [],
   };
 })();
+
+// The buildings of the pilot area, for other code (for example a catalogue of rentable units). Ids are OpenStreetMap
+// ids: "osm:w<way id>" or "osm:r<relation id>". They do not depend on tiles or file order.
+//   cityBuildings.at(clientX, clientY)  the id of the pilot building under that screen point, or null. Test it on a
+//                                       click, not on every pointer move: tile boxes first, then a few footprints.
+//   cityBuildings.info(id)              { id, h, heightSource, levels, center: { x, z }, tile } or null. h is the
+//                                       height drawn, in metres (heightSource "default": an estimate, not map data);
+//                                       levels is the floor count estimated from h (3.2 m a floor, at least 1);
+//                                       center is in scene coordinates; tile is the key of its tile.
+//   cityBuildings.highlight(id)         marks that building with a see-through yellow shell (null clears). One draw
+//                                       call in all; it stays through a change of level of detail.
+//   cityBuildings.ids()                 the ids loaded so far.
+//   cityBuildings.whenReady()           resolves true when the manifest and the nearest tile are in (false if that
+//                                       load is cancelled). Before a tiled city opens, it waits for the next one.
+const cityBuildings = {
+  at: (clientX, clientY) => cityTiles.at(clientX, clientY),
+  info: id => cityTiles.info(id),
+  highlight: id => cityTiles.highlight(id),
+  ids: () => cityTiles.ids(),
+  whenReady: () => cityTiles.whenReady(),
+};
