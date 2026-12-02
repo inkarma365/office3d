@@ -40,17 +40,25 @@ test('switching city away from Milan and back leaves no geometry behind', async 
   test.setTimeout(400_000);
   await page.goto(office.url);
   await milanReady(page);
-  // Geometries the renderer holds after a round trip to Seoul (a city without tiles): a leak makes the count grow
-  // every round. Not the generic city: it leaves its rooftop details behind (an older leak, outside this pilot).
-  const round = () => page.evaluate(async () => {
-    if (!await setCity('gangnam') || await cityBuildings.whenReady() !== false || cityBuildings.ids().length) return null;
-    if (!await setCity('milan')) return null;
-    cityBuildings.highlight(cityBuildings.ids()[0]); await cityTiles.frames(2);
-    return { geometries: renderer.info.memory.geometries, ids: cityBuildings.ids().length, meshes: cityTiles.state().meshes };
+  // Every geometry the tiles hand to the renderer is disposed when the city changes, and nothing of the tiles stays
+  // in the scene; back in Milan the same buildings and meshes return. (Seoul, not the generic city: the generic city
+  // leaves its rooftop details behind at each switch, an older leak outside this pilot.)
+  const away = await page.evaluate(async () => {
+    const group = city.children.find(g => g.name === 'city-tiles'), held = [];
+    cityBuildings.highlight(cityBuildings.ids()[0]);
+    group.traverse(o => { if (o.geometry) held.push(o.geometry); });
+    let disposed = 0; held.forEach(g => g.addEventListener('dispose', () => { disposed++; }));
+    const before = { ids: cityBuildings.ids().length, meshes: group.children.length };
+    const switched = await setCity('gangnam');
+    return { before, switched, held: held.length, disposed, left: group.children.length, ids: cityBuildings.ids().length, ready: await cityBuildings.whenReady() };
   });
-  await page.evaluate(() => cityBuildings.highlight(cityBuildings.ids()[0]));
-  const first = await round(), second = await round();
-  expect(first.ids).toBeGreaterThan(300);
-  expect(first.meshes).toBe(4);   // three facade batches and the highlight
-  expect(second).toEqual(first);
+  expect(away.before.ids).toBeGreaterThan(300);
+  expect(away.before.meshes).toBe(4);   // three facade batches and the highlight
+  expect(away).toMatchObject({ switched: true, held: 4, disposed: 4, left: 0, ids: 0, ready: false });
+  const back = await page.evaluate(async () => {
+    if (!await setCity('milan')) return null;
+    cityBuildings.highlight(cityBuildings.ids()[0]);
+    return { ids: cityBuildings.ids().length, meshes: cityTiles.state().meshes };
+  });
+  expect(back).toEqual(away.before);
 });
