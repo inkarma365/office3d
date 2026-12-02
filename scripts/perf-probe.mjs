@@ -17,7 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const SERVER = path.join(ROOT, 'server', 'main.js');
 const OUT = path.join(ROOT, 'docs', 'perf-baseline.json');
-const FRAMES = 60;
+const FRAMES = Number(process.env.PERF_FRAMES ?? 60);
 const DEMO_SIZES = [9, 30, 100];
 
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
@@ -76,9 +76,9 @@ export const INIT = () => {
 };
 
 // Runs inside the page. Everything here is serialised, so it may use only the page's own globals.
-export const MEASURE = async ({ withAgents, extra, FRAMES }) => {
+export const MEASURE = async ({ withAgents, extra, FRAMES, compare }) => {
   const P = window.__perf, { r, scene, camera } = P.pick(), info = r.info;
-  r.setAnimationLoop(null);
+  await r.setAnimationLoop(null);
   const O = window.agentOffice, main = typeof agents !== 'undefined' && withAgents;
   const sleep = ms => new Promise(f => setTimeout(f, ms));
 
@@ -103,9 +103,20 @@ export const MEASURE = async ({ withAgents, extra, FRAMES }) => {
   const all = []; scene.traverse(o => { if (isRenderable(o)) all.push(o); });
   const onFloor = o => { for (let p = o; p; p = p.parent) { const a = main && agents.find(x => x.g === p); if (a) return a.floor === curFloor ? 'current' : 'other'; } return null; };
 
-  const read = () => ({ calls: info.render.calls, triangles: info.render.triangles });
+  const nodeRenderer = r.isWebGPURenderer === true, lightShadows = [];
+  if (nodeRenderer) scene.traverse(o => { if (o.isLight && o.castShadow && o.shadow) lightShadows.push(o.shadow); });
+  const setShadows = enabled => {
+    if (nodeRenderer) {
+      for (const shadow of lightShadows) { shadow.autoUpdate = enabled; shadow.needsUpdate = enabled; }
+    } else {
+      r.shadowMap.autoUpdate = enabled; r.shadowMap.needsUpdate = enabled;
+    }
+  };
+  const read = () => ({ calls: nodeRenderer ? info.render.drawCalls : info.render.calls, triangles: info.render.triangles });
   const draw = shadows => {
-    r.shadowMap.autoUpdate = shadows; r.shadowMap.needsUpdate = shadows;   // autoUpdate off skips the shadow pass without recompiling shaders
+    setShadows(shadows);   // Skip the shadow pass without recompiling shaders.
+    // The node renderer caches shadows per camera and frame. These manual renders run in one browser frame.
+    if (nodeRenderer) r._nodes.nodeFrame.update();
     // three resets its counters after the shadow pass, so that pass shows only when the reset is done by hand
     const auto = info.autoReset; info.autoReset = false; info.reset();
     try { r.render(scene, camera); return read(); } finally { info.autoReset = auto; }
@@ -114,7 +125,8 @@ export const MEASURE = async ({ withAgents, extra, FRAMES }) => {
 
   draw(true); draw(true);                                             // warm-up: compile shaders, upload geometry and textures
   const total = draw(true), mainPass = draw(false), shadowPass = { calls: total.calls - mainPass.calls, triangles: total.triangles - mainPass.triangles };
-  const memory = { geometries: info.memory.geometries, textures: info.memory.textures, programs: info.programs ? info.programs.length : null };
+  const memory = { geometries: info.memory.geometries, textures: info.memory.textures,
+    programs: nodeRenderer ? info.memory.programs : (info.programs?.length ?? null) };
 
   // Per category: what the main pass loses when that category is hidden. Resident geometries and textures are counted
   // from the objects themselves, because renderer.info.memory is one global number.
@@ -152,17 +164,41 @@ export const MEASURE = async ({ withAgents, extra, FRAMES }) => {
   const matCount = {}; all.filter(shown).forEach(o => { [].concat(o.material || []).forEach(m => { const k = (m.name || m.type) + ':' + m.uuid.slice(0, 4); matCount[k] = (matCount[k] || 0) + 1; }); });
 
   // CPU time over held frames: the simulation step, then the render (with shadows).
-  r.shadowMap.autoUpdate = true;
+  setShadows(true);
   let stepMs = 0, renderMs = 0;
   for (let i = 0; i < FRAMES; i++) {
-    const t0 = performance.now(); if (main) { step(1 / 60); } const t1 = performance.now(); r.render(scene, camera); const t2 = performance.now();
+    const t0 = performance.now(); if (main) { step(1 / 60); } const t1 = performance.now();
+    if (nodeRenderer) r._nodes.nodeFrame.update();
+    r.render(scene, camera); const t2 = performance.now();
     stepMs += t1 - t0; renderMs += t2 - t1;
     if (main) for (let k = 0; k < 6; k++) await null;
   }
-  const gl = r.getContext(), dbg = gl.getExtension('WEBGL_debug_renderer_info');
-  const gpu = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+  const webgpu = r.backend?.isWebGPUBackend === true;
+  const gl = webgpu ? null : r.getContext(), dbg = gl?.getExtension('WEBGL_debug_renderer_info');
+  const adapter = webgpu ? (r.backend.device.adapterInfo ?? (await navigator.gpu.requestAdapter())?.info) : null;
+  const gpu = webgpu
+    ? [adapter?.vendor, adapter?.architecture, adapter?.description].filter(Boolean).join(' / ') || 'WebGPU adapter'
+    : gl.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  let browserFrameMs = null;
+  if (compare) {
+    const frame = () => new Promise(requestAnimationFrame);
+    let prev = await frame(); const samples = [];
+    for (let i = 0; i < 13; i++) {
+      if (main) step(1 / 60);
+      r.render(scene, camera);
+      const next = await frame();
+      if (i) samples.push(next - prev);
+      prev = next;
+    }
+    samples.sort((a, b) => a - b);
+    browserFrameMs = (samples[5] + samples[6]) / 2;
+  }
   const casters = all.filter(o => o.isMesh && o.castShadow && shown(o));
   return { ok: true, gpu, mainPass, shadowPass, total, memory, categories, avatarsByFloor,
+    ...(compare ? { backend: webgpu ? 'WebGPU' : nodeRenderer ? 'WebGL 2 fallback' : 'WebGLRenderer', browserFrameMs,
+      heapBytes: performance.memory?.usedJSHeapSize ?? null,
+      loadedBytes: performance.getEntriesByType('resource').concat(performance.getEntriesByType('navigation'))
+        .reduce((n, e) => n + e.encodedBodySize, 0) } : {}),
     shadowCasters: casters.length, shadowCasterTriangles: Math.round(casters.reduce((n, o) => n + tris(o), 0)),
     renderables: all.filter(shown).length, agents: main ? agents.filter(a => !a.gone).length : 0,
     cpuMs: FRAMES ? { step: main ? +(stepMs / FRAMES).toFixed(3) : null, render: +(renderMs / FRAMES).toFixed(3) } : null,
@@ -204,9 +240,16 @@ async function run(browser, base, sc, extra) {
   if (sc.ui) await ctx.addInitScript(ui => { try { localStorage.setItem('agent-office:ui', JSON.stringify(ui)); } catch (_) {} }, sc.ui);
   const page = await ctx.newPage(), errors = [];
   page.on('pageerror', e => errors.push(e.message));
+  const compare = !!process.env.PERF_COMPARE;
+  const failed = page.waitForEvent('pageerror', { timeout: 0 }).then(error => { throw error; });
+  if (compare) {
+    page.on('response', r => { if (!r.ok() && r.url().includes('/vendor/')) console.error(r.status(), r.url()); });
+    page.on('console', m => { if (m.type() === 'error') console.error(m.text().slice(0, 500)); });
+  }
   try {
-    const t = await openScene(page, base, sc);
-    const res = await page.evaluate(MEASURE, { withAgents: sc.agents, extra, FRAMES });
+    const t = await Promise.race([openScene(page, base, sc), failed]);
+    if (compare) console.error(`  first render ${Math.round(t.first)} ms, city ready ${Math.round(t.city)} ms`);
+    const res = await Promise.race([page.evaluate(MEASURE, { withAgents: sc.agents, extra, FRAMES, compare }), failed]);
     if (errors.length) throw new Error('Page errors in ' + sc.id + ': ' + errors.join('; '));
     const ms = v => v === null ? null : Math.round(v);
     return { ...res, timeToFirstRenderMs: ms(t.first), timeToRobotsMs: ms(t.robots), timeToCityMs: ms(t.city), timeToFirstCityMs: ms(t.cityFirst), cityBytesBeforeFirstCity: t.cityBytesFirst };
@@ -219,8 +262,12 @@ async function run(browser, base, sc, extra) {
 const fmt = n => n.toLocaleString('en-US');
 // Software WebGL everywhere except a Mac with a real GPU. PERF_SOFTWARE=1 forces software on a Mac, so numbers match a VM.
 // PERF_NO_SANDBOX=1 is for a Linux VM where Chromium runs as root.
-const launchArgs = () => [
-  ...(process.platform === 'darwin' && !process.env.CI && !process.env.PERF_SOFTWARE ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-gl=swiftshader', '--enable-unsafe-swiftshader']),
+export const launchArgs = (compare = false) => [
+  ...(compare ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-unsafe-webgpu',
+    '--enable-precise-memory-info',
+    ...(process.env.PERF_SWIFTSHADER_DAWN ? ['--use-webgpu-adapter=swiftshader',
+      '--enable-dawn-features=allow_unsafe_apis', '--disable-gpu-watchdog'] : ['--enable-features=Vulkan'])] :
+    process.platform === 'darwin' && !process.env.CI && !process.env.PERF_SOFTWARE ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-gl=swiftshader', '--enable-unsafe-swiftshader']),
   ...(process.env.PERF_NO_SANDBOX ? ['--no-sandbox', '--disable-setuid-sandbox'] : []),
 ];
 async function main() {
@@ -228,15 +275,19 @@ async function main() {
   const external = process.env.PERF_URL ? process.env.PERF_URL.replace(/\/$/, '') : null;
   const server = external ? { url: external, stop: async () => {} } : await startServer();
   const only = process.env.PERF_ONLY ? process.env.PERF_ONLY.split(',') : null;
+  const compare = !!process.env.PERF_COMPARE;
+  const query = process.env.PERF_QUERY;
+  const sizes = process.env.PERF_SIZES?.split(',').map(Number);
   const result = { generated: new Date().toISOString(), node: process.version, platform: process.platform, viewport: '1280x800 @1', frames: FRAMES, scenes: {} };
   try {
     for (const sc of SCENES.filter(s => !only || only.includes(s.id))) {
       const runs = {};
-      for (const n of sc.sizes || [null]) {
+      for (const n of (sc.sizes && sizes) || sc.sizes || [null]) {
         process.stderr.write(`${new Date().toISOString().slice(11, 19)} measuring ${sc.id}${n ? ' with ' + n + ' avatars' : ''}...\n`);
         // A new browser for each run: the runs then cannot affect each other (memory, GPU process, caches).
-        const browser = await chromium.launch({ args: launchArgs() });
-        try { result.chromium = browser.version(); runs[n ? 'avatars' + n : 'default'] = await run(browser, server.url, sc, n || 0); } finally { await browser.close(); }
+        const browser = await chromium.launch({ args: launchArgs(compare) });
+        const entry = query ? { ...sc, path: sc.path + (sc.path.includes('?') ? '&' : '?') + query } : sc;
+        try { result.chromium = browser.version(); runs[n ? 'avatars' + n : 'default'] = await run(browser, server.url, entry, n || 0); } finally { await browser.close(); }
       }
       result.scenes[sc.id] = runs;
     }

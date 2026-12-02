@@ -11,7 +11,7 @@
 import { chromium } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { INIT, SCENES, openScene, startServer } from './perf-probe.mjs';
+import { INIT, SCENES, openScene, startServer, launchArgs as perfLaunchArgs } from './perf-probe.mjs';
 
 const SHOTS = [
   { id: 'lobby-day', scene: 'lobby', theme: 'loft' },
@@ -25,14 +25,17 @@ const SHOTS = [
   { id: 'far-night', scene: 'lobby', theme: 'night', then: () => { viewMilanDuomo(); goal.radius = 1600; } },
 ];
 
-const launchArgs = () => ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', ...(process.env.PERF_NO_SANDBOX ? ['--no-sandbox', '--disable-setuid-sandbox'] : [])];
+const launchArgs = () => process.env.SHOTS_QUERY?.split('&').includes('gpu=webgpu') && process.env.PERF_COMPARE ? perfLaunchArgs(true) :
+  ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', ...(process.env.PERF_NO_SANDBOX ? ['--no-sandbox', '--disable-setuid-sandbox'] : [])];
 // Frozen clocks: performance.now and Date.now drive the party beat, blinking screens and the DJ's song title.
 const FREEZE = () => { const t0 = 1_800_000_000_000; Date.now = () => t0; const p = 100_000; performance.now = () => p; };
 
 async function take(out) {
   fs.mkdirSync(out, { recursive: true });
-  const server = await startServer(), browser = await chromium.launch({ args: launchArgs() });
+  const server = await startServer();
+  let browser;
   try {
+    browser = await chromium.launch({ args: launchArgs() });
     for (const s of SHOTS.filter(x => !process.env.SHOTS_ONLY || process.env.SHOTS_ONLY.split(',').includes(x.id))) {
       const sc = SCENES.find(x => x.id === s.scene);
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
@@ -41,18 +44,34 @@ async function take(out) {
       const page = await ctx.newPage(), errors = [];
       page.on('pageerror', e => errors.push(e.message));
       const query = process.env.SHOTS_QUERY ? (sc.path.includes('?') ? '&' : '?') + process.env.SHOTS_QUERY : '';
-      await openScene(page, server.url, { ...sc, path: sc.path + query });
+      const failed = page.waitForEvent('pageerror', { timeout: 0 }).then(error => { throw error; });
+      await Promise.race([openScene(page, server.url, { ...sc, path: sc.path + query }), failed]);
+      await page.evaluate(() => window.__perf.pick().r.setAnimationLoop(null));
       if (s.then) await page.evaluate(`(${s.then})()`);
       await page.evaluate(async () => { await window.agentOffice.advance(3); });
-      await page.evaluate(() => { const { r, scene, camera } = window.__perf.pick(); r.render(scene, camera); });
-      // A clip, not an element screenshot: with the clock frozen, Playwright's wait for a still element can time out.
-      const clip = await page.locator('canvas').first().boundingBox();
-      await page.screenshot({ path: path.join(out, s.id + '.png'), clip });
+      const file = path.join(out, s.id + '.png');
+      const png = await Promise.race([page.evaluate(capture => {
+        const { r, scene, camera } = window.__perf.pick();
+        r.render(scene, camera);
+        // Read the same frame before handing the drawing buffer to the compositor.
+        return capture ? r.domElement.toDataURL('image/png') : null;
+      }, process.env.SHOTS_CANVAS === '1'), failed]);
+      if (png) {
+        const prefix = 'data:image/png;base64,';
+        if (!png.startsWith(prefix)) throw new Error(s.id + ': the canvas did not produce a PNG');
+        fs.writeFileSync(file, Buffer.from(png.slice(prefix.length), 'base64'));
+      } else {
+        // With the clock frozen, Playwright's wait for a still element can time out.
+        const clip = await page.locator('canvas').first().boundingBox();
+        await page.screenshot({ path: file, clip, timeout: 60_000 });
+      }
       if (errors.length) console.log(s.id, 'page errors:', errors.join('; '));
       console.log('took', s.id);
       await ctx.close();
     }
-  } finally { await browser.close(); await server.stop(); }
+  } finally {
+    try { await browser?.close(); } finally { await server.stop(); }
+  }
 }
 
 async function diff(a, b) {
