@@ -166,3 +166,23 @@ test('a tile that fails twice leaves no hole, whether it fails before or after t
   env.run('cityTiles.close()');
 });
 
+test('cityBuildings.at answers null when the office or a landmark is nearer', async () => {
+  const env = setup();
+  env.camera.position.set(0, 10, 30); env.camera.updateMatrixWorld();
+  await openMilan(env);
+  // From the office toward the Duomo: without the landmark the ray reaches a pilot building behind it.
+  const [dx, dz] = env.run('cityPoint(MILAN_LANDMARKS[0].center, MILAN_VIEW_CENTER)');
+  env.camera.position.set(0, 20, 0); env.camera.lookAt(dx, -82.8 + 35, dz); env.camera.updateMatrixWorld();
+  const behind = env.run('cityBuildings.at(400, 300)');
+  assert.match(String(behind), /^osm:[wr][0-9]+$/);
+  env.context.data = JSON.parse(read('cities/milan.json')); env.run('buildMilan(data)');
+  assert.equal(env.run('cityBuildings.at(400, 300)'), null, 'the Duomo stands in front');
+  env.skyline.traverse(o => { if (o.geometry) o.geometry.dispose(); }); env.skyline.clear();
+  // A pane of the office in front of the camera hides everything behind it; hidden, it does not.
+  const pane = new THREE.Mesh(new THREE.PlaneGeometry(50, 50), new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+  pane.position.copy(env.camera.position).add(env.camera.getWorldDirection(new THREE.Vector3()).multiplyScalar(5)); pane.lookAt(env.camera.position);
+  env.interior.add(pane); env.interior.updateMatrixWorld(true);
+  assert.equal(env.run('cityBuildings.at(400, 300)'), null, 'the office stands in front');
+  pane.visible = false; assert.equal(env.run('cityBuildings.at(400, 300)'), behind);
+  env.run('cityTiles.close()');
+});

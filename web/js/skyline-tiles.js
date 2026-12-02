@@ -5,7 +5,11 @@
 // whole city draws it) and far (one plain block per building). Both use the city's own facade materials and go into
 // one merged mesh per material, so the whole pilot costs three draw calls and the level can change per tile.
 const TILE_RECHECK_M = 20;
-const TILED_CITIES = { milan: { view: MILAN_VIEW_CENTER, materials: milanMats, near: milanFootprint, far: milanBlock, replaced: milanReplaced } };
+// occluders: landmark materials that may stand between the camera and a pilot building (see at()); boxes: where the
+// landmarks stand, as [centre, half size in metres, height], so a click far from them never raycasts their meshes.
+const TILED_CITIES = { milan: { view: MILAN_VIEW_CENTER, materials: milanMats, near: milanFootprint, far: milanBlock, replaced: milanReplaced,
+  occluders: () => [duomoMat, milanTowerMat, landmarkTrimMat],
+  boxes: () => [...MILAN_LANDMARKS.map(l => [l.center, { duomo: 95, galleria: 115 }[l.kind] || 45, l.height]), ...MILAN_CONTEXT.map(t => [t.center, 35, t.height])] } };
 // Area centroid of a ring: the same function as ringCentroid in scripts/bake-city.mjs. A footprint belongs to the
 // tile that holds this point, and the whole city leaves out exactly those footprints, so the two must agree.
 function tileCentroid(ring) {
@@ -189,7 +193,23 @@ const cityTiles = (() => {
       if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c;
     return c;
   }
-  const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitPoint = new THREE.Vector3();
+  const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitPoint = new THREE.Vector3(), officeBox = new THREE.Box3();
+  // Is something else nearer than `best` on the ray: the office (tower, rooms, glass) or a landmark? Bounding boxes
+  // first; the real raycast, limited to `best`, runs only on the groups whose box the ray meets in front of it.
+  function occluded(ray, best) {
+    const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return !(o.material && o.material.visible === false); };
+    const before = box => ray.intersectBox(box, hitPoint) && hitPoint.distanceTo(ray.origin) < best;
+    raycaster.far = best;
+    try {
+      const hit = objects => raycaster.intersectObjects(objects, true).some(h => shown(h.object));
+      for (const o of [ownTower, interior]) if (o && shown(o) && before(officeBox.setFromObject(o)) && hit([o])) return true;
+      if ((s.landmarkBoxes || []).some(before)) {
+        const mats = TILED_CITIES[s.id].occluders();
+        if (hit(skyline.children.filter(m => mats.includes(m.material)))) return true;
+      }
+      return false;
+    } finally { raycaster.far = Infinity; }
+  }
 
   return {
     covers: id => settings.on && Object.hasOwn(TILED_CITIES, id),
@@ -215,6 +235,8 @@ const cityTiles = (() => {
       if (!s || s.started) return;
       s.started = true; const target = cam.target;
       s.tiles.forEach(t => { t.box.min.y = t.box.max.y = GROUND_Y; });
+      s.landmarkBoxes = TILED_CITIES[s.id].boxes().map(([center, r, h]) => { const [x, z] = cityPoint(center, TILED_CITIES[s.id].view);
+        return new THREE.Box3(new THREE.Vector3(x - r, GROUND_Y, z - r), new THREE.Vector3(x + r, GROUND_Y + h + 5, z + r)); });
       s.order = [...s.tiles].sort((a, b) => distance(a, target.x, GROUND_Y, target.z) - distance(b, target.x, GROUND_Y, target.z));
       s.order.forEach(load);
       if (!s.order.length) advance();
@@ -276,7 +298,7 @@ const cityTiles = (() => {
           for (const part of item.parts) { const d = prismHit(ray, part); if (d < best) { best = d; id = item.id; } }
         }
       }
-      return id;
+      return id && !occluded(ray, best) ? id : null;
     },
     info(id) {
       const item = s && s.byId.get(id); if (!item) return null;
@@ -289,8 +311,9 @@ const cityTiles = (() => {
 
 // The buildings of the pilot area, for other code (for example a catalogue of rentable units). Ids are OpenStreetMap
 // ids: "osm:w<way id>" or "osm:r<relation id>". They do not depend on tiles or file order.
-//   cityBuildings.at(clientX, clientY)  the id of the pilot building under that screen point, or null. Test it on a
-//                                       click, not on every pointer move: tile boxes first, then a few footprints.
+//   cityBuildings.at(clientX, clientY)  the id of the pilot building under that screen point, or null (also when the
+//                                       office, its glass or a landmark is nearer on that line). Test it on a click,
+//                                       not on every pointer move: tile boxes first, then a few footprints.
 //   cityBuildings.info(id)              { id, h, heightSource, levels, center: { x, z }, tile } or null. h is the
 //                                       height drawn, in metres (heightSource "default": an estimate, not map data);
 //                                       levels is the floor count estimated from h (3.2 m a floor, at least 1);
