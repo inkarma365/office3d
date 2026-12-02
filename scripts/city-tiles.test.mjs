@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 import * as THREE from 'three';
 import { between as source } from './office-source.mjs';
-import { bake, bakeTiles, ringCentroid, MILAN_TILES } from './bake-city.mjs';
+import { bake, bakeTiles, applyStreets, ringCentroid, MILAN_TILES } from './bake-city.mjs';
 
 const web = new URL('../web/', import.meta.url);
 // A Windows checkout may turn LF into CRLF; the bake writes LF.
@@ -24,7 +24,8 @@ test('the bake gives each building one tile, the one that holds its centroid, an
     assert.ok(x >= t.bounds[0] && x < t.bounds[2] && z >= t.bounds[1] && z < t.bounds[3], `${b.id} is not in tile ${t.tile}`);
   }
   // Baking the same buildings again, in another order, writes the committed files byte for byte.
-  const again = bakeTiles(shuffled, { id: 'milan', center: manifest.center, source: manifest.source, license: manifest.license, sourceDate: manifest.sourceDate });
+  const baked = bakeTiles(shuffled, { id: 'milan', center: manifest.center, source: manifest.source, license: manifest.license, sourceDate: manifest.sourceDate });
+  const again = applyStreets(baked.manifest, baked.files, JSON.parse(readFileSync(new URL('./streets-milan.json', import.meta.url), 'utf8')));
   assert.equal(JSON.stringify(again.manifest) + '\n', read('cities/milan/manifest.json'));
   for (const [name, text] of again.files) assert.equal(text, read(`cities/milan/${name}`), name);
   assert.equal(manifest.license, 'ODbL-1.0'); assert.match(manifest.sourceDate, /^\d{4}-\d\d-\d\dT/);
