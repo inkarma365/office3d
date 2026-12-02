@@ -98,13 +98,24 @@ const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 900);
 const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
 const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;     // the r128 output: colours are not converted (see js/three-global.js)
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;                // soft since r182, which removed PCFSoftShadowMap
 stage.appendChild(renderer.domElement);
 const canvas = renderer.domElement;
 
-const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, 1); scene.add(hemi);
-const sun = new THREE.DirectionalLight(0xffffff, .7);
+/* three r155 removed the old light units the office was lit with. Two steps keep the r128 look:
+   every light intensity is multiplied by LIGHT_UNITS, and point lights keep the old falloff (linear to their
+   distance, raised to their decay) instead of the physical inverse square. */
+const LIGHT_UNITS = Math.PI;
+THREE.ShaderChunk.lights_pars_begin = THREE.ShaderChunk.lights_pars_begin.replace(
+  /float getDistanceAttenuation\([^)]*\) \{[\s\S]*?\n\}/,
+  `float getDistanceAttenuation( const in float lightDistance, const in float cutoffDistance, const in float decayExponent ) {
+  if ( cutoffDistance > 0.0 && decayExponent > 0.0 ) return pow( saturate( - lightDistance / cutoffDistance + 1.0 ), decayExponent );
+  return 1.0;
+}`);
+const hemi = new THREE.HemisphereLight(0xffffff, 0x888888, LIGHT_UNITS); scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffffff, .7 * LIGHT_UNITS);
 sun.position.set(10, 20, 12); sun.castShadow = true;
 const sm = isMobile() ? 1024 : 2048; sun.shadow.mapSize.set(sm, sm);
 Object.assign(sun.shadow.camera, { left:-19, right:19, top:15, bottom:-15, near:1, far:70 });

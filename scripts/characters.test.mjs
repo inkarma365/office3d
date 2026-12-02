@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { between } from './office-source.mjs';
 import vm from 'node:vm';
 import test from 'node:test';
-import THREE from 'three';
+import * as THREE from 'three';   // three.js has only named exports (ES module)
 
 const source = between;
 function setup() {

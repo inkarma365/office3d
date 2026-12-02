@@ -41,9 +41,9 @@ function updateParty(dt) {
   }
   const col = PARTY_COLORS[Math.floor(beat / 4) % PARTY_COLORS.length];
   PARTY.beams.forEach(b => { b.yaw.rotation.y = b.s * .25 + Math.sin(t * 1.3 + b.s) * .55; b.m.color.set(col); b.m.opacity = .24 * o * (.55 + .45 * pulse); });
-  PARTY.disco.color.set(col); PARTY.disco.intensity = (.7 + .8 * pulse) * o;
+  PARTY.disco.color.set(col); PARTY.disco.intensity = (.7 + .8 * pulse) * o * LIGHT_UNITS;
   PARTY.flames.forEach((f, i) => { f.scale.set(1 + .08 * Math.sin(t * 11 + i), 1 + .22 * Math.sin(t * (13 + i * 4)) * Math.sin(t * 7.1 + i), 1 + .08 * Math.cos(t * 9 + i)); f.rotation.y += dt * (i % 2 ? 1.5 : -1.1); });
-  PARTY.fire.intensity = 2.4 * o * (.85 + .15 * Math.sin(t * 23) * Math.sin(t * 7.3));
+  PARTY.fire.intensity = 2.4 * LIGHT_UNITS * o * (.85 + .15 * Math.sin(t * 23) * Math.sin(t * 7.3));
   PARTY.sign.opacity = o * (Math.sin(t * 31) * Math.sin(t * 3.7) > .96 ? .45 : 1);   // the odd neon flicker
   const bk = PARTY.barkeep;                                        // the bartender shakes a cocktail and looks around
   bk.armR.rotation.x = -1.6 + .35 * Math.sin(t * 14); bk.armL.rotation.x = -.2; bk.head.rotation.y = .35 * Math.sin(t * .6);

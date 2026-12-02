@@ -13,21 +13,22 @@
   }
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#dfc7ae').convertSRGBToLinear();
-  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;   // soft since three r182, which removed PCFSoftShadowMap
   renderer.domElement.setAttribute('aria-hidden', 'true');
   view.append(renderer.domElement);
   const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 40);
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const sun = new THREE.DirectionalLight('#fff1d2', 1.1);
+  // Intensities times π: the light units of three r128, which the atelier was lit with.
+  const sun = new THREE.DirectionalLight('#fff1d2', 1.1 * Math.PI);
   sun.position.set(-4, 9, 5);
   sun.castShadow = true;
   sun.shadow.mapSize.set(1024, 1024);
   Object.assign(sun.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, far: 22 });
   sun.shadow.bias = -.0004;
-  scene.add(sun, new THREE.HemisphereLight('#fff5ea', '#b08d82', .97));
+  scene.add(sun, new THREE.HemisphereLight('#fff5ea', '#b08d82', .97 * Math.PI));
 
   // Generate the cloth grain locally so the scene needs no image downloads.
   const cloth = document.createElement('canvas');

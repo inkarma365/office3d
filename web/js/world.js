@@ -303,7 +303,7 @@ function updateShell() {
     f.mSign.opacity = f.i >= curFloor.i ? t : 1;
   }
   fadeGlass.opacity = .3 * t; rGlass.opacity = .25 * t; rLine.opacity = t; shellMats.forEach(m => m.opacity = t);
-  roofLights.forEach(L => L.intensity = (sceneT.dark ? 1.6 : .35) * t);
+  roofLights.forEach(L => L.intensity = (sceneT.dark ? 1.6 : .35) * t * LIGHT_UNITS);
   const solid = t > .99;
   shellMats.forEach(m => { if (m.transparent === solid) { m.transparent = !solid; m.depthWrite = solid; m.needsUpdate = true; } });
   mats.window.opacity = .1 + .18 * t;

@@ -38,16 +38,24 @@ async function startServer() {
 // at each render call. That last part is the only way to reach the atelier, whose scene lives inside a closure.
 export const INIT = () => {
   let s = 20260101;
-  Math.random = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const seeded = () => { s = (s + 0x6D2B79F5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  // three.js takes random numbers for its UUIDs, and how many depends on its version. It gets its own stream, so the
+  // office is built the same way with any three.js version and the counts compare across an upgrade.
+  let l = 7; const library = () => { l = (l * 16807) % 2147483647; return l / 2147483647; };
+  Math.random = () => {
+    const limit = Error.stackTraceLimit; Error.stackTraceLimit = 3;
+    const caller = new Error().stack.split('\n')[2] || ''; Error.stackTraceLimit = limit;
+    return caller.includes('/vendor/') ? library() : seeded();
+  };
   const P = window.__perf = { renderers: new Map(), t0: null, tRobots: null, tCity: null, probe: null, pick() {
     for (const [r, v] of P.renderers) if (r.domElement.isConnected) return { r, ...v }; return null; } };
   let agentOffice; Object.defineProperty(window, 'agentOffice', { configurable: true, get: () => agentOffice, set(v) { agentOffice = v; if (v && typeof v === 'object') v.held = true; } });
   let T; Object.defineProperty(window, 'THREE', { configurable: true, get: () => T, set(v) {
     T = v;
-    // THREE is assigned before its classes exist (UMD), so patch one microtask later, when the script has finished.
+    // js/three-global.js assigns a plain, writable copy of the three.js module; patch it one microtask later.
     queueMicrotask(() => {
       const Orig = T.WebGLRenderer; if (!Orig || Orig.__perfPatched) return;
-      // r128 defines render() on each instance inside the constructor, so wrap the constructor, not the prototype.
+      // three.js defines render() on each instance inside the constructor, so wrap the constructor, not the prototype.
       const Patched = function (...args) {
         const self = new Orig(...args), render = self.render;
         self.render = function (scene, camera) {

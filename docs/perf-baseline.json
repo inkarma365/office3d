@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-02T00:23:58.325Z",
+  "generated": "2026-12-02T01:37:20.484Z",
   "node": "v22.23.5",
   "platform": "linux",
   "viewport": "1280x800 @1",
@@ -10,46 +10,46 @@
         "ok": true,
         "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
         "mainPass": {
-          "calls": 1413,
-          "triangles": 325400
+          "calls": 1415,
+          "triangles": 323668
         },
         "shadowPass": {
-          "calls": 1301,
-          "triangles": 72252
+          "calls": 1303,
+          "triangles": 71396
         },
         "total": {
-          "calls": 2714,
-          "triangles": 397652
+          "calls": 2718,
+          "triangles": 395064
         },
         "memory": {
-          "geometries": 1421,
-          "textures": 45,
-          "programs": 12
+          "geometries": 1423,
+          "textures": 47,
+          "programs": 15
         },
         "categories": {
           "building": {
-            "calls": 1153,
-            "triangles": 31406,
-            "shadowCalls": 1095,
-            "shadowTriangles": 29076,
-            "geometries": 1697,
+            "calls": 1157,
+            "triangles": 30574,
+            "shadowCalls": 1099,
+            "shadowTriangles": 28244,
+            "geometries": 1701,
             "textures": 25,
-            "meshes": 1183,
-            "shadowCasters": 1095
+            "meshes": 1187,
+            "shadowCasters": 1099
           },
           "avatars": {
-            "calls": 253,
-            "triangles": 45132,
-            "shadowCalls": 206,
-            "shadowTriangles": 43176,
+            "calls": 251,
+            "triangles": 45108,
+            "shadowCalls": 204,
+            "shadowTriangles": 43152,
             "geometries": 320,
             "textures": 18,
-            "meshes": 253,
-            "shadowCasters": 206
+            "meshes": 251,
+            "shadowCasters": 204
           },
           "city": {
             "calls": 7,
-            "triangles": 248862,
+            "triangles": 247986,
             "shadowCalls": 0,
             "shadowTriangles": 0,
             "geometries": 13,
@@ -61,8 +61,8 @@
         "avatarsByFloor": {
           "current": {
             "agents": 9,
-            "calls": 253,
-            "triangles": 45132
+            "calls": 251,
+            "triangles": 45108
           },
           "other": {
             "agents": 0,
@@ -70,156 +70,156 @@
             "triangles": 0
           }
         },
-        "shadowCasters": 1301,
-        "shadowCasterTriangles": 72252,
-        "renderables": 1444,
+        "shadowCasters": 1303,
+        "shadowCasterTriangles": 71396,
+        "renderables": 1446,
         "agents": 9,
         "cpuMs": {
-          "step": 0.558,
-          "render": 27
+          "step": 0.472,
+          "render": 22.828
         },
         "census": {
-          "building:Group#143": {
-            "meshes": 241,
-            "triangles": 3252,
-            "shadowCasters": 236
+          "building:Group#133": {
+            "meshes": 255,
+            "triangles": 3420,
+            "shadowCasters": 250
           },
-          "building:Group#247": {
+          "building:Group#237": {
             "meshes": 31,
             "triangles": 444,
             "shadowCasters": 31
-          },
-          "avatars:Group#286": {
-            "meshes": 31,
-            "triangles": 5372,
-            "shadowCasters": 26
           },
           "building:Group#44": {
             "meshes": 30,
             "triangles": 512,
             "shadowCasters": 30
           },
-          "building:Group#81": {
+          "building:Group#77": {
             "meshes": 30,
             "triangles": 512,
             "shadowCasters": 30
           },
-          "avatars:Group#293": {
+          "avatars:Group#276": {
+            "meshes": 30,
+            "triangles": 5360,
+            "shadowCasters": 25
+          },
+          "avatars:Group#283": {
             "meshes": 30,
             "triangles": 5228,
             "shadowCasters": 24
           },
-          "avatars:Group#287": {
-            "meshes": 29,
-            "triangles": 5040,
-            "shadowCasters": 24
+          "avatars:Group#277": {
+            "meshes": 28,
+            "triangles": 5028,
+            "shadowCasters": 23
           },
-          "avatars:Group#290": {
+          "avatars:Group#280": {
             "meshes": 28,
             "triangles": 5040,
             "shadowCasters": 23
           },
-          "avatars:Group#292": {
+          "avatars:Group#282": {
             "meshes": 28,
             "triangles": 5212,
             "shadowCasters": 22
           },
-          "avatars:Group#288": {
+          "avatars:Group#278": {
             "meshes": 27,
             "triangles": 4868,
             "shadowCasters": 22
           },
-          "avatars:Group#289": {
+          "avatars:Group#279": {
             "meshes": 27,
             "triangles": 4616,
             "shadowCasters": 22
           },
-          "avatars:Group#291": {
+          "avatars:Group#281": {
             "meshes": 27,
             "triangles": 4900,
             "shadowCasters": 22
           },
-          "avatars:Group#285": {
+          "avatars:Group#275": {
             "meshes": 26,
             "triangles": 4856,
             "shadowCasters": 21
           },
-          "building:Group#263": {
+          "building:Group#253": {
             "meshes": 23,
             "triangles": 1998,
             "shadowCasters": 14
           },
-          "building:Group#264": {
+          "building:Group#254": {
             "meshes": 23,
             "triangles": 1998,
             "shadowCasters": 14
           },
-          "building:Group#227": {
+          "building:Group#217": {
             "meshes": 15,
             "triangles": 180,
             "shadowCasters": 15
           },
-          "building:Group#49": {
+          "building:Group#47": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#54": {
+          "building:Group#50": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#57": {
+          "building:Group#53": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#60": {
+          "building:Group#56": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#65": {
+          "building:Group#61": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#70": {
+          "building:Group#66": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#75": {
+          "building:Group#71": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#80": {
+          "building:Group#76": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#84": {
+          "building:Group#82": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           }
         },
         "topMaterials": {
-          "MeshStandardMaterial:B115": 458,
-          "MeshStandardMaterial:A88D": 89,
-          "MeshStandardMaterial:A9AB": 62,
-          "MeshStandardMaterial:21C6": 53,
-          "MeshStandardMaterial:DB3A": 51,
-          "MeshStandardMaterial:E8A8": 40,
-          "MeshStandardMaterial:D2D7": 36,
-          "MeshStandardMaterial:7DE8": 29,
-          "MeshStandardMaterial:3E53": 28,
-          "MeshStandardMaterial:F4A1": 28
+          "MeshStandardMaterial:fce6": 458,
+          "MeshStandardMaterial:aa5f": 91,
+          "MeshStandardMaterial:62e2": 62,
+          "MeshStandardMaterial:0cc7": 53,
+          "MeshStandardMaterial:b445": 52,
+          "MeshStandardMaterial:eac9": 40,
+          "MeshStandardMaterial:749d": 36,
+          "MeshStandardMaterial:984c": 30,
+          "MeshStandardMaterial:8812": 30,
+          "MeshStandardMaterial:54ba": 26
         },
-        "timeToFirstRenderMs": 1604,
-        "timeToRobotsMs": 14970,
-        "timeToCityMs": 14970
+        "timeToFirstRenderMs": 1869,
+        "timeToRobotsMs": 14046,
+        "timeToCityMs": 14046
       }
     },
     "demo": {
@@ -227,32 +227,32 @@
         "ok": true,
         "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
         "mainPass": {
-          "calls": 1687,
-          "triangles": 309802
+          "calls": 1691,
+          "triangles": 308016
         },
         "shadowPass": {
-          "calls": 1145,
-          "triangles": 39492
+          "calls": 1149,
+          "triangles": 38660
         },
         "total": {
-          "calls": 2832,
-          "triangles": 349294
+          "calls": 2840,
+          "triangles": 346676
         },
         "memory": {
-          "geometries": 1822,
-          "textures": 52,
-          "programs": 22
+          "geometries": 1826,
+          "textures": 54,
+          "programs": 28
         },
         "categories": {
           "building": {
-            "calls": 1621,
-            "triangles": 50684,
-            "shadowCalls": 1096,
-            "shadowTriangles": 29596,
-            "geometries": 1710,
+            "calls": 1625,
+            "triangles": 49774,
+            "shadowCalls": 1100,
+            "shadowTriangles": 28764,
+            "geometries": 1714,
             "textures": 28,
-            "meshes": 1621,
-            "shadowCasters": 1096
+            "meshes": 1625,
+            "shadowCasters": 1100
           },
           "avatars": {
             "calls": 59,
@@ -266,7 +266,7 @@
           },
           "city": {
             "calls": 7,
-            "triangles": 248862,
+            "triangles": 247986,
             "shadowCalls": 0,
             "shadowTriangles": 0,
             "geometries": 13,
@@ -287,121 +287,131 @@
             "triangles": 0
           }
         },
-        "shadowCasters": 1146,
-        "shadowCasterTriangles": 39504,
-        "renderables": 1689,
+        "shadowCasters": 1149,
+        "shadowCasterTriangles": 38660,
+        "renderables": 1692,
         "agents": 9,
         "cpuMs": {
-          "step": 0.862,
-          "render": 27.342
+          "step": 0.737,
+          "render": 27.095
         },
         "census": {
           "building:Group#39": {
             "meshes": 405,
-            "triangles": 16878,
+            "triangles": 16800,
             "shadowCasters": 0
           },
-          "building:Group#143": {
-            "meshes": 241,
-            "triangles": 3252,
-            "shadowCasters": 236
+          "building:Group#133": {
+            "meshes": 255,
+            "triangles": 3420,
+            "shadowCasters": 250
           },
           "building:Group#40": {
             "meshes": 34,
             "triangles": 408,
             "shadowCasters": 0
           },
-          "building:Group#247": {
+          "building:Group#237": {
             "meshes": 31,
             "triangles": 444,
             "shadowCasters": 31
+          },
+          "avatars:Group#280": {
+            "meshes": 31,
+            "triangles": 5216,
+            "shadowCasters": 26
           },
           "building:Group#44": {
             "meshes": 30,
             "triangles": 512,
             "shadowCasters": 30
           },
-          "building:Group#81": {
+          "building:Group#77": {
             "meshes": 30,
             "triangles": 512,
             "shadowCasters": 30
           },
-          "avatars:Group#290": {
-            "meshes": 30,
-            "triangles": 5204,
-            "shadowCasters": 25
+          "avatars:Group#282": {
+            "meshes": 28,
+            "triangles": 5040,
+            "shadowCasters": 23
           },
-          "avatars:Group#292": {
-            "meshes": 29,
-            "triangles": 5052,
-            "shadowCasters": 24
-          },
-          "building:Group#263": {
+          "building:Group#253": {
             "meshes": 23,
             "triangles": 1998,
             "shadowCasters": 14
           },
-          "building:Group#264": {
+          "building:Group#254": {
             "meshes": 23,
             "triangles": 1998,
             "shadowCasters": 14
           },
-          "building:Group#227": {
+          "building:Group#217": {
             "meshes": 15,
             "triangles": 180,
             "shadowCasters": 15
           },
-          "building:Group#49": {
+          "building:Group#47": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#54": {
+          "building:Group#50": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#57": {
+          "building:Group#53": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#60": {
+          "building:Group#56": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#65": {
+          "building:Group#61": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#70": {
+          "building:Group#66": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#75": {
+          "building:Group#71": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#80": {
+          "building:Group#76": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#84": {
+          "building:Group#82": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#89": {
+          "building:Group#87": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#94": {
+          "building:Group#90": {
+            "meshes": 13,
+            "triangles": 176,
+            "shadowCasters": 13
+          },
+          "building:Group#93": {
+            "meshes": 13,
+            "triangles": 176,
+            "shadowCasters": 13
+          },
+          "building:Group#96": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
@@ -410,78 +420,68 @@
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
-          },
-          "building:Group#104": {
-            "meshes": 13,
-            "triangles": 176,
-            "shadowCasters": 13
-          },
-          "building:Group#107": {
-            "meshes": 13,
-            "triangles": 176,
-            "shadowCasters": 13
           }
         },
         "topMaterials": {
-          "MeshStandardMaterial:B115": 458,
-          "MeshBasicMaterial:A9C5": 105,
-          "MeshStandardMaterial:A88D": 89,
-          "MeshStandardMaterial:FBE2": 87,
-          "MeshStandardMaterial:A9AB": 62,
-          "MeshStandardMaterial:21C6": 53,
-          "MeshStandardMaterial:DB3A": 51,
-          "MeshStandardMaterial:D2D7": 36,
-          "MeshStandardMaterial:DFAD": 32,
-          "MeshStandardMaterial:3E53": 30
+          "MeshStandardMaterial:fce6": 458,
+          "MeshBasicMaterial:8427": 105,
+          "MeshStandardMaterial:aa5f": 91,
+          "MeshStandardMaterial:7e97": 87,
+          "MeshStandardMaterial:62e2": 62,
+          "MeshStandardMaterial:0cc7": 53,
+          "MeshStandardMaterial:b445": 52,
+          "MeshStandardMaterial:749d": 36,
+          "MeshStandardMaterial:2c9b": 32,
+          "MeshStandardMaterial:984c": 30
         },
-        "timeToFirstRenderMs": 2307,
-        "timeToRobotsMs": 7630,
-        "timeToCityMs": 11078
+        "timeToFirstRenderMs": 2384,
+        "timeToRobotsMs": 6832,
+        "timeToCityMs": 10103
       },
       "avatars30": {
         "ok": true,
         "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
         "mainPass": {
-          "calls": 1823,
-          "triangles": 333674
+          "calls": 1826,
+          "triangles": 331876
         },
         "shadowPass": {
-          "calls": 1256,
-          "triangles": 62464
+          "calls": 1259,
+          "triangles": 61620
         },
         "total": {
-          "calls": 3079,
-          "triangles": 396138
+          "calls": 3085,
+          "triangles": 393496
         },
         "memory": {
-          "geometries": 1953,
-          "textures": 62,
-          "programs": 22
+          "geometries": 1956,
+          "textures": 64,
+          "programs": 28
         },
         "categories": {
           "building": {
-            "calls": 1621,
-            "triangles": 50684,
-            "shadowCalls": 1096,
-            "shadowTriangles": 29596,
-            "geometries": 1710,
+            "calls": 1625,
+            "triangles": 49774,
+            "shadowCalls": 1100,
+            "shadowTriangles": 28764,
+            "geometries": 1714,
             "textures": 28,
-            "meshes": 1621,
-            "shadowCasters": 1096
+            "meshes": 1625,
+            "shadowCasters": 1100
           },
           "avatars": {
-            "calls": 195,
-            "triangles": 34128,
-            "shadowCalls": 160,
-            "shadowTriangles": 32868,
+            "calls": 194,
+            "triangles": 34116,
+            "shadowCalls": 159,
+            "shadowTriangles": 32856,
             "geometries": 1066,
             "textures": 60,
-            "meshes": 195,
-            "shadowCasters": 160
+            "meshes": 194,
+            "shadowCasters": 159
           },
           "city": {
             "calls": 7,
-            "triangles": 248862,
+            "triangles": 247986,
             "shadowCalls": 0,
             "shadowTriangles": 0,
             "geometries": 13,
@@ -493,8 +493,8 @@
         "avatarsByFloor": {
           "current": {
             "agents": 7,
-            "calls": 195,
-            "triangles": 34128
+            "calls": 194,
+            "triangles": 34116
           },
           "other": {
             "agents": 23,
@@ -502,31 +502,31 @@
             "triangles": 0
           }
         },
-        "shadowCasters": 1257,
-        "shadowCasterTriangles": 62476,
-        "renderables": 1825,
+        "shadowCasters": 1259,
+        "shadowCasterTriangles": 61620,
+        "renderables": 1827,
         "agents": 30,
         "cpuMs": {
-          "step": 2.85,
-          "render": 35.423
+          "step": 2.043,
+          "render": 24.165
         },
         "census": {
           "building:Group#39": {
             "meshes": 405,
-            "triangles": 16878,
+            "triangles": 16800,
             "shadowCasters": 0
           },
-          "building:Group#143": {
-            "meshes": 241,
-            "triangles": 3252,
-            "shadowCasters": 236
+          "building:Group#133": {
+            "meshes": 255,
+            "triangles": 3420,
+            "shadowCasters": 250
           },
           "building:Group#40": {
             "meshes": 34,
             "triangles": 408,
             "shadowCasters": 0
           },
-          "building:Group#247": {
+          "building:Group#237": {
             "meshes": 31,
             "triangles": 444,
             "shadowCasters": 31
@@ -536,167 +536,167 @@
             "triangles": 512,
             "shadowCasters": 30
           },
-          "building:Group#81": {
+          "building:Group#77": {
             "meshes": 30,
             "triangles": 512,
             "shadowCasters": 30
           },
-          "avatars:Group#290": {
+          "avatars:Group#280": {
             "meshes": 30,
             "triangles": 5204,
             "shadowCasters": 25
           },
-          "avatars:Group#292": {
-            "meshes": 29,
-            "triangles": 5052,
-            "shadowCasters": 24
+          "avatars:Group#282": {
+            "meshes": 28,
+            "triangles": 5040,
+            "shadowCasters": 23
           },
-          "avatars:Group#296": {
+          "avatars:Group#302": {
             "meshes": 28,
             "triangles": 4784,
             "shadowCasters": 23
           },
-          "avatars:Group#300": {
+          "avatars:Group#286": {
             "meshes": 27,
             "triangles": 4772,
             "shadowCasters": 22
           },
-          "avatars:Group#304": {
+          "avatars:Group#290": {
             "meshes": 27,
             "triangles": 4772,
             "shadowCasters": 22
           },
-          "avatars:Group#308": {
+          "avatars:Group#294": {
             "meshes": 27,
             "triangles": 4772,
             "shadowCasters": 22
           },
-          "avatars:Group#312": {
+          "avatars:Group#298": {
             "meshes": 27,
             "triangles": 4772,
             "shadowCasters": 22
           },
-          "building:Group#263": {
+          "building:Group#253": {
             "meshes": 23,
             "triangles": 1998,
             "shadowCasters": 14
           },
-          "building:Group#264": {
+          "building:Group#254": {
             "meshes": 23,
             "triangles": 1998,
             "shadowCasters": 14
           },
-          "building:Group#227": {
+          "building:Group#217": {
             "meshes": 15,
             "triangles": 180,
             "shadowCasters": 15
           },
-          "building:Group#49": {
+          "building:Group#47": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#54": {
+          "building:Group#50": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#57": {
+          "building:Group#53": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#60": {
+          "building:Group#56": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#65": {
+          "building:Group#61": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#70": {
+          "building:Group#66": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#75": {
+          "building:Group#71": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#80": {
+          "building:Group#76": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           },
-          "building:Group#84": {
+          "building:Group#82": {
             "meshes": 13,
             "triangles": 176,
             "shadowCasters": 13
           }
         },
         "topMaterials": {
-          "MeshStandardMaterial:B115": 458,
-          "MeshBasicMaterial:A9C5": 105,
-          "MeshStandardMaterial:A88D": 89,
-          "MeshStandardMaterial:FBE2": 87,
-          "MeshStandardMaterial:A9AB": 62,
-          "MeshStandardMaterial:21C6": 53,
-          "MeshStandardMaterial:DB3A": 51,
-          "MeshStandardMaterial:D2D7": 36,
-          "MeshStandardMaterial:DFAD": 32,
-          "MeshStandardMaterial:3E53": 30
+          "MeshStandardMaterial:fce6": 458,
+          "MeshBasicMaterial:8427": 105,
+          "MeshStandardMaterial:aa5f": 91,
+          "MeshStandardMaterial:7e97": 87,
+          "MeshStandardMaterial:62e2": 62,
+          "MeshStandardMaterial:0cc7": 53,
+          "MeshStandardMaterial:b445": 52,
+          "MeshStandardMaterial:749d": 36,
+          "MeshStandardMaterial:2c9b": 32,
+          "MeshStandardMaterial:984c": 30
         },
-        "timeToFirstRenderMs": 1995,
-        "timeToRobotsMs": 8035,
-        "timeToCityMs": 8035
+        "timeToFirstRenderMs": 2774,
+        "timeToRobotsMs": 7792,
+        "timeToCityMs": 11318
       },
       "avatars100": {
         "ok": true,
         "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
         "mainPass": {
-          "calls": 2333,
-          "triangles": 423806
+          "calls": 2335,
+          "triangles": 421996
         },
         "shadowPass": {
-          "calls": 1676,
-          "triangles": 149356
+          "calls": 1678,
+          "triangles": 148500
         },
         "total": {
-          "calls": 4009,
-          "triangles": 573162
+          "calls": 4013,
+          "triangles": 570496
         },
         "memory": {
-          "geometries": 2445,
-          "textures": 98,
-          "programs": 22
+          "geometries": 2447,
+          "textures": 100,
+          "programs": 28
         },
         "categories": {
           "building": {
-            "calls": 1621,
-            "triangles": 50684,
-            "shadowCalls": 1096,
-            "shadowTriangles": 29596,
-            "geometries": 1710,
+            "calls": 1625,
+            "triangles": 49774,
+            "shadowCalls": 1100,
+            "shadowTriangles": 28764,
+            "geometries": 1714,
             "textures": 28,
-            "meshes": 1621,
-            "shadowCasters": 1096
+            "meshes": 1625,
+            "shadowCasters": 1100
           },
           "avatars": {
-            "calls": 705,
-            "triangles": 124260,
-            "shadowCalls": 580,
-            "shadowTriangles": 119760,
+            "calls": 703,
+            "triangles": 124236,
+            "shadowCalls": 578,
+            "shadowTriangles": 119736,
             "geometries": 3591,
             "textures": 200,
-            "meshes": 705,
-            "shadowCasters": 580
+            "meshes": 703,
+            "shadowCasters": 578
           },
           "city": {
             "calls": 7,
-            "triangles": 248862,
+            "triangles": 247986,
             "shadowCalls": 0,
             "shadowTriangles": 0,
             "geometries": 13,
@@ -708,8 +708,8 @@
         "avatarsByFloor": {
           "current": {
             "agents": 25,
-            "calls": 705,
-            "triangles": 124260
+            "calls": 703,
+            "triangles": 124236
           },
           "other": {
             "agents": 75,
@@ -717,46 +717,36 @@
             "triangles": 0
           }
         },
-        "shadowCasters": 1681,
-        "shadowCasterTriangles": 149416,
-        "renderables": 2339,
+        "shadowCasters": 1680,
+        "shadowCasterTriangles": 148524,
+        "renderables": 2338,
         "agents": 100,
         "cpuMs": {
-          "step": 12.858,
-          "render": 2588.707
+          "step": 8.338,
+          "render": 47.057
         },
         "census": {
           "building:Group#39": {
             "meshes": 405,
-            "triangles": 16878,
+            "triangles": 16800,
             "shadowCasters": 0
           },
-          "building:Group#143": {
-            "meshes": 241,
-            "triangles": 3252,
-            "shadowCasters": 236
+          "building:Group#133": {
+            "meshes": 255,
+            "triangles": 3420,
+            "shadowCasters": 250
           },
           "building:Group#40": {
             "meshes": 34,
             "triangles": 408,
             "shadowCasters": 0
           },
-          "building:Group#247": {
+          "building:Group#237": {
             "meshes": 31,
             "triangles": 444,
             "shadowCasters": 31
           },
-          "avatars:Group#324": {
-            "meshes": 31,
-            "triangles": 5384,
-            "shadowCasters": 26
-          },
-          "avatars:Group#368": {
-            "meshes": 31,
-            "triangles": 5384,
-            "shadowCasters": 26
-          },
-          "avatars:Group#384": {
+          "avatars:Group#362": {
             "meshes": 31,
             "triangles": 5384,
             "shadowCasters": 26
@@ -766,107 +756,117 @@
             "triangles": 512,
             "shadowCasters": 30
           },
-          "building:Group#81": {
+          "building:Group#77": {
             "meshes": 30,
             "triangles": 512,
             "shadowCasters": 30
           },
-          "avatars:Group#290": {
+          "avatars:Group#280": {
             "meshes": 30,
             "triangles": 5204,
             "shadowCasters": 25
           },
-          "avatars:Group#320": {
+          "avatars:Group#310": {
             "meshes": 30,
             "triangles": 5372,
             "shadowCasters": 25
           },
-          "avatars:Group#336": {
+          "avatars:Group#314": {
             "meshes": 30,
             "triangles": 5372,
             "shadowCasters": 25
           },
-          "avatars:Group#352": {
+          "avatars:Group#326": {
             "meshes": 30,
             "triangles": 5372,
             "shadowCasters": 25
           },
-          "avatars:Group#372": {
+          "avatars:Group#342": {
             "meshes": 30,
             "triangles": 5372,
             "shadowCasters": 25
           },
-          "avatars:Group#292": {
-            "meshes": 28,
-            "triangles": 5040,
-            "shadowCasters": 23
+          "avatars:Group#358": {
+            "meshes": 30,
+            "triangles": 5372,
+            "shadowCasters": 25
           },
-          "avatars:Group#316": {
+          "avatars:Group#374": {
+            "meshes": 30,
+            "triangles": 5372,
+            "shadowCasters": 25
+          },
+          "avatars:Group#282": {
+            "meshes": 29,
+            "triangles": 5052,
+            "shadowCasters": 24
+          },
+          "avatars:Group#338": {
             "meshes": 28,
             "triangles": 4784,
             "shadowCasters": 23
           },
-          "avatars:Group#340": {
-            "meshes": 28,
-            "triangles": 4784,
-            "shadowCasters": 23
-          },
-          "avatars:Group#296": {
+          "avatars:Group#286": {
             "meshes": 27,
             "triangles": 4772,
             "shadowCasters": 22
           },
-          "avatars:Group#300": {
+          "avatars:Group#290": {
             "meshes": 27,
             "triangles": 4772,
             "shadowCasters": 22
           },
-          "avatars:Group#304": {
+          "avatars:Group#294": {
             "meshes": 27,
             "triangles": 4772,
             "shadowCasters": 22
           },
-          "avatars:Group#308": {
+          "avatars:Group#298": {
             "meshes": 27,
             "triangles": 4772,
             "shadowCasters": 22
           },
-          "avatars:Group#312": {
+          "avatars:Group#302": {
             "meshes": 27,
             "triangles": 4772,
             "shadowCasters": 22
           },
-          "avatars:Group#328": {
+          "avatars:Group#306": {
             "meshes": 27,
             "triangles": 4772,
             "shadowCasters": 22
           },
-          "avatars:Group#332": {
+          "avatars:Group#318": {
             "meshes": 27,
             "triangles": 4772,
             "shadowCasters": 22
           },
-          "avatars:Group#344": {
+          "avatars:Group#322": {
+            "meshes": 27,
+            "triangles": 4772,
+            "shadowCasters": 22
+          },
+          "avatars:Group#330": {
             "meshes": 27,
             "triangles": 4772,
             "shadowCasters": 22
           }
         },
         "topMaterials": {
-          "MeshStandardMaterial:B115": 458,
-          "MeshBasicMaterial:A9C5": 105,
-          "MeshStandardMaterial:A88D": 89,
-          "MeshStandardMaterial:FBE2": 87,
-          "MeshStandardMaterial:E8A8": 78,
-          "MeshStandardMaterial:A9AB": 62,
-          "MeshStandardMaterial:21C6": 53,
-          "MeshStandardMaterial:DB3A": 51,
-          "MeshStandardMaterial:D2D7": 36,
-          "MeshStandardMaterial:DFAD": 32
+          "MeshStandardMaterial:fce6": 458,
+          "MeshBasicMaterial:8427": 105,
+          "MeshStandardMaterial:aa5f": 91,
+          "MeshStandardMaterial:7e97": 87,
+          "MeshStandardMaterial:eac9": 78,
+          "MeshStandardMaterial:62e2": 62,
+          "MeshStandardMaterial:0cc7": 53,
+          "MeshStandardMaterial:b445": 52,
+          "MeshStandardMaterial:749d": 36,
+          "MeshStandardMaterial:2c9b": 32
         },
-        "timeToFirstRenderMs": 2342,
-        "timeToRobotsMs": 8194,
-        "timeToCityMs": 11363
+        "timeToFirstRenderMs": 1933,
+        "timeToRobotsMs": 5849,
+        "timeToCityMs": 9097
       }
     },
     "atelier": {
@@ -887,7 +887,7 @@
         },
         "memory": {
           "geometries": 212,
-          "textures": 2,
+          "textures": 4,
           "programs": 3
         },
         "categories": {
@@ -929,7 +929,7 @@
         "agents": 0,
         "cpuMs": {
           "step": null,
-          "render": 5.705
+          "render": 2.932
         },
         "census": {
           "building:Group#31": {
@@ -1059,18 +1059,18 @@
           }
         },
         "topMaterials": {
-          "MeshStandardMaterial:E935": 34,
-          "MeshStandardMaterial:7DF3": 28,
-          "MeshStandardMaterial:F305": 19,
-          "MeshStandardMaterial:DC91": 17,
-          "MeshStandardMaterial:B115": 16,
-          "MeshStandardMaterial:3A50": 15,
-          "MeshStandardMaterial:CECF": 10,
-          "MeshStandardMaterial:D924": 10,
-          "MeshStandardMaterial:7BB7": 10,
-          "MeshStandardMaterial:5F67": 9
+          "MeshStandardMaterial:447e": 34,
+          "MeshStandardMaterial:fce6": 28,
+          "MeshStandardMaterial:9074": 19,
+          "MeshStandardMaterial:4ad6": 17,
+          "MeshStandardMaterial:d42b": 16,
+          "MeshStandardMaterial:5692": 15,
+          "MeshStandardMaterial:b2d8": 10,
+          "MeshStandardMaterial:3449": 10,
+          "MeshStandardMaterial:ec25": 10,
+          "MeshStandardMaterial:62e2": 9
         },
-        "timeToFirstRenderMs": 439,
+        "timeToFirstRenderMs": 388,
         "timeToRobotsMs": null,
         "timeToCityMs": null
       }

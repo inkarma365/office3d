@@ -18,7 +18,7 @@ scena 3D, robot, arredi e pannelli vengono da lì. Città: edifici © contributo
 
 | Parte | Dove | Note |
 |---|---|---|
-| Scena 3D e pannelli | `web/` | JavaScript senza build, three.js r128, tutto procedurale (nessun file 3D) |
+| Scena 3D e pannelli | `web/` | JavaScript senza build, three.js 0.187 (moduli ES da `/vendor/`), tutto procedurale (nessun file 3D) |
 | Milano | `web/js/skyline.js`, `web/cities/milan.json` | edifici OSM (`npm run bake-city milan`), Duomo, Galleria, Velasca, Pirelli, Porta Nuova |
 | Lobby, chat, scheda progetto | `web/js/office3d.js` | |
 | Server | `server/` | Node 22, `ws`, SQLite integrato (`node:sqlite`), nodemailer |

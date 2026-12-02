@@ -7,9 +7,10 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 | Path | What it is |
 |---|---|
 | `web/` | The office page: `index.html`, `office.css` and the scripts in `web/js/` (`office3d.js`: lobby, Nina's chat, client project) |
-| `web/js/` | Scripts in load order: `auth.js`, `core.js`, `world.js`, `party.js`, `skyline*.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`, `ui.js`, `layout.js`, `vr.js`, `live.js`, `watchdogs.js`, `outcomes.js`, `changes.js`, `events.js`, `recap.js`, `tour.js`, `office3d.js`, `connection.js`, `boot.js` |
+| `web/js/` | Scripts in load order: `three-global.js` (a module: it sets the global `THREE`), `auth.js`, `core.js`, `world.js`, `party.js`, `skyline*.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`, `ui.js`, `layout.js`, `vr.js`, `live.js`, `watchdogs.js`, `outcomes.js`, `changes.js`, `events.js`, `recap.js`, `tour.js`, `office3d.js`, `connection.js`, `boot.js` |
 | `web/js/skyline*.js` | `skyline.js`: shared city helpers. `skyline-milan.js`: Milan and its landmarks. `skyline-cities.js`: atmosphere, `buildRealCity`, `CITIES`, `setCity`. `skyline-life.js`: clouds, helicopter, roof lights. The floor grid is at the end of `world.js`. |
 | `web/atelier.html`, `web/js/atelier.js` | The atelier page at `/atelier.html`: a small 3D table with two colleagues. A visitor can wave, sit down and turn the view. The office does not link to it |
+| `/vendor/` | three.js 0.187.0 (ES modules), served by the server from `node_modules/three/build`: only `three.module.js` and `three.core.js` |
 | `web/cities/` | Baked city data (`milan.json`, `sf.json`, `gangnam.json`). See `web/cities/README.md`. |
 | `server/` | The Office3D server (`npm start`): many client offices, onboarding chat, admin API |
 | `tests/` | Browser tests (Playwright) |
@@ -29,15 +30,17 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 
 `web/index.html` loads the scripts with plain `<script>` tags. They share one global scope. A script can use at load time only what an earlier script declared. The order is a rule, not a style choice.
 
-1. `auth.js` and `core.js` load first. `auth.js` sets `STATIC_WEB`, `O3D_SESSION` and `HOSTED_OFFICE`. `core.js` sets `$`, `scene` and the shared materials. Every other script needs them.
-2. The scene files come next: `world.js`, `party.js`, `skyline.js`, `skyline-milan.js`, `skyline-cities.js`, `skyline-life.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`. Each `skyline-*.js` file loads after `skyline.js`.
-3. `ui.js` and `watchdogs.js` define `toast` and `chime`. `office3d.js` replaces both for the lobby, so it must load after them.
-4. `live.js` needs `auth.js`. `events.js` needs `live.js`, `watchdogs.js` and `outcomes.js`.
-5. `boot.js` loads last. It starts the office.
-6. Code that runs at load time (not inside a function) belongs only in `boot.js`. The exception is the small setup that a script needs for its own constants.
-7. If you add a script, put it after every script it uses. Do not move a tag without a reason.
+1. `three-global.js` loads first. It is a module (`<script type="module">`): it imports three.js 0.187.0 from `/vendor/three.module.js` and sets `window.THREE` to a plain copy of the library. It also turns off the colour management of three.js, so the colours stay as they were with three.js r128.
+2. Every other script tag has `defer`: `<script defer src="js/name.js"></script>`. A module runs after the page is parsed, and `defer` makes a classic script do the same, in page order. A script without `defer`, or an inline script, runs before `THREE` exists. Do not add one. Do not use `document.write`.
+3. `auth.js` and `core.js` load next. `auth.js` sets `STATIC_WEB`, `O3D_SESSION` and `HOSTED_OFFICE`. `core.js` sets `$`, `scene` and the shared materials. Every other script needs them.
+4. The scene files come next: `world.js`, `party.js`, `skyline.js`, `skyline-milan.js`, `skyline-cities.js`, `skyline-life.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`. Each `skyline-*.js` file loads after `skyline.js`.
+5. `ui.js` and `watchdogs.js` define `toast` and `chime`. `office3d.js` replaces both for the lobby, so it must load after them.
+6. `live.js` needs `auth.js`. `events.js` needs `live.js`, `watchdogs.js` and `outcomes.js`.
+7. `boot.js` loads last. It starts the office.
+8. Code that runs at load time (not inside a function) belongs only in `boot.js`. The exception is the small setup that a script needs for its own constants.
+9. If you add a script, put it after every script it uses. Do not move a tag without a reason.
 
-The test `scripts/load-order.test.mjs` runs the scripts in this order in a sandbox. It fails at the first `ReferenceError` or temporal dead zone error. Run `npm test` after you change the order.
+The test `scripts/load-order.test.mjs` runs the scripts in this order in a sandbox. It fails at the first `ReferenceError` or temporal dead zone error. It also fails if `three-global.js` is not the first script or if a script has no `defer`, in `web/index.html` and in `web/atelier.html`. Run `npm test` after you change the order.
 
 ## Design tokens
 

@@ -5,7 +5,7 @@ function pendant(x, z, y = 2.45, big = false, light = false) {
   cyl(.008, .008, 3.4 - y, mats.black, 0, y + (3.4 - y) / 2 + .1, 0, g, 6);
   const shade = new THREE.Mesh(new THREE.CylinderGeometry(.05, r, r * 1.1, 24, 1, true), mats.black); shade.position.y = y; g.add(shade);
   const b = new THREE.Mesh(new THREE.SphereGeometry(r * .45, 14, 10), mats.bulb); b.position.y = y - r * .35; g.add(b);
-  if (light) { const L = new THREE.PointLight('#FFD9A0', .3, 10, 1.6); L.position.set(x, y - .4, z); scene.add(L); lamps.push(L); }
+  if (light) { const L = new THREE.PointLight('#FFD9A0', .3 * LIGHT_UNITS, 10, 1.6); L.position.set(x, y - .4, z); scene.add(L); lamps.push(L); }
   slot('pendant', g);
 }
 function plantBig(x, z, s = 1, parent = scene) {
@@ -124,7 +124,7 @@ function linearLamp(x, z, len, light) {
   const g = grp(x, z);
   [-len / 2 + .3, len / 2 - .3].forEach(dx => cyl(.006, .006, .9, mats.black, dx, 2.95, 0, g, 4));
   box(len, .06, .13, mats.black, 0, 2.48, 0, g); box(len - .06, .012, .09, mats.bulb, 0, 2.445, 0, g, false);
-  if (light) { const L = new THREE.PointLight('#FFE2B8', .3, 11, 1.5); L.position.set(x, 2.2, z); scene.add(L); lamps.push(L); }
+  if (light) { const L = new THREE.PointLight('#FFE2B8', .3 * LIGHT_UNITS, 11, 1.5); L.position.set(x, 2.2, z); scene.add(L); lamps.push(L); }
 }
 [-2.6, 2.2].forEach(z => { linearLamp(-9.2, z, 3.6, true); linearLamp(-4.8, z, 3.6, false); });
 plantBig(-13.1, -0.2, 1.1); plantBig(-13.1, 4.6, .95); plantBush(-13.1, -2.4, .9);
@@ -210,7 +210,7 @@ const lift = { open: 0 };
   lift.l = box(.04, 2.3, .56, mats.steel, 12.5, 1.15, Z - .275); lift.r = box(.04, 2.3, .56, mats.steel, 12.5, 1.15, Z + .275);
   lift.lamp = new THREE.MeshBasicMaterial({ color:'#2A3238' });
   const lp = new THREE.Mesh(new THREE.PlaneGeometry(.3, .08), lift.lamp); lp.position.set(12.34, 2.55, Z); lp.rotation.y = -Math.PI / 2; scene.add(lp);
-  const inner = new THREE.PointLight('#FFF1D6', .5, 3, 2); inner.position.set(13.3, 2.8, Z); scene.add(inner);
+  const inner = new THREE.PointLight('#FFF1D6', .5 * LIGHT_UNITS, 3, 2); inner.position.set(13.3, 2.8, Z); scene.add(inner);
   block(X, Z, 1.6, 2.4, .2);
   const mat = box(1.4, .015, 1.8, mats.rug2, 11.7, .008, Z, scene, false); mat.castShadow = false;
   plantBig(13.25, -3.6, .9); plantBush(13.3, -0.1, .85); }
@@ -242,7 +242,7 @@ booth(0.1, 2.4, mats.felt1); booth(1.75, 2.4, mats.felt2);
     const arc = new THREE.Mesh(new THREE.TubeGeometry(curve, 30, .022, 6, false), mats.brass); arc.castShadow = true; scene.add(arc);
     const sh = new THREE.Mesh(new THREE.SphereGeometry(.3, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), mats.brass); sh.material.side = THREE.DoubleSide; sh.position.set(11.1, 2.25, 4.6); scene.add(sh);
     const b = new THREE.Mesh(new THREE.SphereGeometry(.1, 10, 8), mats.bulb); b.position.set(11.1, 2.18, 4.6); scene.add(b);
-    const L = new THREE.PointLight('#FFD9A0', .3, 8, 1.6); L.position.set(11.1, 2.0, 4.6); scene.add(L); lamps.push(L); block(13.35, 1.7, .4, .4, .1); }
+    const L = new THREE.PointLight('#FFD9A0', .3 * LIGHT_UNITS, 8, 1.6); L.position.set(11.1, 2.0, 4.6); scene.add(L); lamps.push(L); block(13.35, 1.7, .4, .4, .1); }
   // room divider shelf
   { const g = grp(4.3, 6.4); [-2.2, -1.1, 0, 1.1, 2.2].forEach(z => box(.4, 1.4, .04, mats.oak, 0, .7, z, g)); [.02, .7, 1.4].forEach(y => box(.4, .04, 4.44, mats.oak, 0, y, 0, g));
     [-1.65, .55].forEach(z => snakePlant(0, 1.42, z, g)); [-.55, 1.65].forEach(z => { for (let k = 0; k < 5; k++) box(.26, rand(.3, .5), .07, pick(BOOKS), 0, .9, z - .2 + k * .09, g); });

@@ -52,7 +52,14 @@ test('the office page is served for / and /s/<id>, with a policy that allows its
     assert.match(r.headers.get('content-security-policy'), new RegExp(`wss://${host.replace(/\./g, '\\.')}`));
     assert.equal(r.headers.get('x-frame-options'), 'DENY');
   }
-  assert.equal((await fetch(base + '/vendor/three.min.js')).status, 200);
+  // three.js: only the two module files the page imports, as JavaScript, cached for a day.
+  for (const f of ['three.module.js', 'three.core.js']) {
+    const r = await fetch(base + '/vendor/' + f);
+    assert.equal(r.status, 200, f);
+    assert.match(r.headers.get('content-type'), /^text\/javascript/);
+    assert.equal(r.headers.get('cache-control'), 'public, max-age=86400');
+  }
+  for (const f of ['three.min.js', 'three.webgpu.js', 'three.cjs', '..%2fpackage.json']) assert.equal((await fetch(base + '/vendor/' + f)).status, 404, f);
   // A raw path that climbs out of web/ (fetch would tidy it up first, so send it by hand).
   const raw = await new Promise(r => http.get({ host: '127.0.0.1', port: app.server.address().port, path: '/js/..%2f..%2fpackage.json' }, res => { res.resume(); r(res.statusCode); }));
   assert.equal(raw, 403);

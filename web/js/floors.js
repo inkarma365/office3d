@@ -383,8 +383,8 @@ function applyScene(key) {
   tintSkyLife(T); mats.window.color.set(T.skyMid); fadeGlass.color.set(T.skyMid); fadeFrame.color.set(T.black); shellT = -1;
   ['floor','wall','oak','white','black','fabric','fabric2','leather','felt1','felt2','rug','rug2','cabinet','tile','chair'].forEach(k => mats[k].color.set(T[k]));
   mats.glass.color.set(T.glass);
-  hemi.color.set(T.sky); hemi.groundColor.set(T.ground); hemi.intensity = T.hemi; sun.intensity = T.sun; sun.color.set(T.sunColor);
-  lamps.forEach(l => l.intensity = T.lamps);
+  hemi.color.set(T.sky); hemi.groundColor.set(T.ground); hemi.intensity = T.hemi * LIGHT_UNITS; sun.intensity = T.sun * LIGHT_UNITS; sun.color.set(T.sunColor);
+  lamps.forEach(l => l.intensity = T.lamps * LIGHT_UNITS);
   mats.bulb.color.set(T.dark ? '#FFE2A8' : '#FFF3DC');
   gridMat.color.set(T.grid);
   extraPlants.visible = key === 'greenhouse';

@@ -385,8 +385,9 @@ function faceShot(a, mood = 'done') {
   try {
     if (!faceRig) {
       const r = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); r.setPixelRatio(2); r.setSize(96, 96, false);
-      const sc = new THREE.Scene(), key = new THREE.DirectionalLight(0xffffff, .75); key.position.set(1.5, 2, 3);
-      sc.add(new THREE.HemisphereLight(0xffffff, 0x888888, 1), key);
+      r.outputColorSpace = THREE.LinearSRGBColorSpace;     // same colours and light units as the office (core.js)
+      const sc = new THREE.Scene(), key = new THREE.DirectionalLight(0xffffff, .75 * LIGHT_UNITS); key.position.set(1.5, 2, 3);
+      sc.add(new THREE.HemisphereLight(0xffffff, 0x888888, LIGHT_UNITS), key);
       faceRig = { r, sc, cam: new THREE.PerspectiveCamera(28, 1, .1, 20) };
     }
     const { r, sc, cam } = faceRig, was = [a.state, a.blink, a.faceErrorUntil];

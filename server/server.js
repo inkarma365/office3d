@@ -14,7 +14,9 @@ import { GREETING, runTurn, briefSummary, checkBrief } from './onboarding.js';
 import { sessionMail } from './mailer.js';
 
 const WEB = path.join(ROOT, 'web');
-const THREE_JS = path.join(ROOT, 'node_modules', 'three', 'build', 'three.min.js');
+// The browser loads three.js as ES modules from /vendor/: only these build files, nothing else from node_modules.
+const THREE_BUILD = path.join(ROOT, 'node_modules', 'three', 'build');
+const VENDOR_FILES = new Set(['three.module.js', 'three.core.js']);
 const MAX_BODY = 256 * 1024;
 const MAX_WS_MESSAGE = 16 * 1024;
 const WS_PROTOCOL = 'office3d';
@@ -188,7 +190,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
     if (p.startsWith('/api/')) return deny(req, res, 404);
     if (req.method !== 'GET' && req.method !== 'HEAD') return deny(req, res, 405);
 
-    if (p === '/vendor/three.min.js') return sendFile(req, res, THREE_JS);
+    const vendor = /^\/vendor\/([^/]+)$/.exec(p);
+    if (vendor) return VENDOR_FILES.has(vendor[1]) ? sendFile(req, res, path.join(THREE_BUILD, vendor[1]), { 'Cache-Control': 'public, max-age=86400' }) : deny(req, res, 404);
     if (p === '/' || /^\/s\/[A-Za-z0-9_-]{16,40}\/?$/.test(p)) return sendFile(req, res, path.join(WEB, 'index.html'));
     const file = path.resolve(WEB, decodeURIComponent(p).replace(/^\/+/, ''));
     if (!file.startsWith(WEB + path.sep) || path.basename(file).startsWith('.')) return deny(req, res, 403);

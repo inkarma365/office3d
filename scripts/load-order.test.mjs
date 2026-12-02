@@ -9,7 +9,7 @@ import test from 'node:test';
 // so the only errors left are ReferenceErrors: a name that isn't declared yet, or a const/let still in its TDZ.
 const web = new URL('../web/', import.meta.url);
 const page = readFileSync(new URL('index.html', web), 'utf8');
-const pageOrder = [...page.matchAll(/<script src="\/?(js\/[\w-]+\.js)"><\/script>/g)].map(m => m[1]);
+const pageOrder = [...page.matchAll(/<script defer src="\/?(js\/[\w-]+\.js)"><\/script>/g)].map(m => m[1]);
 const sources = new Map(pageOrder.map(f => [f, readFileSync(new URL(f, web), 'utf8')]));
 
 // An object that accepts any property, call, construction, iteration or arithmetic.
@@ -81,3 +81,19 @@ test('office3d.js comes after ui.js and watchdogs.js, boot.js is last, auth.js a
   assert.ok(at('js/auth.js') < firstOther, 'auth.js must come before the other scripts');
   assert.ok(at('js/core.js') < firstOther, 'core.js must come before the other scripts');
 });
+
+// three.js is an ES module (js/three-global.js sets the global THREE). Module scripts run after the page is parsed, so
+// each classic script needs `defer` to run after it, in page order. A tag without `defer` would run before THREE exists.
+for (const name of ['index.html', 'atelier.html']) {
+  test(`${name}: the THREE module comes first and every other script has defer`, () => {
+    const html = readFileSync(new URL(name, web), 'utf8');
+    const tags = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/g)].map(m => ({ attrs: m[1].trim(), body: m[2].trim() }));
+    assert.ok(tags.length >= 2, `found no scripts in ${name}`);
+    assert.match(tags[0].attrs, /^type="module" src="\/?js\/three-global\.js"$/, 'the first script must be the THREE module');
+    for (const t of tags.slice(1)) {
+      assert.equal(t.body, '', `an inline script runs before THREE exists: ${t.body.slice(0, 60)}`);
+      assert.match(t.attrs, /^defer src="\/?js\/[\w-]+\.js"$/, `a script without defer: <script ${t.attrs}>`);
+    }
+    assert.doesNotMatch(html, /cdnjs|three\.min\.js/, 'three.js comes only from /vendor/, never from a CDN');
+  });
+}
