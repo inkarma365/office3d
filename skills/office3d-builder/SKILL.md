@@ -9,6 +9,13 @@ Office3D is a Node server (`server/`) and a three.js page (`web/`). The lobby sh
 
 Read `AGENTS.md` in the repository before you change anything. Its rules win over this file.
 
+## Where the repository is
+
+- On the owner's PC: `C:\Users\echo\Desktop\projects\office3d` (branch `main`). Public copy: https://github.com/inkarma365/office3d.
+- Do not work on `main`. Make a branch from `main` in your own worktree: `feat/<short-name>`, `fix/<short-name>` or `docs/<short-name>`.
+- If you are not inside the repository, go there first. Every path in this skill is relative to the repository root, except the paths that start with `skills/office3d-builder/`: those are also this skill's own folder.
+- Push only the branch you made, by name. Never push other local branches: some hold old history that must stay private.
+
 ## What do you want to add?
 
 | You want to… | Read | Main files |
