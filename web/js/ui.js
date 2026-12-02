@@ -319,7 +319,6 @@ function renderDetail() {
     $('#d-mem-list').innerHTML = desk.moments.map(m => `<li><time>${new Date(m.at).toLocaleDateString('it-IT', { month: 'short', day: 'numeric' })}</time><span>${esc(momentText(m))}</span></li>`).join('');
   }
   if (a.approval) { $('#d-perm-tool').textContent = a.approval.tool; $('#d-perm-cmd').textContent = a.approval.cmd || a.approval.tool; }
-  $('#d-defer').hidden = !(a.approval && a.approval.live);
   renderChat(a);
   $('#d-log').innerHTML = a.log.map(e => `<li><time>${stamp(e)}</time>${hookTag(e.hook, e.hook === 'Notification')}<span class="what" title="${esc(e.detail)}">${esc(e.detail)}</span></li>`).join('');
   const main = a.kind === 'main';
@@ -351,15 +350,12 @@ function renderChat(a) {
 // Demo agents keep a short chat of their own so the card looks the same as a live one.
 function chatPush(a, role, text) { (a.messages || (a.messages = [])).push({ role, text }); if (a.messages.length > 12) a.messages.shift(); if (a === selected) detailDirty = true; }
 $('#d-close').onclick = () => select(null);
-// Demo approvals resolve locally; live ones go back to the bridge, which answers Claude Code's permission hook.
+// Only demo approvals exist in the hosted office: they resolve locally.
 function decide(a, decision) {
-  const ap = a && a.approval; if (!ap) return;
-  if (ap.live) { if (live.ws && live.ws.readyState === 1) live.ws.send(JSON.stringify({ type: 'decide', id: ap.id, decision })); }
-  else ap.resolve(decision === 'defer' ? 'allow' : decision);
+  const ap = a && a.approval; if (ap) ap.resolve(decision);
 }
 $('#d-allow').onclick = () => decide(selected, 'allow');
 $('#d-deny').onclick = () => decide(selected, 'deny');
-$('#d-defer').onclick = () => decide(selected, 'defer');
 $('#d-form').addEventListener('submit', e => {
   e.preventDefault(); const inp = $('#d-prompt'), text = inp.value.trim(); if (!text || !selected || selected.kind !== 'main') return;
   selected.pending.push(text); inp.value = ''; if (selected.wake) selected.wake();

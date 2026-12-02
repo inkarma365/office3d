@@ -66,7 +66,7 @@ async function o3dStartLobby() {
   if (!o3d.team) { $('#mode-line').textContent = 'Ufficio non raggiungibile'; return; }
   const all = [o3d.team.reception, ...o3d.team.members];
   onSnapshot({ sessions: all.map(m => ({ ...o3dSession(m, 'idle', m.id === 'nina' ? 'Accoglie chi arriva' : 'In pausa caffè'), subagents: [], messages: [] })),
-    recent: [], recentMax: 200, now: Date.now(), showCode: true, approvals: [] });
+    recent: [], recentMax: 200, now: Date.now(), showCode: true });
   setModeLine(); o3dTeamCard();
   // A few teammates are always busy; the rest take breaks around the office.
   const busy = new Set();

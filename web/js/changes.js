@@ -149,7 +149,7 @@ $('#rv-mark').onclick = () => {                 // these versions are seen; a la
   renderReview(); detailDirty = true; toast(`${c.files.length} file segnat${c.files.length === 1 ? 'o' : 'i'} come rivist${c.files.length === 1 ? 'o' : 'i'}`);
 };
 function setCodeOn(v) { codeOn = v; $('#opt-code').checked = v; detailDirty = true; if (!v) { rvDiff = null; for (const a of agents) if (a.lastEdit) a.lastEdit.edit = null; } if (reviewing) renderReview(); }
-$('#opt-code').onchange = e => { uiPrefs.code = e.target.checked; saveUi(); setCodeOn(e.target.checked); if (live.ws && live.ws.readyState === 1) live.ws.send(JSON.stringify({ type: 'code', show: e.target.checked })); };
+$('#opt-code').onchange = e => { uiPrefs.code = e.target.checked; saveUi(); setCodeOn(e.target.checked); };   // the hosted server ignores messages from the page, so nothing is sent
 
 /* ---------- war room screens: the floor's review board and its latest reported edit ---------- */
 const BOARD_ROWS = 5, EDIT_ROWS = 8;

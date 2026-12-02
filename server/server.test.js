@@ -120,6 +120,7 @@ test('events reach only the viewers of their own office', async () => {
   const va = await watch(a.id, a.viewer), vb = await watch(b.id, b.viewer);
   await tick();
   assert.equal(va.msgs[0].type, 'snapshot'); assert.equal(vb.msgs[0].type, 'snapshot');
+  for (const k of ['music', 'musicSupported', 'approvals', 'outdatedHooks']) assert.ok(!(k in va.msgs[0]), 'the snapshot no longer carries ' + k);
   const r = await post(`/api/s/${a.id}/hook`, { hook_event_name: 'UserPromptSubmit', session_id: 'sara', prompt: 'Analisi dei concorrenti' }, { 'X-Office-Token': a.orch });
   assert.equal(r.status, 200);
   await tick();

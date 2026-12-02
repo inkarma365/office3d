@@ -81,7 +81,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
 
   const viewerOk = (t, token) => !!t && same(hashToken(token || ''), t.row.viewer_hash);
   const orchOk = (t, token) => !!t && same(hashToken(token || ''), t.row.orch_hash);
-  const snapshotOf = t => ({ ...t.store.snapshot(), showCode: t.store.showCode, approvals: [], music: null, musicSupported: false, outdatedHooks: [],
+  const snapshotOf = t => ({ ...t.store.snapshot(), showCode: t.store.showCode,
     office: { id: t.id, brief: publicBrief(t.row) } });
   const sessionUrl = (id, viewer) => `${cfg.publicUrl}/s/${id}#k=${viewer}`;
 

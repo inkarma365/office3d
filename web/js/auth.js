@@ -3,7 +3,8 @@ const STATIC_WEB = !!document.querySelector('meta[name="agent-office-static"]');
 // Office3D: /s/<id> is one client's office (its key comes in the link's #k=…); / is the lobby, where Nina welcomes visitors.
 const O3D_SESSION = (/^\/s\/([A-Za-z0-9_-]{16,40})\/?$/.exec(location.pathname) || [])[1] || null;
 const O3D_LOBBY = !O3D_SESSION && !STATIC_WEB;
-// Served by the Office3D server, not by a local agent-office bridge: no app icons, desktop banners, model packs or checkouts.
+// Always true: every page is served by the Office3D server, never by a local agent-office bridge. Code that checks it
+// hides what a local bridge could do (open the visitor's own tools, show folders and checkouts).
 const HOSTED_OFFICE = true;
 // The office's key. It arrives once in the address, #k=… (the app's window, or the link the bridge prints) or a
 // one-time #code=… (the app's "Open in browser"), is kept in this browser only, and leaves the address at once.

@@ -170,30 +170,14 @@ function onLiveEvent(e, replay) {
   setModeLine();
 }
 
-// Hooks from before the office had keys are refused, so their sessions can't appear; say what to update, once per kind.
-function onOutdatedHooks(hooks) {
-  if (!Array.isArray(hooks)) return;
-  const said = live.hookNotes || (live.hookNotes = new Set());
-  for (const h of hooks) {
-    const agent = String(h && h.agent || 'unknown'), k = agent + '|' + (h && h.reason);
-    if (said.has(k)) continue; said.add(k);
-    if (h.reason === 'wrong-key') { toast(`${agent} usa una chiave che questo ufficio non conosce, quindi il suo lavoro non può comparire. Se hai impostato AGENT_OFFICE_DATA, impostalo anche per la squadra.`); continue; }
-    if (agent === 'claude-code') {
-      const fix = 'claude plugin marketplace update agent-office && claude plugin update agent-office@agent-office';
-      toast('Claude Code usa un collegamento vecchio, quindi il suo lavoro non può comparire. Aggiornalo, poi riparti con un nuovo compito.', 'Copia il comando', () => navigator.clipboard?.writeText(fix).then(() => toast('Copiato. Eseguilo in un terminale.'), () => toast(fix)));
-    } else toast(`Il collegamento di ${agent} è più vecchio della chiave dell’ufficio, quindi il suo lavoro non può comparire. Ricollega ${agent} da Collega la squadra.`);
-  }
-}
 function onSnapshot(msg) {
   const first = !live.gotSnapshot;
   onSnapshotHistory(msg);
   if (!live.gotSnapshot) { live.gotSnapshot = true; rosterEl._html = null; uiDirty = true; setTimeout(setModeLine); }
-  onOutdatedHooks(msg.outdatedHooks);
   setCodeOn(msg.showCode !== false);
   const ids = new Set(msg.sessions.map(s => s.id));
   for (const [id, a] of live.byId) if (!ids.has(id)) leaveOffice(a);
   feedEl.innerHTML = '';
-  agents.forEach(a => { if (a.approval && a.approval.live) a.approval = null; });
   const handedOver = msg.sessions.filter(s => s.delegatedBy);   // seated after the agents that handed them a task
   const seat = s => {
     const a = liveMain(s, true); comeBack(a, s.status, s.activity);
@@ -228,7 +212,6 @@ function onSnapshot(msg) {
     if (e.type === 'PreToolUse' && EDIT_TOOLS.has(e.tool) && (!e.agentId || a.subs.has(e.agentId))) noteEdit(who, e.summary, true, e.at);
   }
   restoreClashes();
-  for (const ap of msg.approvals || []) onApproval(ap, false);   // requests still waiting for an answer
   setModeLine();
   recapOnSnapshot();
   if (first) guideOnAgents();
@@ -277,12 +260,3 @@ function roam(a) {
 // Tell the bridge whether this office is on screen: it only holds permission requests while someone is watching.
 function sendPresence() { if (live.ws && live.ws.readyState === 1) live.ws.send(JSON.stringify({ type: 'presence', visible: document.visibilityState === 'visible' })); }
 document.addEventListener('visibilitychange', sendPresence);
-function approvalOwner(ap) { const a = live.byId.get(ap.sessionId); return a && (ap.agentId ? a.subs.get(ap.agentId) : a); }
-function onApproval(ap, fresh) {
-  const who = approvalOwner(ap); if (!who) return;
-  who.approval = { live: true, id: ap.id, tool: ap.tool || 'uno strumento', cmd: ap.summary ? `${ap.tool} ${ap.summary}` : ap.tool, expiresAt: ap.expiresAt };
-  applyStatus(who, 'waiting', `Chiede il permesso: ${who.approval.cmd}`);
-  detailDirty = true; uiDirty = true;
-  if (fresh) toast({ title: `Chiede di usare ${who.approval.cmd}`, detail: `${who.name} · piano ${floorNum(who.floor)}` },
-    [['Consenti', () => decide(who, 'allow'), true], ['Rifiuta', () => decide(who, 'deny')], ['Trova', () => select(who, true)]], null, who, 'waiting', ap.id);
-}
