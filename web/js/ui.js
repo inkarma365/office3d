@@ -85,7 +85,7 @@ document.querySelectorAll('.tabs [role=tab]').forEach(b => b.addEventListener('c
   if (isMobile() && was) { panel.classList.toggle('collapsed'); layout(); return; }
   panel.classList.remove('collapsed');
   document.querySelectorAll('.tabs [role=tab]').forEach(x => x.setAttribute('aria-selected', x === b));
-  ['o3d','agents','feed','custom'].forEach(k => { const el = $('#tab-' + k); if (el) el.hidden = k !== b.dataset.tab; });
+  ['o3d','agents','feed','custom','catalog'].forEach(k => { const el = $('#tab-' + k); if (el) el.hidden = k !== b.dataset.tab; });
   layout();
 }));
 $('#view-3d').onclick = () => setView('3d'); $('#view-plan').onclick = () => setView('plan');

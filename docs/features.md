@@ -29,6 +29,26 @@ Chi apre **https://office.inkarma.it** entra nella lobby. La squadra lavora nell
 
 Nella lobby i robot non fanno suonare avvisi e non mostrano notifiche: contano solo Nina e il visitatore.
 
+## Spazi in affitto
+
+Nella lobby, la scheda **Spazi** del pannello mostra gli spazi da affittare negli edifici di Milano: prima gli edifici, poi i piani, poi le unità. Ogni unità ha tipo (ufficio o negozio), metri quadri, prezzo al mese e stato. Non ci sono pagamenti né prenotazioni.
+
+- Stati: **libero**, **riservato**, **affittato**. Un'unità affittata mostra il nome dell'inquilino e il ritratto del suo robot. Il nome dell'inquilino di un'unità riservata non si vede.
+- **Chiedi a Nina** (solo sulle unità libere) scrive una frase pronta nella chat di Nina e mette il cursore lì. Non la invia.
+- L'elenco si scarica una volta sola, alla prima apertura della scheda. I ritratti si disegnano solo mentre la scheda è visibile.
+- Se la città 3D è attiva, scegliere un edificio lo evidenzia (`cityBuildings.highlight(id)`); chiudere la scheda toglie l'evidenziazione. La città apre la scheda su un edificio con `openCatalogBuilding(id)`.
+
+**API pubblica.** `GET /api/catalog?city=milan` non ha token, come `/api/team`: la lobby è anonima. È di sola lettura, ha un limite di dimensione (massimo 200 edifici e 2000 unità), un limite di 60 richieste al minuto per indirizzo e resta in cache per 60 secondi. Mostra solo i campi pubblici; per le unità affittate solo nome dell'inquilino e avatar.
+
+**API per gli amministratori** (tutte con `Authorization: Bearer <ADMIN_TOKEN>`; gli errori sono in italiano: 400 dati non validi, 401 o 403 token, 404 non trovato, 409 conflitto):
+
+- `POST /api/admin/catalog/buildings`, `PUT` e `DELETE /api/admin/catalog/buildings/<id>`. Il codice edificio è opaco, con la forma `osm:w123456`. Un edificio con unità non si elimina.
+- `POST /api/admin/catalog/units`, `PUT` e `DELETE /api/admin/catalog/units/<id>`. Il piano va da 0 a «piani meno uno». L'etichetta è unica nell'edificio. Prezzo (in centesimi) e metri quadri sono interi positivi.
+- `POST /api/admin/catalog/units/<id>/status` con `{ "from": "riservato", "to": "affittato", "tenantName": "…", "tenantAvatar": "orbita" }`. Passaggi ammessi: libero→riservato, riservato→libero, riservato→affittato, affittato→libero. `from` è lo stato che l'amministratore ha visto: se l'unità è già cambiata, la risposta è 409 e non cambia nulla.
+- Gli avatar sono i modelli di robot dell'ufficio: `round`, `tall`, `compact`, `orbita`, `prisma`, `modulo`.
+
+**Elenco di prova.** Con `CATALOG_DEMO_SEED=1` nel `.env`, un catalogo **vuoto** si riempie con 5 edifici inventati di Milano (`demo:milan-1` …). Se c'è già un edificio, non succede nulla.
+
 ## Ufficio del cliente
 
 Ogni cliente ha il suo ufficio, all'indirizzo `/s/<id>#k=<chiave>`. Si apre solo con il link personale.

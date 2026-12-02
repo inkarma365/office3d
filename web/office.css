@@ -528,3 +528,29 @@ body.o3d .cust .city-views:has(#milan-duomo:not([hidden])){display:flex!importan
 .o3d-msg p+p,.o3d-msg ul+p,.o3d-msg p+ul{margin-top:var(--sp-2)}
 .o3d-msg ul{margin:0;padding-left:var(--sp-4)}
 .o3d-msg b{font-weight:600}
+
+/* ---------- Spazi in affitto (lobby) ---------- */
+.tabs button[hidden]{display:none}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.cat-pane{padding-inline:var(--sp-2)}
+.cat-title{margin:var(--sp-2) var(--sp-2) var(--sp-2);font:600 var(--fs-title)/20px var(--font-d);color:var(--ink)}
+.cat-pane .note[hidden]{display:none}
+.cat-building{border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel-2);margin-bottom:var(--sp-2)}
+.cat-building h3{margin:0}
+.cat-head{display:flex;align-items:center;justify-content:space-between;gap:var(--sp-2);width:100%;min-height:44px;padding:var(--sp-2) var(--sp-3);border:0;border-radius:var(--r-md);background:transparent;color:var(--ink);font:500 var(--fs-body-lg)/16px var(--font-b);text-align:left;cursor:pointer}
+.cat-head:hover{background:var(--panel-3)}
+.cat-head>span:first-child{display:flex;flex-direction:column;gap:2px;min-width:0}
+.cat-addr{color:var(--muted);font:400 var(--fs-body)/16px var(--font-b)}
+.cat-free{flex:none;color:var(--muted);font:600 var(--fs-caption)/16px var(--font-b)}
+.cat-head[aria-expanded="true"]{box-shadow:inset 0 -1px 0 var(--line);border-bottom-left-radius:0;border-bottom-right-radius:0}
+.cat-body{padding:0 var(--sp-3) var(--sp-3)}
+.cat-body[hidden]{display:none}
+.cat-body h4{margin:var(--sp-3) 0 var(--sp-1);font:600 var(--fs-caption)/16px var(--font-b);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.cat-units{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--sp-2)}
+.cat-unit{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-2);padding:var(--sp-2) var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel)}
+.cat-unit-main{display:flex;flex-direction:column;gap:2px;min-width:0;font:400 var(--fs-body)/16px var(--font-b);color:var(--ink-2)}
+.cat-unit-main b{color:var(--ink);font:600 var(--fs-body-lg)/16px var(--font-b)}
+.cat-price{color:var(--ink);font-variant-numeric:tabular-nums}
+.cat-unit-side{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}
+.cat-tenant{display:inline-flex;align-items:center;gap:var(--sp-1);font:400 var(--fs-body)/16px var(--font-b);color:var(--ink-2);min-width:0;overflow-wrap:anywhere}
+.tabs{min-width:0;overflow-x:auto;scrollbar-width:none}
