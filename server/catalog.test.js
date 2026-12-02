@@ -84,3 +84,70 @@ test('demo seed: only when asked and only into an empty catalogue', () => {
   const b = openDb(':memory:'); createCatalog(b.raw).createBuilding({ id: 'osm:w1', city: 'milan', name: 'A', address: 'B', floors: 1 });
   assert.equal(seedDemo(b.raw, true), 0);                                      // one real building is enough to skip it
 });
+
+// ---- the HTTP side: tokens, status codes, public fields ----
+import { loadTeam } from './tenants.js';
+import { createApp } from './server.js';
+import { config } from './config.js';
+
+async function withApp(fn) {
+  const db = openDb(':memory:'), quiet = { log() {}, error() {}, warn() {} };
+  const app = createApp({ cfg: config({ PORT: '0', PUBLIC_URL: 'https://office.example.test', ADMIN_TOKEN: 'admin-secret' }), db, team: loadTeam(), mailer: { send: async () => ({ sent: false }) }, fetchImpl: fetch, log: quiet });
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  const base = `http://127.0.0.1:${app.server.address().port}`;
+  const call = async (method, path, body, token = 'admin-secret') => {
+    const r = await fetch(base + path, { method, headers: { ...(token ? { Authorization: 'Bearer ' + token } : {}), 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => null), headers: r.headers };
+  };
+  try { await fn({ call, db }); } finally { await app.close(); }
+}
+
+test('admin routes need the admin token, with a clear message', () => withApp(async ({ call }) => {
+  const b = { id: 'osm:w1', city: 'milan', name: 'A', address: 'B', floors: 2 };
+  for (const [m, p, body] of [['POST', '/api/admin/catalog/buildings', b], ['PUT', '/api/admin/catalog/buildings/osm%3Aw1', {}], ['DELETE', '/api/admin/catalog/buildings/osm%3Aw1'],
+    ['POST', '/api/admin/catalog/units', {}], ['PUT', '/api/admin/catalog/units/1', {}], ['DELETE', '/api/admin/catalog/units/1'], ['POST', '/api/admin/catalog/units/1/status', {}]]) {
+    for (const token of [null, 'wrong']) { const r = await call(m, p, body, token); assert.equal(r.status, 401, `${m} ${p}`); assert.match(r.body.error, /Token/); }
+  }
+  assert.equal((await call('POST', '/api/admin/catalog/buildings', b)).status, 201);
+  assert.equal((await call('GET', '/api/admin/catalog/buildings')).status, 405);
+}));
+
+test('admin routes answer 400, 404 and 409 in Italian; deleting a building with units is refused', () => withApp(async ({ call }) => {
+  await call('POST', '/api/admin/catalog/buildings', { id: 'osm:w1', city: 'milan', name: 'A', address: 'B', floors: 2 });
+  assert.equal((await call('POST', '/api/admin/catalog/buildings', { id: 'osm:w1', city: 'milan', name: 'A', address: 'B', floors: 2 })).status, 409);
+  assert.equal((await call('POST', '/api/admin/catalog/buildings', { id: 'bad', city: 'milan', name: 'A', address: 'B', floors: 2 })).status, 400);
+  assert.equal((await call('POST', '/api/admin/catalog/buildings', { id: 'osm:w2', city: 'milan', name: 'A', address: 'B', floors: 2, extra: 1 })).status, 400);
+  assert.equal((await call('PUT', '/api/admin/catalog/buildings/osm%3Aw9', { name: 'X' })).status, 404);
+  const u = await call('POST', '/api/admin/catalog/units', { buildingId: 'osm:w1', floor: 1, label: 'U1', kind: 'ufficio', areaM2: 50, priceCents: 90000 });
+  assert.equal(u.status, 201);
+  const bad = await call('POST', '/api/admin/catalog/units', { buildingId: 'osm:w1', floor: 5, label: 'U2', kind: 'ufficio', areaM2: 50, priceCents: 90000 });
+  assert.equal(bad.status, 400); assert.match(bad.body.error, /Piano/);
+  const del = await call('DELETE', '/api/admin/catalog/buildings/osm%3Aw1'); assert.equal(del.status, 409); assert.match(del.body.error, /unità/);
+  const st = `/api/admin/catalog/units/${u.body.id}/status`;
+  assert.equal((await call('POST', st, { from: 'libero', to: 'riservato' })).status, 200);
+  assert.equal((await call('POST', st, { from: 'libero', to: 'riservato' })).status, 409);
+  assert.equal((await call('POST', '/api/admin/catalog/units/777/status', { from: 'libero', to: 'riservato' })).status, 404);
+  assert.equal((await call('DELETE', `/api/admin/catalog/units/${u.body.id}`)).status, 200);
+  assert.equal((await call('DELETE', '/api/admin/catalog/buildings/osm%3Aw1')).status, 200);
+}));
+
+test('the public catalogue shows only public fields and is cacheable', () => withApp(async ({ call }) => {
+  await call('POST', '/api/admin/catalog/buildings', { id: 'osm:w1', city: 'milan', name: 'Palazzo <b>X</b>', address: 'Via Prova 1', floors: 3 });
+  const mk = async label => (await call('POST', '/api/admin/catalog/units', { buildingId: 'osm:w1', floor: 0, label, kind: 'negozio', areaM2: 40, priceCents: 100000 })).body.id;
+  const [, b, c] = [await mk('A'), await mk('B'), await mk('C')];
+  await call('POST', `/api/admin/catalog/units/${b}/status`, { from: 'libero', to: 'riservato' });
+  await call('POST', `/api/admin/catalog/units/${c}/status`, { from: 'libero', to: 'riservato' });
+  await call('POST', `/api/admin/catalog/units/${c}/status`, { from: 'riservato', to: 'affittato', tenantName: 'Ada Srl', tenantAvatar: 'modulo' });
+  const r = await call('GET', '/api/catalog?city=milan', undefined, null);                // no token: the lobby is anonymous
+  assert.equal(r.status, 200);
+  assert.match(r.headers.get('cache-control'), /public, max-age=\d+/);
+  const [bld] = r.body.buildings;
+  assert.deepEqual(Object.keys(bld).sort(), ['address', 'city', 'floors', 'id', 'name', 'units']);
+  const by = Object.fromEntries(bld.units.map(u => [u.label, u]));
+  assert.deepEqual(Object.keys(by.A).sort(), ['areaM2', 'floor', 'id', 'kind', 'label', 'priceCents', 'status']);
+  assert.deepEqual(by.B, { ...by.B, status: 'riservato' }); assert.equal('tenant' in by.B, false);
+  assert.deepEqual(by.C.tenant, { name: 'Ada Srl', avatar: 'modulo' });
+  assert.deepEqual((await call('GET', '/api/catalog?city=roma', undefined, null)).body.buildings, []);
+  assert.equal((await call('GET', '/api/catalog?city=../x', undefined, null)).status, 400);
+  assert.equal((await call('POST', '/api/catalog', {}, null)).status, 405);
+}));

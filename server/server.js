@@ -12,6 +12,7 @@ import { isObject } from './lib.js';
 import { createTenants, publicBrief } from './tenants.js';
 import { GREETING, runTurn, briefSummary, checkBrief } from './onboarding.js';
 import { sessionMail } from './mailer.js';
+import { createCatalog, CatalogError } from './catalog.js';
 
 const WEB = path.join(ROOT, 'web');
 // The browser loads three.js as ES modules from /vendor/three-<version>/. The version is part of the path, so the
@@ -49,6 +50,15 @@ const pagePolicy = (html, host) => [
 
 export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
   const tenants = createTenants({ db, team });
+  const catalog = createCatalog(db.raw);
+  // The public catalogue is open like /api/team (the lobby has no login), so it is read-only, bounded by the
+  // catalogue's size caps, and each address gets a few reads a minute.
+  const catalogHits = new Map();
+  const catalogBusy = ip => {
+    const now = Date.now(), h = (catalogHits.get(ip) || []).filter(t => now - t < 60_000); h.push(now); catalogHits.set(ip, h);
+    if (catalogHits.size > 5000) for (const [k, v] of catalogHits) if (now - v[v.length - 1] > 60_000) catalogHits.delete(k);
+    return h.length > 60;
+  };
   const hostOk = h => { const host = String(h || '').toLowerCase(); return cfg.allowedHosts.includes(host) || /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host); };
   // A page's request carries Origin: it must be this office, over http(s). Server-to-server calls carry none.
   const originOk = (origin, host) => origin === undefined || [`https://${String(host).toLowerCase()}`, `http://${String(host).toLowerCase()}`].includes(String(origin).toLowerCase());
@@ -153,6 +163,14 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
     if (req.method === 'POST' && p === '/api/onboarding/chat') return onboardingChat(req, res);
     if (req.method === 'GET' && p === '/api/team') return json(res, 200, { reception: team.reception, members: team.members.map(({ id, name, role, intro, color, look }) => ({ id, name, role, intro, color, look })) }, { 'Cache-Control': 'public, max-age=300' });
 
+    if (p === '/api/catalog') {
+      if (req.method !== 'GET') return deny(req, res, 405);
+      const city = url.searchParams.get('city') || 'milan';
+      if (!/^[a-z]{2,30}$/.test(city)) return json(res, 400, { error: 'Città non valida.' });
+      if (catalogBusy(ipHash(req))) return json(res, 429, { error: 'Troppe richieste: riprova tra un minuto.' }, { 'Retry-After': '60' });
+      return json(res, 200, catalog.publicCatalog(city), { 'Cache-Control': 'public, max-age=60' });
+    }
+
     // One client's office: /api/s/<id>/state for the page, /api/s/<id>/hook for the orchestrator.
     const m = /^\/api\/s\/([^/]+)\/(state|hook|auth)$/.exec(p);
     if (m) {
@@ -166,6 +184,34 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
       if (!viewerOk(t, bearer(req))) return deny(req, res, 401);
       if (m[2] === 'auth') { res.writeHead(204); return res.end(); }
       return json(res, 200, snapshotOf(t));
+    }
+
+    // Admin: the catalogue of spaces to rent. Every refusal says in Italian what is wrong.
+    const cm = /^\/api\/admin\/catalog\/(buildings|units)(?:\/([^/]+))?(\/status)?$/.exec(p);
+    if (cm) {
+      if (!cfg.adminToken) return json(res, 403, { error: 'L’amministrazione non è attiva su questo server.' });
+      if (!same(bearer(req), cfg.adminToken)) return json(res, 401, { error: 'Token amministratore mancante o non valido.' });
+      const [, what, rawId, status] = cm, m = req.method;
+      let id = rawId; try { id = rawId && decodeURIComponent(rawId); } catch { return json(res, 400, { error: 'Codice non valido.' }); }
+      if (what === 'units' && id !== undefined) id = /^\d{1,9}$/.test(id) ? Number(id) : 0;
+      const known = what === 'buildings' ? (id === undefined ? m === 'POST' : m === 'PUT' || m === 'DELETE') : id === undefined ? m === 'POST' : status ? m === 'POST' : m === 'PUT' || m === 'DELETE';
+      if (!known) return json(res, 405, { error: 'Operazione non prevista.' });
+      try {
+        if (m === 'DELETE') req.resume();
+        const body = m === 'DELETE' ? {} : await readJson(req).catch(err => { throw err instanceof CatalogError ? err : new CatalogError(err.status || 400, err.status === 413 ? 'Richiesta troppo grande.' : 'Il corpo della richiesta deve essere un oggetto JSON.'); });
+        if (what === 'buildings') {
+          if (m === 'POST') return json(res, 201, catalog.createBuilding(body));
+          if (m === 'PUT') return json(res, 200, catalog.updateBuilding(id, body));
+          catalog.deleteBuilding(id); return json(res, 200, { ok: true });
+        }
+        if (status) return json(res, 200, catalog.changeStatus(id, body));
+        if (m === 'POST') return json(res, 201, catalog.createUnit(body));
+        if (m === 'PUT') return json(res, 200, catalog.updateUnit(id, body));
+        catalog.deleteUnit(id); return json(res, 200, { ok: true });
+      } catch (err) {
+        if (err instanceof CatalogError) return json(res, err.status, { error: err.message });
+        throw err;
+      }
     }
 
     // Admin: list offices and hand out a new orchestrator or client token (for T3 Code, phase 2).
