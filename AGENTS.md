@@ -65,6 +65,18 @@ Treat browser performance as a requirement for every change. Optimize furniture,
 - Skip work for hidden, off-screen, or unchanged elements when possible. Release unused GPU resources when removing or replacing assets.
 - Profile changes that affect rendering in a representative scene with several avatars and on modest hardware when available. Compare frame times, draw calls, and memory with the baseline. Fix avoidable regressions before calling the change complete.
 
+## File claims (several agents in one checkout)
+
+`.claude/settings.json` registers the hook `.claude/hooks/claims.mjs`. It stops two agents from editing one file at the same time.
+
+- Before Edit, Write, MultiEdit or NotebookEdit, the hook claims the file for the agent. The claim lasts 15 minutes. Each new edit renews it.
+- If another agent holds the file, the edit is denied. The message names the holder and tells when the claim started and when it ends. Work on another file or ask the coordinator. Do not retry in a loop.
+- A subagent is a separate owner from its parent session. SubagentStop frees the claims of that subagent. Stop and SessionEnd free the claims of the session.
+- The claims are in `office-claims.db` in the git common dir. All worktrees of the repository share it. The key is the real path of the file, so two worktrees never conflict.
+- The hook never blocks because of its own failure. If the database is busy or broken, or the file is outside the repository, the edit is allowed.
+- The hook does not see Bash. A `sed` or a redirect in Bash is not claimed.
+- Tools: `node .claude/hooks/claims.mjs list`, `release <owner|session|--all>` and `check [--owner <owner>]`. `check` compares `git status` with the claims and shows the drift.
+
 ## Check your work
 
 Run all of these. All must pass.
