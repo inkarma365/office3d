@@ -55,7 +55,11 @@ test('with too few Karma the dialog says how many are missing and nothing change
   await unit.getByRole('button', { name: /Affitta/ }).click();
   await page.fill('#rent-name', 'Studio Verde');
   await page.getByRole('button', { name: 'Conferma' }).click();
-  await expect(page.locator('#rent-err')).toContainText('ne mancano 500');
+  // said once: the line under the price, not again above the buttons
+  await expect(page.locator('#rent-low')).toHaveText('Hai 2.000 Karma: ne mancano 500.');
+  await expect(page.locator('#rent-err')).toBeHidden();
+  await expect(page.locator('#rent-dlg')).toContainText('ne mancano', { useInnerText: true });
+  expect(await page.locator('#rent-dlg').evaluate(d => d.innerText.split('ne mancano').length - 1)).toBe(1);
   await expect(page.locator('#rent-dlg')).toBeVisible();
   await page.getByRole('button', { name: 'Annulla' }).click();
   await expect(page.locator('#cat-karma')).toContainText('Hai 2.000 Karma');

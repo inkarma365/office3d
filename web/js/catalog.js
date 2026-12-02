@@ -244,7 +244,11 @@ async function catRentSubmit() {
   }
   if (r.status === 402) {
     if (catState.karma.data && typeof b.balance === 'number') { catState.karma.data.balance = b.balance; catKarmaRender(); }
-    if (mine) catDialogError(typeof b.missing === 'number' ? `Non hai abbastanza Karma: ne mancano ${catNum(b.missing)}.` : catFail(402, b));
+    // The line under the price already says how many are missing: update it, and say it only there.
+    const low = $('#rent-low');
+    if (mine && typeof b.missing === 'number' && low) {
+      low.textContent = `${typeof b.balance === 'number' ? `Hai ${catNum(b.balance)} Karma` : 'Non hai abbastanza Karma'}: ne mancano ${catNum(b.missing)}.`; low.hidden = false;
+    } else if (mine) catDialogError(catFail(402, b));
   } else if (r.status === 409) {
     const [data] = await Promise.all([catRefetch(), catKarmaLoad()]);
     const unit = data && data.buildings.flatMap(x => x.units).find(x => x.id === d.unitId), kd = catState.karma.data;
