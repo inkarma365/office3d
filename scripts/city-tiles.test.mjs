@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import test from 'node:test';
 import * as THREE from 'three';
 import { between as source } from './office-source.mjs';
-import { bake, bakeTiles, ringCentroid, MILAN_TILES } from './bake-city.mjs';
+import { bake, bakeTiles, applyStreets, ringCentroid, MILAN_TILES } from './bake-city.mjs';
 
 const web = new URL('../web/', import.meta.url);
 // A Windows checkout may turn LF into CRLF; the bake writes LF.
@@ -24,7 +24,8 @@ test('the bake gives each building one tile, the one that holds its centroid, an
     assert.ok(x >= t.bounds[0] && x < t.bounds[2] && z >= t.bounds[1] && z < t.bounds[3], `${b.id} is not in tile ${t.tile}`);
   }
   // Baking the same buildings again, in another order, writes the committed files byte for byte.
-  const again = bakeTiles(shuffled, { id: 'milan', center: manifest.center, source: manifest.source, license: manifest.license, sourceDate: manifest.sourceDate });
+  const baked = bakeTiles(shuffled, { id: 'milan', center: manifest.center, source: manifest.source, license: manifest.license, sourceDate: manifest.sourceDate });
+  const again = applyStreets(baked.manifest, baked.files, JSON.parse(readFileSync(new URL('./streets-milan.json', import.meta.url), 'utf8')));
   assert.equal(JSON.stringify(again.manifest) + '\n', read('cities/milan/manifest.json'));
   for (const [name, text] of again.files) assert.equal(text, read(`cities/milan/${name}`), name);
   assert.equal(manifest.license, 'ODbL-1.0'); assert.match(manifest.sourceDate, /^\d{4}-\d\d-\d\dT/);
@@ -94,7 +95,7 @@ test('tiles load nearest first, no footprint is built twice, landmarks replace t
   assert.equal(env.requests.length, 16);
   const state = env.run('cityTiles.state()');
   assert.ok(state.tiles.every(t => t.state === 'ready' && t.level === 'near'));
-  assert.equal(state.meshes, 3, 'the pilot is three merged meshes, one per facade material');
+  assert.equal(state.meshes, 4, 'the pilot is three merged meshes, one per facade material, and the street strip');
   env.context.data = data; env.run('buildRealCity(data, cityTiles.skip(data))');
   assert.equal(new Set(seen).size, seen.length, 'a footprint was built twice');
   assert.deepEqual([...seen].sort(), [...plainSeen].sort(), 'tiles plus the rest must be exactly the whole city');
@@ -138,15 +139,40 @@ test('cityBuildings: info, picking under a screen point and a highlight that out
   assert.equal(env.run('cityBuildings.at(400, 10)'), null);
   // The highlight is one extra mesh and stays when the tiles change level.
   assert.equal(env.run(`cityBuildings.highlight(${JSON.stringify(known.id)})`), true);
-  assert.equal(env.city.children[0].children.length, 4);
+  assert.equal(env.city.children[0].children.length, 5);
   env.camera.position.set(4000, 500, 4000); env.camera.updateMatrixWorld(); env.run('cityTiles.tick()');
-  assert.equal(env.city.children[0].children.length, 4);
-  assert.equal(env.run('cityBuildings.highlight(null)'), false); assert.equal(env.city.children[0].children.length, 3);
+  assert.equal(env.city.children[0].children.length, 5);
+  assert.equal(env.run('cityBuildings.highlight(null)'), false); assert.equal(env.city.children[0].children.length, 4);
   // Chosen while no tiles are shown (another city): kept, and drawn as soon as the tiles are back.
   env.run('cityTiles.close()');
   assert.equal(env.run(`cityBuildings.highlight(${JSON.stringify(known.id)})`), false);
-  await openMilan(env); assert.equal(env.city.children[0].children.length, 4);
+  await openMilan(env); assert.equal(env.city.children[0].children.length, 5);
   env.run('cityBuildings.highlight(null)'); env.run('cityTiles.close()');
+});
+
+test('cityBuildings: the street, its buildings in order, addresses, and a flat strip that goes with the tiles', async () => {
+  const env = setup(), start = env.live(); env.camera.position.set(0, 10, 30); env.camera.updateMatrixWorld();
+  await openMilan(env);
+  const street = JSON.parse(env.run('JSON.stringify(cityBuildings.street("via-torino"))')), entry = manifest.streets[0], offset = env.run('cityPoint([45.4642, 9.19], MILAN_VIEW_CENTER)');
+  assert.equal(street.name, 'Via Torino'); assert.equal(street.buildings.length, 18);
+  assert.deepEqual(street.buildings, entry.buildings.map(b => b.id));
+  assert.deepEqual(street.line[0], [entry.line[0][0] + offset[0], entry.line[0][1] + offset[1]]);
+  assert.equal(env.run('cityBuildings.street("via-nessuna")'), null);
+  const info = JSON.parse(env.run('JSON.stringify(cityBuildings.info("osm:w501465867"))'));
+  assert.equal(info.address, 'Via Torino 20'); assert.deepEqual(info.street, { id: 'via-torino', name: 'Via Torino', side: 'R', order: 12 });
+  const plain = tiles.flatMap(t => t.buildings).find(b => !b.a && env.run('cityBuildings.ids()').includes(b.id));
+  const other = env.run(`cityBuildings.info(${JSON.stringify(plain.id)})`); assert.equal(other.address, null); assert.equal(other.street, null);
+  // one mesh, flat on the street level, faces up, casts no shadow
+  const mesh = env.city.children[0].children.find(m => m.name === 'city-streets'), pos = mesh.geometry.attributes.position;
+  assert.ok(mesh && !mesh.castShadow && mesh.material.polygonOffset && mesh.material.vertexColors);
+  for (let i = 0; i < pos.count; i++) assert.ok(Math.abs(pos.getY(i) - (-82.85)) < 1e-4);
+  const idx = mesh.geometry.index.array, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+  for (let i = 0; i < idx.length; i += 3) {
+    a.fromBufferAttribute(pos, idx[i]); b.fromBufferAttribute(pos, idx[i + 1]); c.fromBufferAttribute(pos, idx[i + 2]);
+    assert.ok(b.sub(a).cross(c.sub(a)).y >= 0, 'a face looks down');
+  }
+  env.run('cityTiles.close()'); assert.equal(env.live(), start, 'the street geometry was not disposed');
+  assert.equal(env.run('cityBuildings.street("via-torino")'), null);
 });
 
 test('a tile that fails twice leaves no hole, whether it fails before or after the whole city is built', async () => {

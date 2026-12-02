@@ -15,7 +15,7 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 | `web/cities/` | Baked city data (`milan.json`, `sf.json`, `gangnam.json`, the Milan pilot tiles in `milan/`). See `web/cities/README.md`. |
 | `server/` | The Office3D server (`npm start`): many client offices, onboarding chat, admin API |
 | `tests/` | Browser tests (Playwright) |
-| `scripts/`, `server/*.test.js` | Unit tests and tools (`sessions.mjs`, `simulate.mjs`, `deploy.sh`, `bake-city.mjs`) |
+| `scripts/`, `server/*.test.js` | Unit tests and tools (`sessions.mjs`, `simulate.mjs`, `deploy.sh`, `bake-city.mjs`; `streets-milan.json`: the Via Torino snapshot that the bake reads; `demo-street.mjs`: writes `server/demo-catalog.json`) |
 | `docs/` | Deploy notes |
 
 ## Rules for code

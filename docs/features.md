@@ -47,23 +47,24 @@ Nella lobby, la scheda **Spazi** del pannello mostra gli spazi da affittare negl
 - `POST /api/admin/catalog/units/<id>/status` con `{ "from": "riservato", "to": "affittato", "tenantName": "…", "tenantAvatar": "orbita" }`. Passaggi ammessi: libero→riservato, riservato→libero, riservato→affittato, affittato→libero. `from` è lo stato che l'amministratore ha visto: se l'unità è già cambiata, la risposta è 409 e non cambia nulla. Un'unità affittata con un contratto in Karma non cambia stato da qui (409): l'amministratore chiude prima il contratto. Le unità affittate da qui, senza contratto, non pagano e non si rinnovano.
 - Gli avatar sono i modelli di robot dell'ufficio: `round`, `tall`, `compact`, `orbita`, `prisma`, `modulo`.
 
-**Elenco di prova.** Con `CATALOG_DEMO_SEED=1` nel `.env`, un catalogo **vuoto** si riempie con gli edifici del file `server/demo-catalog.json`. Oggi sono 5 edifici veri di Milano, ben visibili dalla hall. Nomi, indirizzi e unità sono inventati. Se c'è già un edificio, non succede nulla. Un catalogo riempito con i vecchi codici di prova (`demo:milan-1` …) li tiene: per avere i nuovi, svuotalo prima.
+**Elenco di prova.** Con `CATALOG_DEMO_SEED=1` nel `.env`, un catalogo **vuoto** si riempie con gli edifici del file `server/demo-catalog.json`. Oggi sono i 18 edifici di Via Torino, in ordine dal Duomo verso l'ufficio. Gli edifici e i loro indirizzi sono veri (OpenStreetMap). Dove il numero civico non si conosce, il nome dice dove sta l'edificio, per esempio «Via Torino, accanto al 21»: un numero non si inventa mai. Le unità, i metri quadri, gli stati, gli inquilini e i loro robot sono inventati. Almeno 10 unità libere costano 2000 Karma o meno: un ufficio nuovo può affittarne una con il regalo di benvenuto. Il file si rifà con `node scripts/demo-street.mjs` (non va modificato a mano). Se c'è già un edificio, non succede nulla. Un catalogo riempito con i vecchi codici di prova (`demo:milan-1` …) li tiene: per avere i nuovi, svuotalo prima.
 
 Il file ha questa forma:
 
 ```json
 { "city": "milan", "buildings": [
-  { "id": "osm:w435768728", "name": "Palazzo Aurora", "address": "Via dell’Esempio 10", "floors": 5, "units": [
-    { "floor": 0, "code": "N1", "kind": "negozio", "sqm": 85, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 410000 }
+  { "id": "osm:w501465867", "name": "Via Torino 20", "address": "Via Torino 20", "floors": 8, "units": [
+    { "floor": 0, "code": "N1", "kind": "negozio", "sqm": 185, "status": "libero", "tenant": null, "robot": null, "rentKarma": null },
+    { "floor": 1, "code": "U1", "kind": "ufficio", "sqm": 375, "status": "libero", "tenant": null, "robot": null, "rentKarma": null }
   ] }
 ] }
 ```
 
-- `id` è il codice dell'edificio nella città 3D (`osm:w…` o `osm:r…`). `floors` è il numero di piani che la città disegna.
+- `id` è il codice dell'edificio nella città 3D (`osm:w…` o `osm:r…`). `floors` è il numero di piani che la città disegna. Un edificio piccolissimo (meno di 40 m² a terra, come un chiosco) ha un piano solo e un solo negozio, anche se la città lo disegna più alto.
 - `code` è l'etichetta dell'unità, unica nell'edificio. `floor` va da 0 a «piani meno uno». `kind` è `negozio` o `ufficio`. `sqm` sono i metri quadri.
 - `status` è `libero`, `riservato` o `affittato`. `tenant` (nome) e `robot` (uno dei modelli sopra) servono solo, e sempre, per le unità affittate. Queste unità non hanno contratto in Karma: non pagano e non si rinnovano.
 - `rentKarma` è l'affitto in Karma per periodo. `null` vuol dire «calcolalo». `priceCents` (euro, in centesimi) si può omettere.
-- Il server controlla il file all'avvio. Un errore dice dove si trova (per esempio «edificio 2 (osm:w501465867), unità 3 (U3): …») e non carica niente: o tutto il file, o nulla.
+- Il server controlla il file all'avvio. Un errore dice dove si trova (per esempio «edificio 2 (osm:w498555011), unità 3 (U1): …») e non carica niente: o tutto il file, o nulla.
 
 ## Karma e affitti
 

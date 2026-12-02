@@ -21,6 +21,10 @@ const SHOTS = [
   { id: 'demo-golden-floor2', scene: 'demo', theme: 'golden', then: () => goToFloor(1) },
   { id: 'roof-party', scene: 'demo', theme: 'night', then: () => goRoofView() },
   { id: 'duomo', scene: 'lobby', theme: 'loft', then: () => viewMilanDuomo() },
+  // Via Torino from above its Duomo end, by day and by night (the street strip of web/js/skyline-tiles.js)
+  // (the camera is put on the view at once: three frames are not enough for it to fly there)
+  { id: 'via-torino', scene: 'lobby', theme: 'loft', then: () => { viewMilanStreet(); Object.assign(cam, { theta: goal.theta, phi: goal.phi, radius: goal.radius }); cam.target.copy(goal.target); } },
+  { id: 'via-torino-night', scene: 'lobby', theme: 'night', then: () => { viewMilanStreet(); Object.assign(cam, { theta: goal.theta, phi: goal.phi, radius: goal.radius }); cam.target.copy(goal.target); } },
   // 1.6 km out: the Milan pilot tiles show their far blocks (web/js/skyline-tiles.js)
   { id: 'far-night', scene: 'lobby', theme: 'night', then: () => { viewMilanDuomo(); goal.radius = 1600; } },
 ];
