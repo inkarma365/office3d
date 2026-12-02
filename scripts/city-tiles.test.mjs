@@ -47,27 +47,35 @@ test('ids are OpenStreetMap ids, unique, and do not depend on the tile size', ()
 
 // The city scripts and skyline-tiles.js in a sandbox with the real three.js, a fake fetch and a counted BufferGeometry.
 // seen: collects every footprint that milanFootprint builds, whichever path asks.
-function setup(seen = null) {
+// fail(url): a promise of true when that request must answer 404 (after it settles).
+function setup(seen = null, fail = () => false) {
   let live = 0;
   const counted = Base => class extends Base { constructor(...a) { super(...a); live++; this.addEventListener('dispose', () => { live--; }); } };
   const T = { ...THREE, BufferGeometry: counted(THREE.BufferGeometry), ExtrudeGeometry: counted(THREE.ExtrudeGeometry) };
   const camera = new THREE.PerspectiveCamera(40, 800 / 600, .1, 9000), city = new THREE.Group(), skyline = new THREE.Group(), requests = [];
-  const context = vm.createContext({ THREE: T, Float32Array, GROUND_Y: -82.8, skyline, city, camera, cam: { target: new THREE.Vector3() },
+  const interior = new THREE.Group(), ownTower = new THREE.Group();
+  const context = vm.createContext({ THREE: T, Float32Array, GROUND_Y: -82.8, skyline, city, camera, interior, ownTower, cam: { target: new THREE.Vector3() },
     renderer: { domElement: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) } }, location: { search: '' },
     setTimeout, requestAnimationFrame: f => setTimeout(f), AbortController,
     cityMats: Array.from({ length: 6 }, () => new THREE.MeshLambertMaterial()),
     canvasTex: () => ({ x: { fillRect() {} }, t: new THREE.Texture() }),
-    fetch: async (url, { signal } = {}) => {
-      requests.push(url); await new Promise(r => setTimeout(r));
-      if (signal?.aborted) throw new Error('aborted');
-      return { ok: true, json: async () => JSON.parse(read(url)) };
+    // the loader reads its files with XHR: this one serves them from web/ (404 where fail(url) says so)
+    XMLHttpRequest: class {
+      open(_, url) { this.url = url; }
+      abort() { this.aborted = true; }
+      async send() {
+        requests.push(this.url); await new Promise(r => setTimeout(r));
+        if (this.aborted) return this.onabort();
+        if (await fail(this.url)) { this.status = 404; this.response = null; } else { this.status = 200; this.response = JSON.parse(read(this.url)); }
+        this.onload();
+      }
     } });
   vm.runInContext(source('function mergeCityGeometry', 'function batchGenericCity'), context);
   vm.runInContext(source('const cityUV =', 'const CITIES ='), context);
   if (seen) { const near = context.milanFootprint; context.milanFootprint = (b, o) => { seen.push(JSON.stringify(b.rings[0])); return near(b, o); }; }
   vm.runInContext(read('js/skyline-tiles.js'), context);
   const run = code => vm.runInContext(code, context);
-  return { context, camera, city, skyline, requests, run, live: () => live };
+  return { context, camera, city, skyline, interior, requests, run, live: () => live };
 }
 async function openMilan(env) {
   const ok = await env.run('cityTiles.open("milan", new AbortController().signal)'); assert.ok(ok);
@@ -136,3 +144,25 @@ test('cityBuildings: info, picking under a screen point and a highlight that out
   assert.equal(env.run('cityBuildings.highlight(null)'), false); assert.equal(env.city.children[0].children.length, 3);
   env.run('cityTiles.close()');
 });
+
+test('a tile that fails twice leaves no hole, whether it fails before or after the whole city is built', async () => {
+  const data = JSON.parse(read('cities/milan.json'));
+  const plainSeen = [], plain = setup(plainSeen); plain.context.data = data; plain.run('buildRealCity(data)');
+  let release; const late = new Promise(r => { release = r; });
+  // tile 2-4 answers 404 at once; tile 1-1 answers 404 only after the whole city is built
+  const seen = [], env = setup(seen, url => url.endsWith('tile-2-4.json') ? true : url.endsWith('tile-1-1.json') ? late : false);
+  env.camera.position.set(0, 10, 30); env.camera.updateMatrixWorld();
+  assert.ok(await env.run('cityTiles.open("milan", new AbortController().signal)')); env.run('cityTiles.start()');
+  assert.equal(await env.run('cityTiles.whenReady()'), true);
+  const stateOf = key => env.run(`cityTiles.state().tiles.find(t => t.key === "${key}").state`);
+  while (stateOf("2-4") !== "failed") await new Promise(r => setTimeout(r, 10));   // failed twice before the whole city
+  env.context.data = data; env.run('buildRealCity(data, cityTiles.skip(data))');
+  release(true); await env.run('cityTiles.loaded()');
+  assert.equal(env.requests.filter(u => u.endsWith('tile-1-1.json')).length, 2, 'a failed tile is tried twice');
+  assert.equal(new Set(seen).size, seen.length, 'a footprint was built twice');
+  assert.deepEqual([...seen].sort(), [...plainSeen].sort(), 'a failed tile left a hole');
+  const states = Object.fromEntries(env.run('cityTiles.state()').tiles.map(t => [t.key, t.state]));
+  assert.equal(states['2-4'], 'whole'); assert.equal(states['1-1'], 'fallback');
+  env.run('cityTiles.close()');
+});
+

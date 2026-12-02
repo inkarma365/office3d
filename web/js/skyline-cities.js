@@ -82,14 +82,17 @@ async function setCity(id) {
   });
   try {
     let data, tiled = false;
-    // Tiled cities show the tiles near the office first: the old city gives way as soon as the manifest is in, the
-    // nearest tile follows, and once it is on screen the rest of the city is fetched while the other tiles load.
+    // The whole city and, for a tiled city, the manifest and then every tile are all requested at once. The tiles
+    // near the office are built first: the old city gives way as soon as the manifest is in, the nearest tile shows
+    // while the rest of the city is still on its way, and the rest is built around the tiles (skyline-tiles.js).
+    // No wait for a frame before that build: on a slow machine the robots' loading would slip into it.
+    const rest = id !== 'generic' ? whole() : null; if (rest) rest.catch(() => {});   // read below; no "unhandled" error
     if (cityTiles.covers(id) && await cityTiles.open(id, controller.signal)) {
       if (request !== cityRequest) return false;
       clearCity(); setCityGround(id); setCityAtmosphere(id); cityTiles.start(); tiled = true;
       await cityTiles.whenReady(); if (request !== cityRequest) return false;
-      await cityTiles.frames(1); data = await whole();
-    } else if (id !== 'generic') data = await whole();
+    }
+    if (rest) data = await rest;
     if (request !== cityRequest) return false;
     if (!tiled) { clearCity(); cityTiles.close(); setCityGround(id); }
     if (data) buildRealCity(data, tiled ? cityTiles.skip(data) : null); else { buildGenericCity(); batchGenericCity(); }

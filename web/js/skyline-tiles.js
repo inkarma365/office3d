@@ -1,10 +1,10 @@
 /* ---------- City tiles (pilot: Milan between the Duomo and the office) ---------- */
 // scripts/bake-city.mjs cuts this part of the city into cities/<id>/manifest.json and one file per tile (see
-// cities/README.md). The tiles load nearest to the camera target first, at most TILE_REQUESTS at a time, and show
-// before the rest of the city is fetched. Each tile has two levels of detail: near (each footprint exactly as the
+// cities/README.md). All tiles are requested at once (118 KB in all), together with the whole city, and are built
+// and shown nearest to the camera target first, before the rest of the city is built. Each tile has two levels of detail: near (each footprint exactly as the
 // whole city draws it) and far (one plain block per building). Both use the city's own facade materials and go into
 // one merged mesh per material, so the whole pilot costs three draw calls and the level can change per tile.
-const TILE_REQUESTS = 4, TILE_RECHECK_M = 20;
+const TILE_RECHECK_M = 20;
 const TILED_CITIES = { milan: { view: MILAN_VIEW_CENTER, materials: milanMats, near: milanFootprint, far: milanBlock, replaced: milanReplaced } };
 // Area centroid of a ring: the same function as ringCentroid in scripts/bake-city.mjs. A footprint belongs to the
 // tile that holds this point, and the whole city leaves out exactly those footprints, so the two must agree.
@@ -16,6 +16,18 @@ function tileCentroid(ring) {
   }
   if (Math.abs(a) < 1e-9) return [ring.reduce((s, p) => s + p[0], 0) / ring.length, ring.reduce((s, p) => s + p[1], 0) / ring.length];
   return [x / (3 * a), z / (3 * a)];
+}
+// Reads a small JSON file. XHR with responseType "json" hands over the parsed file in one task (its load event);
+// fetch() then json() needs about three, and while software WebGL draws a frame each task waits for a whole frame.
+function tileJSON(url, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new Error('aborted'));
+    const x = new XMLHttpRequest(), stop = () => x.abort();
+    x.open('GET', url); x.responseType = 'json';
+    x.onload = () => { signal.removeEventListener('abort', stop); x.status === 200 && x.response ? resolve(x.response) : reject(new Error('unavailable')); };
+    x.onerror = x.onabort = () => { signal.removeEventListener('abort', stop); reject(new Error('unavailable')); };
+    signal.addEventListener('abort', stop, { once: true }); x.send();
+  });
 }
 const cityTiles = (() => {
   const group = new THREE.Group(); group.name = 'city-tiles'; city.add(group);
@@ -38,7 +50,7 @@ const cityTiles = (() => {
   function remerge() {
     const kit = TILED_CITIES[s.id];
     kit.materials.forEach((material, k) => {
-      const geos = s.tiles.filter(t => t.state === 'ready' && t.level).map(t => t.cache[t.level][k]).filter(Boolean);
+      const geos = s.tiles.filter(t => (t.state === 'ready' || t.state === 'fallback') && t.level).map(t => t.cache[t.level][k]).filter(Boolean);
       let mesh = s.meshes[k];
       if (!geos.length) { if (mesh) { mesh.geometry.dispose(); group.remove(mesh); s.meshes[k] = null; } return; }
       const geo = concat(geos);
@@ -91,30 +103,45 @@ const cityTiles = (() => {
       tile.items.push(item); s.byId.set(b.id, item); tile.box.union(item.box);
     }
     const [x, y, z] = cameraXYZ(); tile.level = levelFor(tile, x, y, z); build(tile, tile.level); tile.state = 'ready';
-    remerge(); if (s.highlight && s.byId.has(s.highlight) && !s.overlay) drawHighlight();
+  }
+  // A tile that failed twice: if the whole city is already built, its footprints come from the snapshot instead
+  // (near detail, not pickable); if not, skip() lets the whole city draw them. Either way there is no hole.
+  function fallback(tile) {
+    tile.state = 'failed'; if (!s.whole) return false;
+    const kit = TILED_CITIES[s.id], [x0, z0, x1, z1] = tile.bounds, batches = kit.materials.map(() => []);
+    for (const b of s.whole.buildings) {
+      const [x, z] = tileCentroid(b.rings[0]);
+      if (x < x0 || x >= x1 || z < z0 || z >= z1 || kit.replaced(b.rings[0], s.manifest.center, s.offset)) continue;
+      const { style, geo } = kit.near(b, s.offset); batches[style].push(geo);
+    }
+    tile.cache.near = batches.map(parts => parts.length ? mergeCityGeometry(parts) : null); tile.level = 'near'; tile.state = 'fallback';
+    return true;
+  }
+  // Builds the tiles that are in, strictly nearest first: a tile waits for the nearer ones to be built or to fail.
+  function advance() {
+    let changed = false;
+    while (s.next < s.order.length) {
+      const t = s.order[s.next];
+      if (t.state === 'arrived') {
+        try { ingest(t, t.data); } catch (_) { for (const item of t.items) s.byId.delete(item.id); t.items = []; fallback(t); }
+        t.data = null; changed = true;
+      } else if (t.state === 'failed') { if (fallback(t)) changed = true; }
+      else if (t.state !== 'fallback' && t.state !== 'whole') break;
+      s.next++;
+    }
+    if (changed) { remerge(); if (s.highlight && s.byId.has(s.highlight) && !s.overlay) drawHighlight(); }
+    if (s.tiles.some(t => t.state === 'ready')) settle(s.ready, true);
+    if (s.next === s.order.length) { settle(s.ready, s.tiles.some(t => t.state === 'ready')); settle(s.all, true); }
   }
   function load(tile) {
-    const session = s; tile.state = 'load'; session.active++;
-    fetch(`cities/${session.id}/${tile.file}`, { signal: session.abort.signal })
-      .then(r => { if (!r.ok) throw new Error('Tile unavailable'); return r.json(); })
-      .then(data => { if (session === s) ingest(tile, data); })
-      // One more try later; a tile that fails twice stays empty (the whole city has already left its footprints out).
-      .catch(() => { if (session === s && tile.state === 'load') tile.state = tile.retried || session.abort.signal.aborted ? 'failed' : 'wait'; tile.retried = true; })
-      .finally(() => {
-        if (session !== s) return;
-        session.active--;
-        if (session.tiles.some(t => t.state === 'ready')) settle(session.ready, true);
-        schedule();
+    const session = s; tile.state = 'load';
+    tileJSON(`cities/${session.id}/${tile.file}`, session.abort.signal)
+      .then(data => { if (session !== s) return; tile.data = data; tile.state = 'arrived'; advance(); })
+      .catch(() => {
+        if (session !== s || session.abort.signal.aborted) return;
+        if (!tile.retried) { tile.retried = true; load(tile); return; }   // one more try
+        tile.state = 'failed'; advance();
       });
-  }
-  // Nearest to the camera target first; one request until the first tile is in, then a few at a time.
-  function schedule() {
-    const waiting = s.tiles.filter(t => t.state === 'wait');
-    if (!waiting.length && !s.active) { settle(s.ready, s.tiles.some(t => t.state === 'ready')); settle(s.all, true); return; }
-    if (s.abort.signal.aborted) return;
-    const target = cam.target, limit = s.ready.settled ? TILE_REQUESTS : 1;
-    waiting.sort((a, b) => distance(a, target.x, GROUND_Y, target.z) - distance(b, target.x, GROUND_Y, target.z));
-    while (s.active < limit && waiting.length) load(waiting.shift());
   }
   function drawHighlight() {
     if (s.overlay) { s.overlay.geometry.dispose(); group.remove(s.overlay); s.overlay = null; }
@@ -170,20 +197,28 @@ const cityTiles = (() => {
     async open(id, signal) {
       if (!this.covers(id)) return false;
       let manifest;
-      try { const r = await fetch(`cities/${id}/manifest.json`, { signal }); if (!r.ok) return false; manifest = await r.json(); }
+      try { manifest = await tileJSON(`cities/${id}/manifest.json`, signal); }
       catch (_) { return false; }
       if (signal.aborted || manifest.city !== id || !Array.isArray(manifest.tiles) || !manifest.lod || !manifest.pilot) return false;
       this.close();
       const abort = new AbortController(); signal.addEventListener('abort', () => abort.abort(), { once: true });
       const offset = cityPoint(manifest.center, TILED_CITIES[id].view);
-      const session = s = { id, manifest, offset, abort, ready, all: deferred(), active: 0, meshes: [], byId: new Map(), shown: false, highlight: null, overlay: null,
-        tiles: manifest.tiles.filter(t => t.file && t.buildings > 0).map(t => ({ key: t.key, file: t.file, state: 'wait', level: null, items: [], cache: {},
+      const session = s = { id, manifest, offset, abort, ready, all: deferred(), next: 0, order: [], whole: null, meshes: [], byId: new Map(), shown: false, highlight: null, overlay: null,
+        tiles: manifest.tiles.filter(t => t.file && t.buildings > 0).map(t => ({ key: t.key, file: t.file, bounds: t.bounds, state: 'wait', level: null, items: [], cache: {},
           box: new THREE.Box3(new THREE.Vector3(t.bounds[0] + offset[0], GROUND_Y, t.bounds[1] + offset[1]), new THREE.Vector3(t.bounds[2] + offset[0], GROUND_Y, t.bounds[3] + offset[1])) })) };
       // A cancelled load settles its promises, so whoever waits on them goes on (and sees it was cancelled).
       abort.signal.addEventListener('abort', () => { settle(session.ready, session.tiles.some(t => t.state === 'ready')); settle(session.all, false); }, { once: true });
       return true;
     },
-    start() { if (s && !s.started) { s.started = true; s.tiles.forEach(t => { t.box.min.y = t.box.max.y = GROUND_Y; }); schedule(); } },
+    // Requests every tile at once; they are built nearest to the camera target first (advance()).
+    start() {
+      if (!s || s.started) return;
+      s.started = true; const target = cam.target;
+      s.tiles.forEach(t => { t.box.min.y = t.box.max.y = GROUND_Y; });
+      s.order = [...s.tiles].sort((a, b) => distance(a, target.x, GROUND_Y, target.z) - distance(b, target.x, GROUND_Y, target.z));
+      s.order.forEach(load);
+      if (!s.order.length) advance();
+    },
     // Cancels the requests still pending and disposes every geometry of the tiles.
     close() {
       if (!s) return;
@@ -201,12 +236,15 @@ const cityTiles = (() => {
     frames: n => new Promise(done => { let k = 0; const next = () => { if (++k > n) return done(); let fired = false;
       const go = () => { if (!fired) { fired = true; setTimeout(next); } }; requestAnimationFrame(go); setTimeout(go, 250); }; next(); }),
     // For the whole city: leaves out the footprints whose centroid lies in a tile that is shown or still loading.
+    // A tile that has already failed twice is left to the whole city.
     skip(data) {
       if (!s || data.id !== s.id || String(data.center) !== String(s.manifest.center)) return null;
+      s.whole = data;   // a tile that fails from now on is drawn from it (fallback)
+      for (const t of s.tiles) if (t.state === 'failed') t.state = 'whole';   // already failed: the whole city draws it
       const session = s, [x0, z0, x1, z1] = s.manifest.pilot.bounds, size = s.manifest.tileSize, byKey = new Map(s.tiles.map(t => [t.key, t]));
       return b => {
         const [x, z] = tileCentroid(b.rings[0]); if (!(x >= x0 && x < x1 && z >= z0 && z < z1)) return false;
-        const t = byKey.get(`${Math.floor((x - x0) / size)}-${Math.floor((z - z0) / size)}`); return session === s && !!t && t.state !== 'failed';
+        const t = byKey.get(`${Math.floor((x - x0) / size)}-${Math.floor((z - z0) / size)}`); return session === s && !!t && t.state !== 'whole';
       };
     },
     // Called every frame: it only reads the camera position and does nothing until the camera moved TILE_RECHECK_M.
