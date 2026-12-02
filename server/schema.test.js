@@ -88,3 +88,17 @@ test('a database newer than this server is refused, and a failed step leaves the
   assert.equal(old.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE name = 'units_floor_ins'").get().n, 1);   // old triggers back
   assert.equal(old.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
 });
+
+test('F: the upgrade keeps the id counter of units, so the id of a unit deleted before it is never given again', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'schema-')), 'seq.sqlite');
+  const old = new DatabaseSync(file);
+  old.exec(OLD);
+  old.exec(`INSERT INTO buildings (id, city, name, address, floors) VALUES ('osm:w1', 'milan', 'P', 'V', 2);
+    INSERT INTO units (id, building_id, floor, label, kind, area_m2, price_cents, status, updated_at) VALUES (3, 'osm:w1', 0, 'A', 'ufficio', 50, 1, 'libero', 1);
+    INSERT INTO units (id, building_id, floor, label, kind, area_m2, price_cents, status, updated_at) VALUES (20, 'osm:w1', 0, 'B', 'ufficio', 50, 1, 'libero', 1);
+    DELETE FROM units WHERE id = 20;`);
+  old.close();
+  const db = openDb(file);
+  assert.equal(createCatalog(db.raw).createUnit({ buildingId: 'osm:w1', floor: 1, label: 'C', kind: 'ufficio', areaM2: 10 }).id, 21);
+  db.close();
+});
