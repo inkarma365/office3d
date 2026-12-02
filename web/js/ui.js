@@ -42,8 +42,14 @@ function endPtr(e) {
       const row = s && s.on === zoom.on && (s.on.rows || []).find(r => s.y >= r.y0 && s.y < r.y1);
       if (!s) unzoom(); else if (s.on !== zoom.on) zoomTo(s.on); else if (row) openReview(row.m);
     } else if (a) select(a, true); else if (s) zoomTo(s.on);
-    else { const f = floorAt(e.clientX, e.clientY); if (f && (f !== curFloor || viewMode === 'building')) flyToFloor(f.i); else select(null); } }
+    else { const f = floorAt(e.clientX, e.clientY); if (f && (f !== curFloor || viewMode === 'building')) flyToFloor(f.i); else { select(null); cityPick(e.clientX, e.clientY); } } }
   ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null;
+}
+// A click on nothing else: a building of the city that is in the catalogue opens its card (lobby only). One raycast
+// per click, never per pointer move; catalog.js loads after this file, hence the typeof.
+function cityPick(cx, cy) {
+  if (O3D_MODE !== 'lobby' || typeof catalogPick !== 'function') return;
+  const id = cityBuildings.at(cx, cy); if (id) catalogPick(id);
 }
 function dropPtrs() { ptrs.clear(); pinch = null; }
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);

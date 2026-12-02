@@ -37,3 +37,40 @@ test('the rental catalogue lists units and asks Nina about a free one', async ({
   await expect(page.locator('#o3d-chat .from-me')).toHaveCount(0);   // it is not sent
   expect(catalogCalls).toBe(1);
 });
+
+// A click on a building of the city: one in the catalogue opens its card and is marked in yellow; one that is not
+// listed opens nothing.
+test('a click on a building in the city opens its card only when it is in the catalogue', async ({ page, office }) => {
+  test.setTimeout(240_000);
+  const admin = { Authorization: 'Bearer e2e-admin' }, id = 'osm:w435768727';
+  expect((await office.api('POST', '/api/admin/catalog/buildings', { id, city: 'milan', name: 'Residenza Garibaldi', address: 'Corso Fittizio 88', floors: 6 }, admin)).status).toBe(201);
+  await office.api('POST', '/api/admin/catalog/units', { buildingId: id, floor: 2, label: 'U2', kind: 'ufficio', areaM2: 65, priceCents: 265000 }, admin);
+  await page.goto(office.url + '/');
+  await page.waitForFunction(() => typeof cityKey !== 'undefined' && cityKey === 'milan', null, { timeout: 150_000, polling: 250 });
+  await page.evaluate(() => cityTiles.loaded());
+  await page.waitForFunction(() => Math.abs(cam.radius - goal.radius) < .01 && Math.abs(cam.phi - goal.phi) < .001, null, { timeout: 30_000 });
+  // A screen point on the listed building and one on another building, both with nothing in front of the canvas.
+  const at = await page.evaluate(want => {
+    const rect = renderer.domElement.getBoundingClientRect(), found = {};
+    for (let y = 4; y < rect.height && !(found.listed && found.other); y += 8) for (let x = 4; x < rect.width; x += 8) {
+      if (document.elementFromPoint(x, y) !== renderer.domElement) continue;
+      const got = cityBuildings.at(x, y); if (!got) continue;
+      if (got === want) found.listed = found.listed || [x, y]; else found.other = found.other || [x, y];
+    }
+    return found;
+  }, id);
+  expect(at.listed, 'the listed building is in view').toBeTruthy();
+  expect(at.other).toBeTruthy();
+  const tilesMeshes = () => page.evaluate(() => cityTiles.state().meshes);
+  const before = await tilesMeshes();
+
+  await page.mouse.click(...at.other);
+  await page.waitForFunction(() => catState.status === 'ready');
+  await expect(page.locator('#tab-catalog')).toBeHidden();
+  expect(await tilesMeshes()).toBe(before);
+
+  await page.mouse.click(...at.listed);
+  await expect(page.locator('#tab-catalog')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Residenza Garibaldi/ })).toHaveAttribute('aria-expanded', 'true');
+  await expect.poll(tilesMeshes).toBe(before + 1);   // the yellow shell around the building
+});

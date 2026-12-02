@@ -69,6 +69,7 @@ async function catLoad() {
     catState.data = data; catState.status = 'ready';
   } catch (_) { catState.status = 'error'; }
   catRender();
+  if (catState.pick) { const id = catState.pick; catState.pick = null; if (catState.status === 'ready' && catListed(id)) openCatalogBuilding(id); }
   if (catState.status === 'ready' && catState.pending) { const id = catState.pending; catState.pending = null; openCatalogBuilding(id); }
 }
 // layout() calls this whenever the panel, its tab or the window changes: the one place that knows if the tab can be seen.
@@ -96,10 +97,20 @@ function openCatalogBuilding(id) {
   if (!panelOpen()) setPanelOpen(true);
   if ($('#tab-catalog').hidden) tab.click();
   if (catState.status !== 'ready') { catState.pending = id; if (catState.status === 'error') { catState.status = 'idle'; catLoad(); } return; }
-  if (!catState.data.buildings.some(b => b.id === id)) return;
+  if (!catListed(id)) return;
   catSetOpen(id);
   const el = $('#cat-list').querySelector(`.cat-building[data-id="${CSS.escape(id)}"]`);
   if (el) el.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+}
+const catListed = id => catState.data.buildings.some(b => b.id === id);
+// A click on a building in the city (ui.js): open its card only if it is in the catalogue. Before the list is in,
+// it is loaded without opening the panel, so a building that is not listed never opens anything.
+function catalogPick(id) {
+  if (O3D_MODE !== 'lobby') return;
+  if (catState.status === 'ready') { if (catListed(id)) openCatalogBuilding(id); return; }
+  catState.pick = id;
+  if (catState.status === 'error') catState.status = 'idle';
+  catLoad();
 }
 function catAsk(buildingId, unitId) {
   const b = catState.data.buildings.find(x => x.id === buildingId), u = b && b.units.find(x => x.id === unitId); if (!u) return;
