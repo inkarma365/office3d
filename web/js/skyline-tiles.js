@@ -98,7 +98,7 @@ const cityTiles = (() => {
       const parts = [b.rings, ...(b.more || [])].filter(rings => Array.isArray(rings) && rings.every(ok) && !kit.replaced(rings[0], s.manifest.center, s.offset))
         .map(rings => ({ h: b.h, heightSource: b.heightSource, rings }));
       if (!parts.length) continue;   // a landmark, the monument or the office stands here: it replaces the footprint
-      const item = { id: b.id, tile: tile.key, heightSource: b.heightSource, parts, box: new THREE.Box3() };
+      const item = { id: b.id, tile: tile.key, heightSource: b.heightSource, address: typeof b.a === 'string' ? b.a : null, parts, box: new THREE.Box3() };
       for (const part of parts) {
         part.height = milanProfile(part).height;
         part.world = part.rings.map(r => r.map(([x, z]) => [x + s.offset[0], z + s.offset[1]]));
@@ -215,6 +215,16 @@ const cityTiles = (() => {
     } finally { raycaster.far = Infinity; }
   }
 
+  // The streets of a manifest that look valid; a broken entry is left out, never drawn half.
+  function streetsOf(manifest) {
+    const ok = st => st && typeof st.id === 'string' && typeof st.name === 'string' && Array.isArray(st.line) && st.line.every(p => Array.isArray(p) && p.length === 2 && p.every(Number.isFinite))
+      && Array.isArray(st.buildings) && st.buildings.every(b => b && typeof b.id === 'string');
+    return (Array.isArray(manifest.streets) ? manifest.streets.filter(ok) : []).map(st => ({ ...st, width: st.width > 0 ? st.width : 9 }));
+  }
+  function onStreet(id) {
+    for (const st of s.streets) { const b = st.buildings.find(x => x.id === id); if (b) return { id: st.id, name: st.name, side: b.side, order: b.order }; }
+    return null;
+  }
   return {
     covers: id => settings.on && Object.hasOwn(TILED_CITIES, id),
     // Reads the manifest. The tiles start loading with start(), once the street level of the city is set.
@@ -228,7 +238,7 @@ const cityTiles = (() => {
       const abort = new AbortController(); signal.addEventListener('abort', () => abort.abort(), { once: true });
       const offset = cityPoint(manifest.center, TILED_CITIES[id].view);
       none = false;
-      const session = s = { id, manifest, offset, abort, ready, all: deferred(), next: 0, order: [], whole: null, meshes: [], byId: new Map(), shown: false, highlight: wanted, overlay: null,
+      const session = s = { id, manifest, offset, abort, ready, all: deferred(), next: 0, order: [], whole: null, meshes: [], byId: new Map(), shown: false, highlight: wanted, overlay: null, street: null, streets: streetsOf(manifest),
         tiles: manifest.tiles.filter(t => t.file && t.buildings > 0).map(t => ({ key: t.key, file: t.file, bounds: t.bounds, state: 'wait', level: null, items: [], cache: {},
           box: new THREE.Box3(new THREE.Vector3(t.bounds[0] + offset[0], GROUND_Y, t.bounds[1] + offset[1]), new THREE.Vector3(t.bounds[2] + offset[0], GROUND_Y, t.bounds[3] + offset[1])) })) };
       // A cancelled load settles its promises, so whoever waits on them goes on (and sees it was cancelled).
@@ -309,7 +319,11 @@ const cityTiles = (() => {
     },
     info(id) {
       const item = s && s.byId.get(id); if (!item) return null;
-      return { id: item.id, h: item.h, heightSource: item.heightSource, levels: item.levels, center: { ...item.center }, tile: item.tile };
+      return { id: item.id, h: item.h, heightSource: item.heightSource, levels: item.levels, center: { ...item.center }, tile: item.tile, address: item.address, street: onStreet(id) };
+    },
+    street(id) {
+      const st = s && s.streets.find(x => x.id === id); if (!st) return null;
+      return { id: st.id, name: st.name, line: st.line.map(([x, z]) => [x + s.offset[0], z + s.offset[1]]), buildings: [...st.buildings].sort((a, b) => a.order - b.order).map(b => b.id) };
     },
     highlight(id) { wanted = id || null; if (!s) return false; s.highlight = wanted; drawHighlight(); return !!s.overlay; },
     ids: () => s ? [...s.byId.keys()] : [],
@@ -322,10 +336,18 @@ const cityTiles = (() => {
 //                                       office or a landmark is nearer on that line; see-through glass does not
 //                                       count). Test it on a click,
 //                                       not on every pointer move: tile boxes first, then a few footprints.
-//   cityBuildings.info(id)              { id, h, heightSource, levels, center: { x, z }, tile } or null. h is the
-//                                       height drawn, in metres (heightSource "default": an estimate, not map data);
-//                                       levels is the floor count estimated from h (3.2 m a floor, at least 1);
-//                                       center is in scene coordinates; tile is the key of its tile.
+//   cityBuildings.info(id)              { id, h, heightSource, levels, center: { x, z }, tile, address, street } or
+//                                       null. h is the height drawn, in metres (heightSource "default": an estimate,
+//                                       not map data); levels is the floor count estimated from h (3.2 m a floor, at
+//                                       least 1); center is in scene coordinates; tile is the key of its tile.
+//                                       address is the real address ("Via Torino 20"), the street name alone when
+//                                       its number is not known, or null off the mapped streets. street is
+//                                       { id, name, side: "L"|"R" (walking away from the Duomo), order (1 = nearest
+//                                       the Duomo) } or null.
+//   cityBuildings.street(id)            { id, name, line: [[x, z], ...] in scene coordinates, buildings: [ids from
+//                                       the Duomo end] } or null; for example cityBuildings.street('via-torino').
+//                                       It lists every building of the street, also one whose tile is not in yet.
+//                                       The street itself is drawn as one flat strip (one draw call).
 //   cityBuildings.highlight(id)         marks that building with a see-through yellow shell (null clears). One draw
 //                                       call in all; it stays through a change of level of detail. Asked before
 //                                       the building's tile is in (or in another city), it is kept and drawn as
@@ -338,6 +360,7 @@ const cityTiles = (() => {
 const cityBuildings = {
   at: (clientX, clientY) => cityTiles.at(clientX, clientY),
   info: id => cityTiles.info(id),
+  street: id => cityTiles.street(id),
   highlight: id => cityTiles.highlight(id),
   ids: () => cityTiles.ids(),
   whenReady: () => cityTiles.whenReady(),
