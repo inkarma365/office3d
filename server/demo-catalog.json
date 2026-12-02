@@ -1,0 +1,73 @@
+{
+  "city": "milan",
+  "buildings": [
+    {
+      "id": "osm:w435768728",
+      "name": "Palazzo Aurora",
+      "address": "Via dell’Esempio 10",
+      "floors": 5,
+      "units": [
+        { "floor": 0, "code": "N1", "kind": "negozio", "sqm": 85, "status": "affittato", "tenant": "Caffè Luna", "robot": "orbita", "rentKarma": null, "priceCents": 520000 },
+        { "floor": 0, "code": "N2", "kind": "negozio", "sqm": 60, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 410000 },
+        { "floor": 1, "code": "U1", "kind": "ufficio", "sqm": 120, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 380000 },
+        { "floor": 2, "code": "U2", "kind": "ufficio", "sqm": 95, "status": "riservato", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 310000 },
+        { "floor": 3, "code": "U3", "kind": "ufficio", "sqm": 140, "status": "affittato", "tenant": "Studio Verde", "robot": "prisma", "rentKarma": null, "priceCents": 450000 }
+      ]
+    },
+    {
+      "id": "osm:w501465867",
+      "name": "Torre Navigli",
+      "address": "Alzaia Immaginaria 4",
+      "floors": 8,
+      "units": [
+        { "floor": 0, "code": "N1", "kind": "negozio", "sqm": 70, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 480000 },
+        { "floor": 1, "code": "U1", "kind": "ufficio", "sqm": 200, "status": "affittato", "tenant": "Pixel Forge", "robot": "modulo", "rentKarma": null, "priceCents": 720000 },
+        { "floor": 2, "code": "U2", "kind": "ufficio", "sqm": 200, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 730000 },
+        { "floor": 4, "code": "U3", "kind": "ufficio", "sqm": 110, "status": "riservato", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 410000 },
+        { "floor": 6, "code": "U4", "kind": "ufficio", "sqm": 90, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 350000 },
+        { "floor": 7, "code": "U5", "kind": "ufficio", "sqm": 250, "status": "affittato", "tenant": "Nord Ovest Legal", "robot": "tall", "rentKarma": null, "priceCents": 990000 }
+      ]
+    },
+    {
+      "id": "osm:r6462575",
+      "name": "Casa Mercanti",
+      "address": "Piazza di Prova 2",
+      "floors": 6,
+      "units": [
+        { "floor": 0, "code": "N1", "kind": "negozio", "sqm": 45, "status": "affittato", "tenant": "Libreria Tre Stelle", "robot": "round", "rentKarma": null, "priceCents": 390000 },
+        { "floor": 0, "code": "N2", "kind": "negozio", "sqm": 50, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 400000 },
+        { "floor": 0, "code": "N3", "kind": "negozio", "sqm": 38, "status": "riservato", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 330000 },
+        { "floor": 1, "code": "U1", "kind": "ufficio", "sqm": 75, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 270000 },
+        { "floor": 2, "code": "U2", "kind": "ufficio", "sqm": 80, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 280000 },
+        { "floor": 3, "code": "U3", "kind": "ufficio", "sqm": 160, "status": "affittato", "tenant": "Atelier Rosa", "robot": "compact", "rentKarma": null, "priceCents": 520000 },
+        { "floor": 3, "code": "U4", "kind": "ufficio", "sqm": 55, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 210000 }
+      ]
+    },
+    {
+      "id": "osm:w435768727",
+      "name": "Residenza Garibaldi",
+      "address": "Corso Fittizio 88",
+      "floors": 6,
+      "units": [
+        { "floor": 0, "code": "N1", "kind": "negozio", "sqm": 120, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 850000 },
+        { "floor": 1, "code": "U1", "kind": "ufficio", "sqm": 65, "status": "riservato", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 260000 },
+        { "floor": 2, "code": "U2", "kind": "ufficio", "sqm": 65, "status": "affittato", "tenant": "Bottega Digitale", "robot": "orbita", "rentKarma": null, "priceCents": 265000 },
+        { "floor": 5, "code": "U3", "kind": "ufficio", "sqm": 180, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 640000 }
+      ]
+    },
+    {
+      "id": "osm:r7182751",
+      "name": "Officine Isola",
+      "address": "Via Segnaposto 21",
+      "floors": 8,
+      "units": [
+        { "floor": 0, "code": "N1", "kind": "negozio", "sqm": 90, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 560000 },
+        { "floor": 0, "code": "N2", "kind": "negozio", "sqm": 75, "status": "affittato", "tenant": "Forno Nuovo", "robot": "prisma", "rentKarma": null, "priceCents": 470000 },
+        { "floor": 1, "code": "U1", "kind": "ufficio", "sqm": 100, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 330000 },
+        { "floor": 2, "code": "U2", "kind": "ufficio", "sqm": 100, "status": "riservato", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 340000 },
+        { "floor": 2, "code": "U3", "kind": "ufficio", "sqm": 130, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 430000 },
+        { "floor": 2, "code": "U4", "kind": "ufficio", "sqm": 60, "status": "affittato", "tenant": "Studio Tre", "robot": "modulo", "rentKarma": null, "priceCents": 230000 }
+      ]
+    }
+  ]
+}

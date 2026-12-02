@@ -4,7 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { CATALOG_SCHEMA } from './catalog.js';
+import { migrate } from './schema.js';
 
 export const hashToken = t => crypto.createHash('sha256').update(String(t)).digest('hex');
 export const newId = (bytes = 16) => crypto.randomBytes(bytes).toString('base64url');
@@ -16,30 +16,8 @@ export function openDb(file) {
     PRAGMA journal_mode = WAL;
     PRAGMA busy_timeout = 3000;
     PRAGMA foreign_keys = ON;
-    CREATE TABLE IF NOT EXISTS sessions (
-      id TEXT PRIMARY KEY,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      client_name TEXT, company TEXT, email TEXT,
-      project TEXT NOT NULL,
-      brief TEXT NOT NULL,              -- JSON: what the client asked for
-      viewer_hash TEXT NOT NULL,        -- sha256 of the token in the client's link
-      orch_hash TEXT NOT NULL,          -- sha256 of the token the orchestrator posts events with
-      stage TEXT NOT NULL DEFAULT 'brief',
-      state TEXT                        -- JSON: the office (sessions + recent events)
-    );
-    CREATE TABLE IF NOT EXISTS chats (
-      id TEXT PRIMARY KEY,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      ip_hash TEXT NOT NULL,
-      messages TEXT NOT NULL,           -- JSON: [{role, content}]
-      turns INTEGER NOT NULL DEFAULT 0,
-      session_id TEXT
-    );
-    CREATE INDEX IF NOT EXISTS chats_ip ON chats(ip_hash, created_at);
   `);
-  db.exec(CATALOG_SCHEMA);
+  migrate(db);                                                       // tables, triggers and upgrades: server/schema.js
 
   const q = {
     insertSession: db.prepare(`INSERT INTO sessions (id, created_at, updated_at, client_name, company, email, project, brief, viewer_hash, orch_hash, stage, state)

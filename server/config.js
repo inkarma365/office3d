@@ -17,6 +17,13 @@ export function loadEnvFile(file = path.join(ROOT, '.env')) {
 
 export function config(env = process.env) {
   const num = (k, d) => Number.isFinite(Number(env[k])) && env[k] !== '' && env[k] !== undefined ? Number(env[k]) : d;
+  // Karma settings are whole numbers; a wrong value stops the start instead of turning into a surprise.
+  const int = (k, d, min, max) => {
+    if (env[k] === undefined || env[k] === '') return d;
+    const v = Number(env[k]);
+    if (!Number.isSafeInteger(v) || v < min || v > max) throw new Error(`${k}: serve un numero intero tra ${min} e ${max}.`);
+    return v;
+  };
   const publicUrl = (env.PUBLIC_URL || `http://127.0.0.1:${num('PORT', 3047)}`).replace(/\/$/, '');
   return {
     port: num('PORT', 3047),
@@ -28,6 +35,12 @@ export function config(env = process.env) {
     adminToken: env.ADMIN_TOKEN || '',
     catalogDemoSeed: env.CATALOG_DEMO_SEED === '1',   // fills an empty catalogue with the demo listing
     trustProxy: env.TRUST_PROXY !== '0',
+    karma: {
+      welcome: int('KARMA_WELCOME', 2000, 0, 1_000_000),               // once per office, when its wallet is created
+      periodDays: int('KARMA_RENT_PERIOD_DAYS', 30, 1, 365),
+      maxLeases: int('KARMA_MAX_LEASES', 3, 1, 100),                  // live leases per office
+      renewMinutes: int('KARMA_RENEW_MINUTES', 10, 1, 1440),          // how often the renewal job runs
+    },
     openrouter: {
       key: env.OPENROUTER_API_KEY || '',
       model: env.OPENROUTER_MODEL || 'anthropic/claude-sonnet-5.5',

@@ -1,0 +1,296 @@
+// The database schema, as numbered steps. `PRAGMA user_version` says which steps a database already has, so each
+// step runs once, in order, inside one transaction. A database made by an older server (version 0) is upgraded in
+// place; `sessions` and `chats` are never dropped or rewritten.
+//
+// Step 1 is the schema that `main` shipped before Karma (it only uses IF NOT EXISTS, so it is a no-op on such a
+// database and creates it on an empty one). Never edit step 1: a test builds that old schema by hand and upgrades it.
+// Step 2 adds Karma: wallets, the ledger, leases, and the rent price of each unit.
+import { ROBOT_MODELS, KINDS, STATUSES, rentKarmaFor } from './catalog.js';
+import { LEASE_STATES, END_REASONS, ACTORS, MAX_AMOUNT, MINT, TREASURY } from './karma.js';
+
+const list = a => a.map(x => `'${x}'`).join(',');
+
+const STEP_1 = `
+  CREATE TABLE IF NOT EXISTS sessions (
+    id TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    client_name TEXT, company TEXT, email TEXT,
+    project TEXT NOT NULL,
+    brief TEXT NOT NULL,              -- JSON: what the client asked for
+    viewer_hash TEXT NOT NULL,        -- sha256 of the token in the client's link
+    orch_hash TEXT NOT NULL,          -- sha256 of the token the orchestrator posts events with
+    stage TEXT NOT NULL DEFAULT 'brief',
+    state TEXT                        -- JSON: the office (sessions + recent events)
+  );
+  CREATE TABLE IF NOT EXISTS chats (
+    id TEXT PRIMARY KEY,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    ip_hash TEXT NOT NULL,
+    messages TEXT NOT NULL,           -- JSON: [{role, content}]
+    turns INTEGER NOT NULL DEFAULT 0,
+    session_id TEXT
+  );
+  CREATE INDEX IF NOT EXISTS chats_ip ON chats(ip_hash, created_at);
+  CREATE TABLE IF NOT EXISTS buildings (
+    id TEXT PRIMARY KEY CHECK (id GLOB '[a-z0-9]*:?*' AND id NOT GLOB '*[^a-zA-Z0-9:_-]*' AND length(id) <= 81),
+    city TEXT NOT NULL CHECK (length(city) BETWEEN 2 AND 30),
+    name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+    address TEXT NOT NULL CHECK (length(address) BETWEEN 1 AND 120),
+    floors INTEGER NOT NULL CHECK (floors BETWEEN 1 AND 200)
+  );
+  CREATE TABLE IF NOT EXISTS units (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    building_id TEXT NOT NULL REFERENCES buildings(id),
+    floor INTEGER NOT NULL CHECK (floor >= 0),
+    label TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND 30),
+    kind TEXT NOT NULL CHECK (kind IN ('ufficio','negozio')),
+    area_m2 INTEGER NOT NULL CHECK (area_m2 > 0),
+    price_cents INTEGER NOT NULL CHECK (price_cents > 0),
+    status TEXT NOT NULL DEFAULT 'libero' CHECK (status IN ('libero','riservato','affittato')),
+    tenant_name TEXT CHECK (tenant_name IS NULL OR length(tenant_name) BETWEEN 1 AND 60),
+    tenant_avatar TEXT CHECK (tenant_avatar IS NULL OR tenant_avatar IN ('round','tall','compact','orbita','prisma','modulo')),
+    updated_at INTEGER NOT NULL,
+    UNIQUE (building_id, label),
+    CHECK ((status = 'affittato') = (tenant_name IS NOT NULL AND tenant_avatar IS NOT NULL)),
+    CHECK ((tenant_name IS NULL) = (tenant_avatar IS NULL))
+  );
+  CREATE TRIGGER IF NOT EXISTS units_floor_ins BEFORE INSERT ON units
+    WHEN NEW.floor >= (SELECT floors FROM buildings WHERE id = NEW.building_id)
+    BEGIN SELECT RAISE(ABORT, 'floor out of range'); END;
+  CREATE TRIGGER IF NOT EXISTS units_floor_upd BEFORE UPDATE OF floor, building_id ON units
+    WHEN NEW.floor >= (SELECT floors FROM buildings WHERE id = NEW.building_id)
+    BEGIN SELECT RAISE(ABORT, 'floor out of range'); END;
+  CREATE TRIGGER IF NOT EXISTS buildings_floors_upd BEFORE UPDATE OF floors ON buildings
+    WHEN EXISTS (SELECT 1 FROM units WHERE building_id = OLD.id AND floor >= NEW.floors)
+    BEGIN SELECT RAISE(ABORT, 'units above the new top floor'); END;
+  CREATE TRIGGER IF NOT EXISTS units_status_flow BEFORE UPDATE OF status ON units
+    WHEN NEW.status <> OLD.status AND NOT (
+      (OLD.status = 'libero' AND NEW.status = 'riservato') OR (OLD.status = 'riservato' AND NEW.status IN ('libero', 'affittato')) OR
+      (OLD.status = 'affittato' AND NEW.status = 'libero'))
+    BEGIN SELECT RAISE(ABORT, 'status change not allowed'); END;
+`;
+
+const int = col => `typeof(${col}) = 'integer'`;
+const oneWord = (col, max) => `${col} GLOB '[a-z]*' AND ${col} NOT GLOB '*[^a-z_]*' AND length(${col}) <= ${max}`;
+const treasury = `(SELECT id FROM wallets WHERE owner_kind = 'system' AND owner_id = '${TREASURY}')`;
+const mint = `(SELECT id FROM wallets WHERE owner_kind = 'system' AND owner_id = '${MINT}')`;
+
+// The rules SQLite can hold by itself. The comment block at the top of karma.js lists them in words.
+const STEP_2_TABLES = `
+  -- Units get the rent in Karma and the lease that holds them; the euro price stays for later and may be empty.
+  CREATE TABLE units_new (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    building_id TEXT NOT NULL REFERENCES buildings(id),
+    floor INTEGER NOT NULL CHECK (floor >= 0),
+    label TEXT NOT NULL CHECK (length(label) BETWEEN 1 AND 30),
+    kind TEXT NOT NULL CHECK (kind IN (${list(KINDS)})),
+    area_m2 INTEGER NOT NULL CHECK (area_m2 > 0),
+    price_cents INTEGER CHECK (price_cents IS NULL OR price_cents > 0),
+    rent_karma INTEGER NOT NULL CHECK (${int('rent_karma')} AND rent_karma BETWEEN 1 AND ${MAX_AMOUNT}),
+    status TEXT NOT NULL DEFAULT 'libero' CHECK (status IN (${list(STATUSES)})),
+    tenant_name TEXT CHECK (tenant_name IS NULL OR length(tenant_name) BETWEEN 1 AND 60),
+    tenant_avatar TEXT CHECK (tenant_avatar IS NULL OR tenant_avatar IN (${list(ROBOT_MODELS)})),
+    lease_id INTEGER REFERENCES leases(id),
+    updated_at INTEGER NOT NULL,
+    UNIQUE (building_id, label),
+    CHECK ((status = 'affittato') = (tenant_name IS NOT NULL AND tenant_avatar IS NOT NULL)),
+    CHECK ((tenant_name IS NULL) = (tenant_avatar IS NULL)),
+    CHECK (lease_id IS NULL OR status = 'affittato')
+  );
+
+  CREATE TABLE wallets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_kind TEXT NOT NULL CHECK (${oneWord('owner_kind', 20)}),
+    owner_id TEXT NOT NULL CHECK (length(owner_id) BETWEEN 1 AND 80),
+    balance INTEGER NOT NULL DEFAULT 0 CHECK (${int('balance')}),
+    created_at INTEGER NOT NULL,
+    UNIQUE (owner_kind, owner_id),
+    -- The mint is the only wallet below zero (it shows the Karma in circulation); every other one is never below zero.
+    CHECK (CASE WHEN owner_kind = 'system' AND owner_id = '${MINT}' THEN balance <= 0 ELSE balance >= 0 END)
+  );
+
+  CREATE TABLE ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at INTEGER NOT NULL CHECK (${int('at')}),
+    from_wallet INTEGER NOT NULL REFERENCES wallets(id),
+    to_wallet INTEGER NOT NULL REFERENCES wallets(id),
+    amount INTEGER NOT NULL CHECK (${int('amount')} AND amount BETWEEN 1 AND ${MAX_AMOUNT}),
+    kind TEXT NOT NULL CHECK (${oneWord('kind', 24)}),
+    lease_id INTEGER REFERENCES leases(id),
+    period INTEGER CHECK (period IS NULL OR (${int('period')} AND period >= 1)),
+    unit_id INTEGER,
+    note TEXT CHECK (note IS NULL OR length(note) <= 200),
+    idem_key TEXT NOT NULL UNIQUE CHECK (length(idem_key) BETWEEN 1 AND 200),
+    actor TEXT NOT NULL CHECK (actor IN (${list(ACTORS)})),
+    CHECK (from_wallet <> to_wallet),
+    CHECK ((kind = 'rent') = (period IS NOT NULL)),
+    CHECK (kind NOT IN ('rent', 'refund') OR lease_id IS NOT NULL)
+  );
+  CREATE INDEX ledger_from ON ledger(from_wallet, id);
+  CREATE INDEX ledger_to ON ledger(to_wallet, id);
+  -- One rent payment per lease and period, whatever the idempotency key says.
+  CREATE UNIQUE INDEX ledger_rent_once ON ledger(lease_id, period) WHERE kind = 'rent';
+
+  CREATE TABLE leases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    unit_id INTEGER NOT NULL,                 -- no foreign key: an ended lease outlives a deleted unit, as history
+    building_id TEXT NOT NULL,
+    unit_label TEXT NOT NULL,
+    office_id TEXT NOT NULL REFERENCES sessions(id),
+    wallet_id INTEGER NOT NULL REFERENCES wallets(id),
+    tenant_name TEXT NOT NULL CHECK (length(tenant_name) BETWEEN 2 AND 40),
+    robot TEXT NOT NULL CHECK (robot IN (${list(ROBOT_MODELS)})),
+    rent_karma INTEGER NOT NULL CHECK (${int('rent_karma')} AND rent_karma BETWEEN 1 AND ${MAX_AMOUNT}),
+    period_ms INTEGER NOT NULL CHECK (${int('period_ms')} AND period_ms > 0),
+    started_at INTEGER NOT NULL CHECK (${int('started_at')}),
+    periods_paid INTEGER NOT NULL DEFAULT 0 CHECK (${int('periods_paid')} AND periods_paid >= 0),
+    paid_until INTEGER NOT NULL,
+    state TEXT NOT NULL DEFAULT 'active' CHECK (state IN (${list(LEASE_STATES)})),
+    ended_at INTEGER,
+    end_reason TEXT CHECK (end_reason IS NULL OR end_reason IN (${list(END_REASONS)})),
+    idem_key TEXT NOT NULL UNIQUE,
+    actor TEXT NOT NULL CHECK (actor IN ('orchestrator', 'visitor')),
+    CHECK (paid_until = started_at + periods_paid * period_ms),
+    CHECK ((state = 'ended') = (ended_at IS NOT NULL)),
+    CHECK ((state = 'ended') = (end_reason IS NOT NULL))
+  );
+  CREATE UNIQUE INDEX leases_live_unit ON leases(unit_id) WHERE state <> 'ended';
+  CREATE INDEX leases_office ON leases(office_id, state);
+  CREATE INDEX leases_due ON leases(paid_until) WHERE state <> 'ended';
+`;
+
+const STEP_2_TRIGGERS = `
+  -- Catalogue rules of step 1, again (dropping the old units table took its triggers with it).
+  CREATE TRIGGER units_floor_ins BEFORE INSERT ON units
+    WHEN NEW.floor >= (SELECT floors FROM buildings WHERE id = NEW.building_id)
+    BEGIN SELECT RAISE(ABORT, 'floor out of range'); END;
+  CREATE TRIGGER units_floor_upd BEFORE UPDATE OF floor, building_id ON units
+    WHEN NEW.floor >= (SELECT floors FROM buildings WHERE id = NEW.building_id)
+    BEGIN SELECT RAISE(ABORT, 'floor out of range'); END;
+  CREATE TRIGGER buildings_floors_upd BEFORE UPDATE OF floors ON buildings
+    WHEN EXISTS (SELECT 1 FROM units WHERE building_id = OLD.id AND floor >= NEW.floors)
+    BEGIN SELECT RAISE(ABORT, 'units above the new top floor'); END;
+  -- libero -> affittato only by a lease (the admin goes through riservato).
+  CREATE TRIGGER units_status_flow BEFORE UPDATE OF status ON units
+    WHEN NEW.status <> OLD.status AND NOT (
+      (OLD.status = 'libero' AND NEW.status = 'riservato') OR (OLD.status = 'riservato' AND NEW.status IN ('libero', 'affittato')) OR
+      (OLD.status = 'affittato' AND NEW.status = 'libero') OR (OLD.status = 'libero' AND NEW.status = 'affittato' AND NEW.lease_id IS NOT NULL))
+    BEGIN SELECT RAISE(ABORT, 'status change not allowed'); END;
+  -- A unit held by a live lease keeps its status, tenant and lease until the lease ends.
+  CREATE TRIGGER units_lease_guard BEFORE UPDATE ON units
+    WHEN (OLD.lease_id IS NOT NULL AND (SELECT state FROM leases WHERE id = OLD.lease_id) <> 'ended'
+          AND (NEW.lease_id IS NOT OLD.lease_id OR NEW.status <> 'affittato' OR NEW.tenant_name IS NOT OLD.tenant_name OR NEW.tenant_avatar IS NOT OLD.tenant_avatar))
+      OR (NEW.lease_id IS NOT NULL AND NEW.lease_id IS NOT OLD.lease_id AND NOT EXISTS (
+          SELECT 1 FROM leases l WHERE l.id = NEW.lease_id AND l.unit_id = NEW.id AND l.state = 'active'
+            AND l.tenant_name = NEW.tenant_name AND l.robot = NEW.tenant_avatar))
+    BEGIN SELECT RAISE(ABORT, 'lease: unit is leased'); END;
+  CREATE TRIGGER units_lease_insert BEFORE INSERT ON units WHEN NEW.lease_id IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'lease: unit is leased'); END;
+  CREATE TRIGGER units_lease_delete BEFORE DELETE ON units WHEN OLD.lease_id IS NOT NULL
+    BEGIN SELECT RAISE(ABORT, 'lease: unit is leased'); END;
+
+  -- Wallets: start at zero, keep their owner, are never deleted, and the balance is always the sum of the ledger.
+  CREATE TRIGGER wallets_start_empty BEFORE INSERT ON wallets WHEN NEW.balance IS NOT 0
+    BEGIN SELECT RAISE(ABORT, 'karma: a wallet starts empty'); END;
+  CREATE TRIGGER wallets_keep_owner BEFORE UPDATE OF id, owner_kind, owner_id, created_at ON wallets
+    BEGIN SELECT RAISE(ABORT, 'karma: a wallet keeps its owner'); END;
+  CREATE TRIGGER wallets_no_delete BEFORE DELETE ON wallets
+    BEGIN SELECT RAISE(ABORT, 'karma: wallets are never deleted'); END;
+  CREATE TRIGGER wallets_balance_is_ledger BEFORE UPDATE OF balance ON wallets
+    WHEN NEW.balance IS NOT (SELECT COALESCE(SUM(amount), 0) FROM ledger WHERE to_wallet = NEW.id)
+                          - (SELECT COALESCE(SUM(amount), 0) FROM ledger WHERE from_wallet = NEW.id)
+    BEGIN SELECT RAISE(ABORT, 'karma: the balance must equal the ledger'); END;
+
+  -- Ledger: append only. Each row moves the two balances; a rent row also pays the next period of its lease.
+  CREATE TRIGGER ledger_no_update BEFORE UPDATE ON ledger BEGIN SELECT RAISE(ABORT, 'karma: the ledger is append only'); END;
+  CREATE TRIGGER ledger_no_delete BEFORE DELETE ON ledger BEGIN SELECT RAISE(ABORT, 'karma: the ledger is append only'); END;
+  CREATE TRIGGER ledger_mint_grants BEFORE INSERT ON ledger
+    WHEN (NEW.from_wallet = ${mint}) IS NOT (NEW.kind = 'grant') OR NEW.to_wallet = ${mint}
+    BEGIN SELECT RAISE(ABORT, 'karma: only the mint makes grants'); END;
+  CREATE TRIGGER ledger_rent_rules BEFORE INSERT ON ledger
+    WHEN NEW.kind = 'rent' AND NOT EXISTS (
+      SELECT 1 FROM leases l WHERE l.id = NEW.lease_id AND l.state = 'active' AND NEW.period = l.periods_paid + 1
+        AND NEW.from_wallet = l.wallet_id AND NEW.to_wallet = ${treasury} AND NEW.amount = l.rent_karma AND NEW.unit_id IS l.unit_id)
+    BEGIN SELECT RAISE(ABORT, 'karma: the rent does not match its lease'); END;
+  CREATE TRIGGER ledger_apply AFTER INSERT ON ledger BEGIN
+    UPDATE wallets SET balance = balance - NEW.amount WHERE id = NEW.from_wallet;
+    UPDATE wallets SET balance = balance + NEW.amount WHERE id = NEW.to_wallet;
+    UPDATE leases SET periods_paid = periods_paid + 1, paid_until = paid_until + period_ms WHERE NEW.kind = 'rent' AND id = NEW.lease_id;
+  END;
+
+  -- Leases: born active on a free unit, with nothing paid yet (the first rent row in the same transaction pays it).
+  CREATE TRIGGER leases_born BEFORE INSERT ON leases
+    WHEN NEW.state IS NOT 'active' OR NEW.periods_paid IS NOT 0
+      OR NOT EXISTS (SELECT 1 FROM wallets WHERE id = NEW.wallet_id AND owner_kind = 'office' AND owner_id = NEW.office_id)
+    BEGIN SELECT RAISE(ABORT, 'lease: a lease starts active and unpaid, from the office wallet'); END;
+  CREATE TRIGGER leases_unit_free BEFORE INSERT ON leases
+    WHEN NOT EXISTS (SELECT 1 FROM units WHERE id = NEW.unit_id AND status = 'libero' AND lease_id IS NULL
+                       AND building_id = NEW.building_id AND label = NEW.unit_label AND rent_karma = NEW.rent_karma)
+    BEGIN SELECT RAISE(ABORT, 'lease: unit not free'); END;
+  CREATE TRIGGER leases_take_unit AFTER INSERT ON leases BEGIN
+    UPDATE units SET status = 'affittato', tenant_name = NEW.tenant_name, tenant_avatar = NEW.robot, lease_id = NEW.id, updated_at = NEW.started_at
+      WHERE id = NEW.unit_id;
+  END;
+  -- What a lease may change: state forward only (active -> ending -> ended, or active -> ended), one paid period at
+  -- a time and only with its rent row in the ledger. Everything else is fixed, and an ended lease is fixed entirely.
+  CREATE TRIGGER leases_fixed BEFORE UPDATE ON leases
+    WHEN OLD.state = 'ended'
+      OR NEW.id IS NOT OLD.id OR NEW.unit_id IS NOT OLD.unit_id OR NEW.building_id IS NOT OLD.building_id OR NEW.unit_label IS NOT OLD.unit_label
+      OR NEW.office_id IS NOT OLD.office_id OR NEW.wallet_id IS NOT OLD.wallet_id OR NEW.tenant_name IS NOT OLD.tenant_name
+      OR NEW.robot IS NOT OLD.robot OR NEW.rent_karma IS NOT OLD.rent_karma OR NEW.period_ms IS NOT OLD.period_ms
+      OR NEW.started_at IS NOT OLD.started_at OR NEW.idem_key IS NOT OLD.idem_key OR NEW.actor IS NOT OLD.actor
+      OR NOT (NEW.periods_paid = OLD.periods_paid OR (NEW.periods_paid = OLD.periods_paid + 1 AND OLD.state = 'active'
+              AND NEW.periods_paid = (SELECT COUNT(*) FROM ledger WHERE kind = 'rent' AND lease_id = OLD.id)))
+      OR NOT (NEW.state = OLD.state OR (OLD.state = 'active' AND NEW.state IN ('ending', 'ended')) OR (OLD.state = 'ending' AND NEW.state = 'ended'))
+    BEGIN SELECT RAISE(ABORT, 'lease: change not allowed'); END;
+  CREATE TRIGGER leases_no_delete BEFORE DELETE ON leases BEGIN SELECT RAISE(ABORT, 'lease: leases are never deleted'); END;
+  -- The end of a lease frees its unit in the same statement: no unit stays rented by a dead lease.
+  CREATE TRIGGER leases_free_unit AFTER UPDATE OF state ON leases WHEN NEW.state = 'ended' AND OLD.state <> 'ended' BEGIN
+    UPDATE units SET status = 'libero', tenant_name = NULL, tenant_avatar = NULL, lease_id = NULL, updated_at = NEW.ended_at WHERE lease_id = NEW.id;
+  END;
+`;
+
+function step2(db, now) {
+  for (const t of ['units_floor_ins', 'units_floor_upd', 'buildings_floors_upd', 'units_status_flow']) db.exec(`DROP TRIGGER IF EXISTS ${t}`);
+  db.exec(STEP_2_TABLES);
+  // Copy the units over, with a rent in Karma computed from kind and size. Ids stay the same.
+  const ins = db.prepare(`INSERT INTO units_new (id, building_id, floor, label, kind, area_m2, price_cents, rent_karma, status, tenant_name, tenant_avatar, updated_at)
+                          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const u of db.prepare('SELECT * FROM units ORDER BY id').all())
+    ins.run(u.id, u.building_id, u.floor, u.label, u.kind, u.area_m2, u.price_cents, rentKarmaFor(u.kind, u.area_m2), u.status, u.tenant_name, u.tenant_avatar, u.updated_at);
+  db.exec('DROP TABLE units; ALTER TABLE units_new RENAME TO units;');
+  db.exec(STEP_2_TRIGGERS);
+  const wallet = db.prepare("INSERT INTO wallets (owner_kind, owner_id, balance, created_at) VALUES ('system', ?, 0, ?)");
+  wallet.run(MINT, now); wallet.run(TREASURY, now);
+}
+
+const STEPS = [db => db.exec(STEP_1), step2];
+export const SCHEMA_VERSION = STEPS.length;
+
+/** Brings the database to SCHEMA_VERSION. Each step and its version number commit together, or not at all. */
+export function migrate(db, now = Date.now()) {
+  let v = db.prepare('PRAGMA user_version').get().user_version;
+  if (v > SCHEMA_VERSION) throw new Error(`Il database è di una versione più nuova (${v}) di questo server (${SCHEMA_VERSION}).`);
+  if (v === SCHEMA_VERSION) return v;
+  // A table rebuild needs the foreign keys off; they are checked again by hand before the commit.
+  db.exec('PRAGMA foreign_keys = OFF');
+  try {
+    while (v < SCHEMA_VERSION) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const again = db.prepare('PRAGMA user_version').get().user_version;      // another process may have done it meanwhile
+        if (again === v) {
+          STEPS[v](db, now);
+          const broken = db.prepare('PRAGMA foreign_key_check').all();
+          if (broken.length) throw new Error(`Aggiornamento del database non riuscito: ${broken.length} riferimenti non validi.`);
+          db.exec(`PRAGMA user_version = ${v + 1}`);
+        }
+        db.exec('COMMIT');
+      } catch (err) { db.exec('ROLLBACK'); throw err; }
+      v = db.prepare('PRAGMA user_version').get().user_version;
+    }
+  } finally { db.exec('PRAGMA foreign_keys = ON'); }
+  return v;
+}

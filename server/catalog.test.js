@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { openDb } from './db.js';
-import { createCatalog, seedDemo, ROBOT_MODELS, CatalogError } from './catalog.js';
+import { createCatalog, seedDemo, readDemo, rentKarmaFor, ROBOT_MODELS, CatalogError, DEMO_FILE } from './catalog.js';
+import os from 'node:os';
+import path from 'node:path';
 
 const fresh = () => { const db = openDb(':memory:'), cat = createCatalog(db.raw); cat.createBuilding({ id: 'osm:w123', city: 'milan', name: 'Palazzo Prova', address: 'Via Prova 1', floors: 3 }); return { db, cat }; };
 const unit = (o = {}) => ({ buildingId: 'osm:w123', floor: 1, label: 'U1', kind: 'ufficio', areaM2: 80, priceCents: 250000, ...o });
@@ -40,11 +42,13 @@ test('units: building, floor, label, numbers', () => {
   refuses(() => cat.deleteBuilding('osm:w123'), 409);                          // it still has units
   // The database refuses the same things when the code is bypassed.
   const sql = s => () => db.raw.exec(s);
-  assert.throws(sql(`INSERT INTO units (building_id,floor,label,kind,area_m2,price_cents,status,updated_at) VALUES ('osm:w123',7,'Z','ufficio',5,5,'libero',1)`));
-  assert.throws(sql(`INSERT INTO units (building_id,floor,label,kind,area_m2,price_cents,status,updated_at) VALUES ('osm:none',0,'Z','ufficio',5,5,'libero',1)`));
-  assert.throws(sql(`INSERT INTO units (building_id,floor,label,kind,area_m2,price_cents,status,updated_at) VALUES ('osm:w123',0,'Z','ufficio',5,5,'affittato',1)`));
-  assert.throws(sql(`INSERT INTO units (building_id,floor,label,kind,area_m2,price_cents,status,tenant_name,tenant_avatar,updated_at) VALUES ('osm:w123',0,'Z','ufficio',5,5,'libero','Ada','orbita',1)`));
-  assert.throws(sql(`INSERT INTO units (building_id,floor,label,kind,area_m2,price_cents,status,tenant_name,tenant_avatar,updated_at) VALUES ('osm:w123',0,'Z','ufficio',5,5,'affittato','Ada','cat',1)`));
+  assert.throws(sql(`INSERT INTO units (building_id,floor,label,kind,area_m2,price_cents,rent_karma,status,updated_at) VALUES ('osm:w123',7,'Z','ufficio',5,5,10,'libero',1)`));
+  assert.throws(sql(`INSERT INTO units (building_id,floor,label,kind,area_m2,price_cents,rent_karma,status,updated_at) VALUES ('osm:none',0,'Z','ufficio',5,5,10,'libero',1)`));
+  assert.throws(sql(`INSERT INTO units (building_id,floor,label,kind,area_m2,price_cents,rent_karma,status,updated_at) VALUES ('osm:w123',0,'Z','ufficio',5,5,10,'affittato',1)`));
+  assert.throws(sql(`INSERT INTO units (building_id,floor,label,kind,area_m2,price_cents,rent_karma,status,tenant_name,tenant_avatar,updated_at) VALUES ('osm:w123',0,'Z','ufficio',5,5,10,'libero','Ada','orbita',1)`));
+  assert.throws(sql(`INSERT INTO units (building_id,floor,label,kind,area_m2,price_cents,rent_karma,status,tenant_name,tenant_avatar,updated_at) VALUES ('osm:w123',0,'Z','ufficio',5,5,10,'affittato','Ada','cat',1)`));
+  assert.throws(sql(`INSERT INTO units (building_id,floor,label,kind,area_m2,price_cents,rent_karma,status,updated_at) VALUES ('osm:w123',0,'Z','ufficio',5,5,10.5,'libero',1)`));   // Karma are whole
+  db.raw.exec(`INSERT INTO units (building_id,floor,label,kind,area_m2,price_cents,rent_karma,status,updated_at) VALUES ('osm:w123',0,'Z','ufficio',5,NULL,10,'libero',1)`);   // the euro price may be empty
   assert.throws(sql(`UPDATE units SET status='affittato', tenant_name='Ada', tenant_avatar='orbita' WHERE id=${u.id}`));   // libero -> affittato
   cat.deleteUnit(u.id); refuses(() => cat.deleteUnit(u.id), 404);
 });
@@ -90,11 +94,45 @@ test('demo seed: only when asked and only into an empty catalogue', () => {
   const all = pub.buildings.flatMap(b => b.units);
   assert.deepEqual([...new Set(all.map(u => u.status))].sort(), ['affittato', 'libero', 'riservato']);
   assert.ok(new Set(all.filter(u => u.tenant).map(u => u.tenant.avatar)).size >= 3);
+  // Prices in Karma: computed where the file says null.
+  for (const u of all) assert.equal(u.rentKarma, rentKarmaFor(u.kind, u.areaM2));
   assert.equal(seedDemo(a.raw, true), 0);                                      // not empty any more
   const b = openDb(':memory:'); createCatalog(b.raw).createBuilding({ id: 'osm:w1', city: 'milan', name: 'A', address: 'B', floors: 1 });
   assert.equal(seedDemo(b.raw, true), 0);                                      // one real building is enough to skip it
   const c = openDb(':memory:'); createCatalog(c.raw).createBuilding({ id: 'demo:milan-1', city: 'milan', name: 'A', address: 'B', floors: 1 });
   assert.equal(seedDemo(c.raw, true), 0);                                      // an old demo id: kept, no second listing on top
+});
+
+test('demo listing file: the format is checked on load, with clear errors, and a bad file adds nothing', () => {
+  assert.equal(readDemo().city, 'milan');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'demo-')), file = path.join(dir, 'demo.json');
+  const good = JSON.parse(fs.readFileSync(DEMO_FILE, 'utf8'));
+  const tryWith = (mutate, re) => {
+    const d = structuredClone(good); mutate(d); fs.writeFileSync(file, typeof d === 'string' ? d : JSON.stringify(d));
+    assert.throws(() => readDemo(file), re);
+    const db = openDb(':memory:');
+    assert.throws(() => seedDemo(db.raw, true, file));
+    assert.equal(db.raw.prepare('SELECT (SELECT COUNT(*) FROM buildings) + (SELECT COUNT(*) FROM units) AS n').get().n, 0);
+  };
+  fs.writeFileSync(file, '{ nope'); assert.throws(() => readDemo(file), /JSON/);
+  tryWith(d => { d.city = 'Milano'; }, /city/);
+  tryWith(d => { d.buildings = []; }, /almeno un edificio/);
+  tryWith(d => { d.buildings[1].extra = 1; }, /edificio 2 \(osm:w501465867\): campo non previsto "extra"/);
+  tryWith(d => { d.buildings[0].units[1].status = 'venduto'; }, /unità 2 \(N2\): "status"/);
+  tryWith(d => { d.buildings[0].units[0].tenant = null; }, /"tenant"/);
+  tryWith(d => { d.buildings[0].units[1].robot = 'orbita'; }, /"robot"/);
+  tryWith(d => { d.buildings[0].units[1].rentKarma = 12.5; }, /"rentKarma"/);
+  tryWith(d => { d.buildings[0].units[1].sqft = 3; }, /campo non previsto "sqft"/);
+  // Errors the catalogue finds (floor above the roof) also name the building and the unit, and roll everything back.
+  const d = structuredClone(good); d.buildings[2].units[0].floor = 99; fs.writeFileSync(file, JSON.stringify(d));
+  const db = openDb(':memory:');
+  assert.throws(() => seedDemo(db.raw, true, file), /edificio 3 \(osm:r6462575\), unità N1: Piano/);
+  assert.equal(db.raw.prepare('SELECT COUNT(*) AS n FROM buildings').get().n, 0);
+  // An explicit Karma rent and an empty euro price are kept as given.
+  const e = structuredClone(good); e.buildings[0].units[1].rentKarma = 999; delete e.buildings[0].units[1].priceCents; fs.writeFileSync(file, JSON.stringify(e));
+  const db2 = openDb(':memory:'); seedDemo(db2.raw, true, file);
+  const n2 = createCatalog(db2.raw).publicCatalog('milan').buildings.flatMap(b => b.units).find(u => u.rentKarma === 999);
+  assert.equal(n2.priceCents, null);
 });
 
 // ---- the HTTP side: tokens, status codes, public fields ----
@@ -156,7 +194,8 @@ test('the public catalogue shows only public fields and is cacheable', () => wit
   const [bld] = r.body.buildings;
   assert.deepEqual(Object.keys(bld).sort(), ['address', 'city', 'floors', 'id', 'name', 'units']);
   const by = Object.fromEntries(bld.units.map(u => [u.label, u]));
-  assert.deepEqual(Object.keys(by.A).sort(), ['areaM2', 'floor', 'id', 'kind', 'label', 'priceCents', 'status']);
+  assert.deepEqual(Object.keys(by.A).sort(), ['areaM2', 'floor', 'id', 'kind', 'label', 'priceCents', 'rentKarma', 'status']);
+  assert.equal(by.A.rentKarma, 240);                                           // negozio, 40 m², 6 Karma a m²
   assert.deepEqual(by.B, { ...by.B, status: 'riservato' }); assert.equal('tenant' in by.B, false);
   assert.deepEqual(by.C.tenant, { name: 'Ada Srl', avatar: 'modulo' });
   assert.deepEqual((await call('GET', '/api/catalog?city=roma', undefined, null)).body.buildings, []);
