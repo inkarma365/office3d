@@ -56,6 +56,8 @@ const statusSteps = u => u.status === 'libero' ? [] : u.status === 'riservato' ?
 /**
  * Sends a listing to a server. `send(method, path, body)` returns { status, body }. Returns the counts.
  * Stops at the first answer that is not 2xx, with an Error that carries the server's message.
+ * A dry run still reads the public catalogue (a GET without a token, it changes nothing), so it shows what a real
+ * run would skip. If that read fails, it says so and lists every request.
  */
 export async function pushListing(data, { send, log = console.log, dryRun = false }) {
   const done = { buildings: 0, units: 0, skipped: 0 };
@@ -66,11 +68,14 @@ export async function pushListing(data, { send, log = console.log, dryRun = fals
     return r;
   };
   // What is there already: the public catalogue of the city lists every building and unit, with its label and status.
-  const have = new Map();
-  if (!dryRun) {
-    const r = await call('GET', `/api/catalog?city=${encodeURIComponent(data.city)}`);
-    for (const b of r.body.buildings) have.set(b.id, { b, units: new Map(b.units.map(u => [u.label, u])) });
+  const have = new Map(), list = `/api/catalog?city=${encodeURIComponent(data.city)}`;
+  let seen = null;
+  if (!dryRun) seen = (await call('GET', list)).body;
+  else {
+    try { const r = await send('GET', list); if (r.status === 200 && r.body && Array.isArray(r.body.buildings)) seen = r.body; } catch (_) { /* no server: list everything */ }
+    if (!seen) log('Catalogo del server non letto: elenco tutte le richieste, anche per ciò che forse esiste già.');
   }
+  if (seen) for (const b of seen.buildings) have.set(b.id, { b, units: new Map(b.units.map(u => [u.label, u])) });
   for (const b of data.buildings) {
     let known = have.get(b.id);
     if (known) {
@@ -121,7 +126,7 @@ async function main() {
     try { data = await checkListing(path.resolve(file), repo); }
     catch (err) { console.error(`Il file non va bene: ${err.message}`); return 1; }
     const units = data.buildings.reduce((n, b) => n + b.units.length, 0);
-    console.log(`OK: ${data.buildings.length} edifici e ${units} unità rispettano le regole del server (${path.relative(process.cwd(), repo) || '.'}).`);
+    console.log(`OK: ${data.buildings.length} edifici e ${units} unità rispettano le regole del server (${repo}).`);
   } else if (cmd === 'check') {
     console.error('Repository Office3D non trovato: lancia il comando dentro il repository o usa --repo <dir>. Senza il codice del server non controllo nulla.');
     return 2;

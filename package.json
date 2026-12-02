@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "node server/main.js",
-    "test": "node --test server/*.test.js scripts/*.test.mjs",
+    "test": "node --test server/*.test.js scripts/*.test.mjs skills/office3d-builder/scripts/*.test.mjs",
     "test:e2e": "playwright test",
     "simulate": "node scripts/simulate.mjs",
     "sessions": "node scripts/sessions.mjs",

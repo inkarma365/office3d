@@ -42,13 +42,14 @@ curl -s http://127.0.0.1:3999/healthz          # {"ok":true}
 
 Run all of these. All must pass.
 
-1. `npm test` on your PC. It runs `server/*.test.js` and `scripts/*.test.mjs` (Node, no browser).
-2. The helper's own test, by hand (`npm test` does not include the skill folder): `node --test skills/office3d-builder/scripts/`.
+1. `npm test` on your PC. It runs `server/*.test.js`, `scripts/*.test.mjs` and the helper's test `skills/office3d-builder/scripts/*.test.mjs` (Node, no browser; the list is the `test` script in `package.json`).
+2. Only the helper: `node --test skills/office3d-builder/scripts/`.
 3. Browser tests (`npm run test:e2e`, Playwright) run **only on GitHub Actions**. Never start a browser or Docker on the owner's PC. Commit, then push your one named branch:
    ```bash
    bash /c/Users/echo/Desktop/projects/gh-push.sh "<your worktree dir>" <branch>
    ```
    A plain `git push` answers 403. Never push `main` unless the owner asks.
+   A new performance baseline is never recorded on the owner's PC: use the sandbox VM, as `furniture.md` 5 says, and only with the owner's agreement.
 4. Watch the run:
    ```bash
    gh run list --repo inkarma365/office3d --branch <branch> --limit 3

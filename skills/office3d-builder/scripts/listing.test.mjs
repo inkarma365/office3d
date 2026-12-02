@@ -36,12 +36,22 @@ test('check passes a good listing and refuses each kind of mistake with where it
   for (const [what, data, re] of bad) await assert.rejects(checkListing(write('bad.json', data), repo), re, what);
 });
 
-test('push in dry-run mode prints the requests and sends nothing', async () => {
+test('push in dry-run mode prints the requests, skips what the server has and only reads', async () => {
   const lines = [];
-  const send = () => { throw new Error('dry-run must not send'); };
-  const n = await pushListing(good(), { send, dryRun: true, log: l => lines.push(l) });
+  const sent = [];
+  // No server: the catalogue read fails, so every request is listed.
+  const none = (m, p) => { sent.push(m + ' ' + p); throw new Error('no server'); };
+  const n = await pushListing(good(), { send: none, dryRun: true, log: l => lines.push(l) });
   assert.deepEqual(n, { buildings: 1, units: 2, skipped: 0 });
-  assert.equal(lines.length, 5);   // building, two units, two status steps of the rented unit
-  assert.match(lines[0], /^POST \/api\/admin\/catalog\/buildings \{"id":"osm:w123"/);
-  assert.match(lines[4], /"to":"affittato","tenantName":"Studio Rossi","tenantAvatar":"orbita"/);
+  assert.equal(lines.length, 6);   // the warning, building, two units, two status steps of the rented unit
+  assert.match(lines[0], /Catalogo del server non letto/);
+  assert.match(lines[1], /^POST \/api\/admin\/catalog\/buildings \{"id":"osm:w123"/);
+  assert.match(lines[5], /"to":"affittato","tenantName":"Studio Rossi","tenantAvatar":"orbita"/);
+  // A server that has the building and unit N1: the dry run skips them, as a real run would, and only reads.
+  const have = { buildings: [{ id: 'osm:w123', name: 'x', address: 'x', floors: 1, units: [{ id: 7, label: 'N1', status: 'libero' }] }] };
+  const known = (m, p) => { sent.push(m + ' ' + p); return { status: 200, body: have }; };
+  lines.length = 0;
+  const k = await pushListing(good(), { send: known, dryRun: true, log: l => lines.push(l) });
+  assert.equal(k.skipped, 2);
+  assert.ok(sent.every(s => s.startsWith('GET /api/catalog?city=')), 'a dry run only reads');
 });
