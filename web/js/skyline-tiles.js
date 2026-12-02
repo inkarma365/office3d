@@ -43,6 +43,7 @@ const cityTiles = (() => {
   let s = null, ready = deferred();   // the open session; whenReady() of the open session or of the next one
   let none = false;                   // the city shown has no tiles: whenReady() answers false at once
   let wanted = null;                  // the building to mark: kept across city changes, so it is marked when its tile arrives
+  let marks = new Set();              // the buildings with room to rent (mark()): kept the same way
   const lastCam = new THREE.Vector3();
 
   // Merges the cached tile geometries of one material into one buffer (the merged mesh is what the GPU gets).
@@ -137,7 +138,10 @@ const cityTiles = (() => {
       else if (t.state !== 'fallback' && t.state !== 'whole') break;
       s.next++;
     }
-    if (changed) { remerge(); if (s.highlight && s.byId.has(s.highlight) && !s.overlay) drawHighlight(); }
+    if (changed) {
+      remerge(); if (s.highlight && s.byId.has(s.highlight) && !s.overlay) drawHighlight();
+      if (markable() !== s.marked) drawMarks();   // a marked building's tile just arrived
+    }
     if (s.tiles.some(t => t.state === 'ready')) settle(s.ready, true);
     if (s.next === s.order.length) { settle(s.ready, s.tiles.some(t => t.state === 'ready')); settle(s.all, true); }
   }
@@ -196,29 +200,45 @@ const cityTiles = (() => {
     for (const g of parts) { for (const v of g.index.array) index.push(v + base); base += g.attributes.position.count; g.dispose(); }
     out.setIndex(index); out.computeBoundingSphere(); return out;
   }
+  // A see-through shell `grow` metres outside the walls and above the roof of each part of a building.
+  function shellParts(item, grow) {
+    return item.parts.map(part => {
+      const ring = part.world[0], [cx, cz] = tileCentroid(ring);
+      const shape = new THREE.Shape(ring.map(([x, z]) => { const d = Math.hypot(x - cx, z - cz) || 1; return new THREE.Vector2(cx + (x - cx) * (1 + grow / d), -(cz + (z - cz) * (1 + grow / d))); }));
+      const g = new THREE.ExtrudeGeometry(shape, { depth: part.height + grow, bevelEnabled: false, steps: 1 }); g.rotateX(-Math.PI / 2); g.translate(0, GROUND_Y, 0);
+      g.deleteAttribute('uv'); return g;
+    });
+  }
   function drawHighlight() {
     if (s.overlay) { s.overlay.geometry.dispose(); group.remove(s.overlay); s.overlay = null; }
     const item = s.highlight && s.byId.get(s.highlight); if (!item) return;
-    // A see-through shell half a metre outside the walls and above the roof: one draw call, whatever the level.
-    const parts = item.parts.map(part => {
-      const ring = part.world[0], [cx, cz] = tileCentroid(ring);
-      const shape = new THREE.Shape(ring.map(([x, z]) => { const d = Math.hypot(x - cx, z - cz) || 1; return new THREE.Vector2(cx + (x - cx) * (1 + .5 / d), -(cz + (z - cz) * (1 + .5 / d))); }));
-      const g = new THREE.ExtrudeGeometry(shape, { depth: part.height + .5, bevelEnabled: false, steps: 1 }); g.rotateX(-Math.PI / 2); g.translate(0, GROUND_Y, 0);
-      g.deleteAttribute('uv'); return g;
-    });
-    const geo = parts.length > 1 ? concatPlain(parts) : parts[0];
+    // Half a metre out: one draw call, whatever the level.
+    const parts = shellParts(item, .5), geo = parts.length > 1 ? concatPlain(parts) : parts[0];
     s.overlay = new THREE.Mesh(geo, highlightMat); s.overlay.renderOrder = 2; group.add(s.overlay);
+  }
+  // The marked buildings that can be drawn now: in a tile that is in, and not the chosen one (its yellow shell wins).
+  // A string, so advance() can tell cheaply whether a new tile brought a marked building.
+  function markable() { return [...marks].filter(id => id !== s.highlight && s.byId.has(id)).join(' '); }
+  // Every marked building in ONE mesh (one draw call, no shadow, nothing per frame): a fainter green shell, a bit
+  // closer to the walls than the yellow one. Built only when the list, the chosen building or the tiles change.
+  function drawMarks() {
+    if (s.markMesh) { s.markMesh.geometry.dispose(); group.remove(s.markMesh); s.markMesh = null; }
+    s.marked = markable(); if (!s.marked) return;
+    const parts = s.marked.split(' ').flatMap(id => shellParts(s.byId.get(id), .3)), geo = parts.length > 1 ? concatPlain(parts) : parts[0];
+    s.markMesh = new THREE.Mesh(geo, markMat); s.markMesh.name = 'city-marks'; s.markMesh.renderOrder = 1; s.markMesh.matrixAutoUpdate = false; group.add(s.markMesh);
   }
   function concatPlain(parts) {
     const out = new THREE.BufferGeometry();
     for (const name of ['position', 'normal']) {
       const array = new Float32Array(parts.reduce((n, g) => n + g.attributes[name].array.length, 0)); let at = 0;
-      for (const g of parts) { array.set(g.attributes[name].array, at); at += g.attributes[name].array.length; g.dispose(); }
+      for (const g of parts) { array.set(g.attributes[name].array, at); at += g.attributes[name].array.length; }
       out.setAttribute(name, new THREE.BufferAttribute(array, 3));
     }
+    for (const g of parts) g.dispose();   // once each, after both attributes are copied
     return out;
   }
   const highlightMat = new THREE.MeshBasicMaterial({ color: '#FFC21A', transparent: true, opacity: .55, depthWrite: false, fog: false });
+  const markMat = new THREE.MeshBasicMaterial({ color: '#3FD68F', transparent: true, opacity: .3, depthWrite: false, fog: false });
 
   // Ray against one footprint prism (walls and roof), in world metres; returns the distance or Infinity.
   function prismHit(ray, part) {
@@ -285,7 +305,7 @@ const cityTiles = (() => {
       const abort = new AbortController(); signal.addEventListener('abort', () => abort.abort(), { once: true });
       const offset = cityPoint(manifest.center, TILED_CITIES[id].view);
       none = false;
-      const session = s = { id, manifest, offset, abort, ready, all: deferred(), next: 0, order: [], whole: null, meshes: [], byId: new Map(), shown: false, highlight: wanted, overlay: null, street: null, streets: streetsOf(manifest),
+      const session = s = { id, manifest, offset, abort, ready, all: deferred(), next: 0, order: [], whole: null, meshes: [], byId: new Map(), shown: false, highlight: wanted, overlay: null, markMesh: null, marked: '', street: null, streets: streetsOf(manifest),
         tiles: manifest.tiles.filter(t => t.file && t.buildings > 0).map(t => ({ key: t.key, file: t.file, bounds: t.bounds, state: 'wait', level: null, items: [], cache: {},
           box: new THREE.Box3(new THREE.Vector3(t.bounds[0] + offset[0], GROUND_Y, t.bounds[1] + offset[1]), new THREE.Vector3(t.bounds[2] + offset[0], GROUND_Y, t.bounds[3] + offset[1])) })) };
       // A cancelled load settles its promises, so whoever waits on them goes on (and sees it was cancelled).
@@ -313,6 +333,7 @@ const cityTiles = (() => {
       for (const t of s.tiles) for (const level of Object.values(t.cache)) for (const g of level) if (g) g.dispose();
       for (const m of s.meshes) if (m) m.geometry.dispose();
       if (s.overlay) s.overlay.geometry.dispose();
+      if (s.markMesh) s.markMesh.geometry.dispose();
       if (s.street) s.street.geometry.dispose();
       group.clear(); settle(s.ready, false); settle(s.all, false);
       if (s.ready === ready) ready = deferred();
@@ -374,7 +395,19 @@ const cityTiles = (() => {
       const st = s && s.streets.find(x => x.id === id); if (!st) return null;
       return { id: st.id, name: st.name, line: st.line.map(([x, z]) => [x + s.offset[0], z + s.offset[1]]), buildings: [...st.buildings].sort((a, b) => a.order - b.order).map(b => b.id) };
     },
-    highlight(id) { wanted = id || null; if (!s) return false; s.highlight = wanted; drawHighlight(); return !!s.overlay; },
+    highlight(id) {
+      wanted = id || null; if (!s) return false;
+      const was = s.highlight; s.highlight = wanted; drawHighlight();
+      if (marks.has(was) || marks.has(wanted)) drawMarks();   // the green mark steps aside for the yellow one, and back
+      return !!s.overlay;
+    },
+    mark(ids) {
+      const next = new Set((ids || []).filter(id => typeof id === 'string'));
+      if (next.size === marks.size && [...next].every(id => marks.has(id))) return;   // same list: keep the mesh
+      marks = next; if (s) drawMarks();
+    },
+    marked: () => [...marks].sort(),
+    markedShown: () => s && s.marked ? s.marked.split(' ').sort() : [],
     ids: () => s ? [...s.byId.keys()] : [],
   };
 })();
@@ -401,6 +434,14 @@ const cityTiles = (() => {
 //                                       call in all; it stays through a change of level of detail. Asked before
 //                                       the building's tile is in (or in another city), it is kept and drawn as
 //                                       soon as that tile arrives; it answers true only when drawn now.
+//   cityBuildings.mark(ids)             marks those buildings with a fainter see-through green shell (the catalogue
+//                                       uses it for buildings with a free unit; [] clears). All marks are one mesh,
+//                                       one draw call, no shadow; it is rebuilt only when the list changes (an equal
+//                                       list does nothing). Like highlight, the list is kept across city changes and
+//                                       drawn when a building's tile arrives. The highlighted building shows only
+//                                       its yellow shell.
+//   cityBuildings.marked()              the ids asked by mark(), sorted (read-only copy).
+//   cityBuildings.markedShown()         the ids whose mark is drawn now, sorted.
 //   cityBuildings.ids()                 the ids loaded so far.
 //   cityBuildings.whenReady()           resolves true when the manifest and the nearest tile are in. It resolves
 //                                       false when that load is cancelled, and at once when the city shown has no
@@ -411,6 +452,9 @@ const cityBuildings = {
   info: id => cityTiles.info(id),
   street: id => cityTiles.street(id),
   highlight: id => cityTiles.highlight(id),
+  mark: ids => cityTiles.mark(ids),
+  marked: () => cityTiles.marked(),
+  markedShown: () => cityTiles.markedShown(),
   ids: () => cityTiles.ids(),
   whenReady: () => cityTiles.whenReady(),
 };

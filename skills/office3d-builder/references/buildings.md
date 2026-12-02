@@ -111,11 +111,12 @@ node skills/office3d-builder/scripts/listing.mjs push my-listing.json --url <bas
 
 ## 4. How the page links city and catalogue
 
-- `web/js/ui.js`, `cityPick()`: a click on the lobby that hits nothing else calls `cityBuildings.at(x, y)` once, then `catalogPick(id)`.
+- `web/js/ui.js`, `cityPick()`: a click on the lobby or a client office (not the demo) that hits nothing else calls `cityBuildings.at(x, y)` once, then `catalogPick(id)`.
 - `web/js/catalog.js`, `catalogPick()`: if the id is in the catalogue, `openCatalogBuilding(id)` opens the panel on its card. If not, nothing opens. Before the list is in, it loads the list first.
 - `catSetOpen(id)` calls `cityBuildings.highlight(id)`: a yellow see-through shell. Closing the tab clears it (`catalogSync()`). A highlight asked before the tile is in is drawn when the tile arrives.
+- `catMarkSync()` calls `cityBuildings.mark(ids)` with every listed building that has a `libero` unit, while the tab is seen (else `[]`). The marks are a fainter green shell, all in one mesh (one draw call). The yellow highlight wins on the same building. `cityBuildings.marked()` reads the list back.
 - **Personalizza → Milano → Guarda Via Torino** (`#milan-street`, `viewMilanStreet()`) looks down the street. The button is hidden without the tiles (`?tiles=0`).
-- Browser tests: `tests/catalog.spec.mjs` (list, Nina, click on a building), `tests/karma.spec.mjs` (rent from the page), `tests/city-tiles.spec.mjs`.
+- Browser tests: `tests/catalog.spec.mjs` (list, Nina, click on a building), `tests/karma.spec.mjs` (rent from the page), `tests/street.spec.mjs` (marks, retry keys, cancel and 409 answers), `tests/city-tiles.spec.mjs`.
 
 ## 5. Not possible today
 

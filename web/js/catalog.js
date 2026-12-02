@@ -17,6 +17,13 @@ const catRobots = [['round', 'Tondo'], ['tall', 'Alto'], ['compact', 'Compatto']
 const catVisible = () => O3D_MODE !== 'demo' && !!$('#tab-catalog') && !$('#tab-catalog').hidden && panelOpen();
 // cityTiles keeps the choice: a building chosen before its tile is in (or in another city) is marked when it arrives.
 const catHighlight = id => { if (typeof cityBuildings !== 'undefined' && cityBuildings && cityBuildings.highlight) cityBuildings.highlight(id); };
+// Where there is room: while the tab is seen, every listed building with a free unit gets a soft green mark in the
+// city. cityTiles builds the mesh only when this list changes, and keeps it for when the visitor comes back to Milan.
+function catMarkSync() {
+  if (typeof cityBuildings === 'undefined' || !cityBuildings || !cityBuildings.mark) return;
+  const vis = catVisible() && catState.status === 'ready';
+  cityBuildings.mark(vis ? catState.data.buildings.filter(b => b.units.some(u => u.status === 'libero')).map(b => b.id) : []);
+}
 
 // A robot model's portrait: the creator's own faceShot() on a throw-away rig that never enters the scene.
 function catPortrait(model) {
@@ -68,6 +75,7 @@ function catRender() {
     : s === 'ready' && !catState.data.buildings.length ? 'Al momento non ci sono spazi in affitto. Scrivi a Nina: ti avvisiamo appena ne arriva uno.' : '';
   list.innerHTML = s === 'ready' ? catState.data.buildings.map(catBuildingHtml).join('') : '';
   if (s === 'ready') catFillFaces();
+  catMarkSync();
 }
 async function catLoad() {
   if (catState.status === 'loading' || catState.status === 'ready') return;
@@ -283,6 +291,7 @@ function catalogSync() {
   if (!vis && catState.wasVisible) catHighlight(null);
   else if (vis && !catState.wasVisible && catState.open) catHighlight(catState.open);
   catState.wasVisible = vis;
+  catMarkSync();
 }
 function catSetOpen(id) {
   catState.open = id;

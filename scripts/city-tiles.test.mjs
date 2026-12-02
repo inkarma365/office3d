@@ -223,3 +223,28 @@ test('cityBuildings.at answers null when the office, its floors or a landmark is
   env.building.visible = false; assert.equal(env.run('cityBuildings.at(400, 300)'), behind, 'hidden floors do not block');
   env.run('cityTiles.close()');
 });
+
+test('cityBuildings.mark: every marked building in one mesh, kept before its tile is in, the chosen one left yellow', async () => {
+  const env = setup(), start = env.live(); env.camera.position.set(0, 10, 30); env.camera.updateMatrixWorld();
+  const group = env.city.children[0], marks = () => group.children.filter(m => m.name === 'city-marks');
+  // Asked before any tile is in: kept, nothing drawn yet.
+  const street = manifest.streets[0].buildings.map(b => b.id), want = street.slice(0, 3);
+  env.run(`cityBuildings.mark(${JSON.stringify([...want, 'osm:w1'])})`);
+  assert.deepEqual(JSON.parse(env.run('JSON.stringify(cityBuildings.marked())')), [...want, 'osm:w1'].sort());
+  assert.equal(marks().length, 0);
+  await openMilan(env);
+  assert.equal(marks().length, 1, 'all marks are one mesh');
+  assert.deepEqual(JSON.parse(env.run('JSON.stringify(cityBuildings.markedShown())')), [...want].sort(), 'an unknown id draws nothing');
+  const mesh = marks()[0];
+  assert.ok(!mesh.castShadow && mesh.material.transparent && !mesh.material.depthWrite);
+  // The same list again keeps the mesh; the chosen building shows only its yellow shell.
+  env.run(`cityBuildings.mark(${JSON.stringify(['osm:w1', ...want].reverse())})`); assert.ok(marks()[0] === mesh, 'an equal list rebuilt the mesh');
+  env.run(`cityBuildings.highlight(${JSON.stringify(want[0])})`);
+  assert.deepEqual(JSON.parse(env.run('JSON.stringify(cityBuildings.markedShown())')), want.slice(1).sort()); assert.equal(marks().length, 1);
+  env.run('cityBuildings.highlight(null)'); assert.deepEqual(JSON.parse(env.run('JSON.stringify(cityBuildings.markedShown())')), [...want].sort());
+  // Kept across a close (another city) and drawn again on return; [] clears it.
+  env.run('cityTiles.close()'); assert.equal(marks().length, 0);
+  await openMilan(env); assert.equal(marks().length, 1);
+  env.run('cityBuildings.mark([])'); assert.equal(marks().length, 0); assert.deepEqual(JSON.parse(env.run('JSON.stringify(cityBuildings.marked())')), []);
+  env.run('cityTiles.close()'); assert.equal(env.live(), start, 'a mark geometry was not disposed');
+});
