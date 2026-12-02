@@ -54,7 +54,7 @@ test('a database from the old main schema upgrades in place, keeping sessions, c
   const cat = createCatalog(db.raw);
   assert.ok(cat.createUnit({ buildingId: 'osm:w1', floor: 0, label: 'N2', kind: 'negozio', areaM2: 10 }).id > 12);
   const karma = createKarma(db.raw);
-  const { lease } = karma.rent({ officeId: 'sessione-di-prova-0001', unitId: 5, tenantName: 'Caffè Luna', robot: 'orbita', idempotencyKey: 'first-rent-1', actor: 'visitor' });
+  const { lease } = karma.rent({ officeId: 'sessione-di-prova-0001', unitId: 5, tenantName: 'Caffè Luna', robot: 'orbita', rentKarma: 510, idempotencyKey: 'first-rent-1', actor: 'visitor' });
   assert.equal(lease.rentKarma, 510);
   assert.equal(karma.walletOf('sessione-di-prova-0001').balance, 2000 - 510);
   assert.deepEqual(karma.audit(), []);

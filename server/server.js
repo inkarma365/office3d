@@ -52,7 +52,7 @@ const pagePolicy = (html, host) => [
 export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now = () => Date.now() }) {
   const tenants = createTenants({ db, team });
   const catalog = createCatalog(db.raw, { periodDays: cfg.karma.periodDays });
-  const karma = createKarma(db.raw, { welcome: cfg.karma.welcome, periodMs: cfg.karma.periodDays * DAY, maxLeases: cfg.karma.maxLeases, now });
+  const karma = createKarma(db.raw, { welcome: cfg.karma.welcome, periodMs: cfg.karma.periodDays * DAY, maxLeases: cfg.karma.maxLeases, now, log });
   // At most `max` calls a minute for each key (an address, an office). Old keys are dropped as the map grows.
   const rateLimit = max => {
     const hits = new Map();
@@ -176,14 +176,15 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now
       if (!write) return json(res, 405, { error: 'Operazione non prevista.' });
       const body = await bodyOf(req);
       if (what === 'rent') {
-        fields(body, ['unitId', 'tenantName', 'robot', 'idempotencyKey']);
-        const r = karma.rent({ officeId: t.id, unitId: body.unitId, tenantName: body.tenantName, robot: body.robot, idempotencyKey: body.idempotencyKey, actor: role });
-        notify([r.event]);
+        fields(body, ['unitId', 'tenantName', 'robot', 'rentKarma', 'idempotencyKey']);
+        const r = karma.rent({ officeId: t.id, unitId: body.unitId, tenantName: body.tenantName, robot: body.robot, rentKarma: body.rentKarma,
+          idempotencyKey: body.idempotencyKey, actor: role });
+        notify(r.events);
         return json(res, r.replayed ? 200 : 201, { lease: r.lease, replayed: r.replayed, balance: karma.walletOf(t.id).balance });
       }
       fields(body, []);
       const r = karma.cancel({ officeId: t.id, leaseId });
-      notify([r.event]);
+      notify(r.events);
       return json(res, 200, { lease: r.lease, replayed: r.replayed });
     } catch (err) { return karmaFailed(res, err); }
   }
@@ -203,7 +204,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now
       req.resume();
       if (what === 'leases' && leaseId !== undefined && m === 'POST') {
         const r = karma.adminEnd(leaseId);
-        notify([r.event]);
+        notify(r.events);
         return json(res, 200, { lease: r.lease, refund: r.refund });
       }
       if (m !== 'GET' || leaseId !== undefined || what === 'grant') return json(res, 405, { error: 'Operazione non prevista.' });

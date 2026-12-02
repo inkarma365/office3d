@@ -30,7 +30,7 @@ async function withApp(fn, env = {}) {
   try { await fn({ app, db, call, admin, office, unit, watch, clock }); } finally { await app.close(); db.close(); }
 }
 const tick = (ms = 80) => new Promise(r => setTimeout(r, ms));
-const rentBody = (unitId, o = {}) => ({ unitId, tenantName: 'Bottega Uno', robot: 'orbita', idempotencyKey: 'rent-' + Math.random().toString(36).slice(2, 12), ...o });
+const rentBody = (unitId, o = {}) => ({ unitId, tenantName: 'Bottega Uno', robot: 'orbita', rentKarma: 480, idempotencyKey: 'rent-' + Math.random().toString(36).slice(2, 12), ...o });
 
 test('every Karma route checks its token: no token, a wrong one, another office, the wrong kind', () => withApp(async ({ call, admin, office, unit }) => {
   const a = office(), b = office(), u = await unit('A');
@@ -67,10 +67,10 @@ test('renting over HTTP: 201, a replay, 409 for the second office, 402 with what
   assert.equal(again.status, 200); assert.equal(again.body.replayed, true); assert.equal(again.body.balance, 1520);
   const taken = await call('POST', `/api/s/${b.id}/karma/rent`, rentBody(u), b.visitor);
   assert.equal(taken.status, 409); assert.match(taken.body.error, /non è più libera/);
-  const poor = await call('POST', `/api/s/${a.id}/karma/rent`, rentBody(big), a.visitor);
+  const poor = await call('POST', `/api/s/${a.id}/karma/rent`, rentBody(big, { rentKarma: 5000 }), a.visitor);
   assert.equal(poor.status, 402); assert.deepEqual([poor.body.missing, poor.body.balance, poor.body.price], [3480, 1520, 5000]); assert.match(poor.body.error, /Karma insufficienti/);
-  for (const [bad, re] of [['{ nope', /JSON/], [[1], /JSON/], [{ ...rentBody(big), extra: 1 }, /Campo non previsto/], [rentBody(big, { tenantName: 'x@y.it' }), /nome/],
-    [rentBody(big, { robot: 'gatto' }), /robot/], [rentBody(big, { unitId: '1' }), /unità/]]) {
+  for (const [bad, re] of [['{ nope', /JSON/], [[1], /JSON/], [{ ...rentBody(big, { rentKarma: 5000 }), extra: 1 }, /Campo non previsto/], [rentBody(big, { rentKarma: 5000, tenantName: 'x@y.it' }), /nome/],
+    [rentBody(big, { rentKarma: 5000, robot: 'gatto' }), /robot/], [rentBody(big, { rentKarma: 5000, unitId: '1' }), /unità/]]) {
     const x = await call('POST', `/api/s/${a.id}/karma/rent`, bad, a.visitor);
     assert.equal(x.status, 400, JSON.stringify(bad)); assert.match(x.body.error, re);
     assert.doesNotMatch(x.body.error, /SQL|constraint|lease_id|undefined/i);
@@ -140,7 +140,7 @@ test('admin Karma routes: grant, wallets, ledger, leases, end with refund, audit
 
 test('the renewal job runs on the server clock and tells the office page', () => withApp(async ({ app, call, office, unit, watch, clock }) => {
   const a = office(), u = await unit('A', { rentKarma: 900 });
-  await call('POST', `/api/s/${a.id}/karma/rent`, rentBody(u), a.visitor);           // 2000 -> 1100
+  await call('POST', `/api/s/${a.id}/karma/rent`, rentBody(u, { rentKarma: 900 }), a.visitor);           // 2000 -> 1100
   const page = await watch(a);
   clock.t += 30 * DAY; app.renewLeases();                                            // 1100 -> 200
   clock.t += 30 * DAY; app.renewLeases();                                            // 200 < 900: ends
@@ -163,3 +163,19 @@ test('Karma settings must be whole numbers in range', () => {
   for (const [k, v] of [['KARMA_WELCOME', '1.5'], ['KARMA_WELCOME', '-1'], ['KARMA_RENT_PERIOD_DAYS', '0'], ['KARMA_MAX_LEASES', 'tre'], ['KARMA_RENEW_MINUTES', '1e9']])
     assert.throws(() => config({ [k]: v }), new RegExp(k));
 });
+
+test('A over HTTP: rentKarma is required, and a changed price answers 409 with the new price', () => withApp(async ({ call, admin, office, unit }) => {
+  const a = office(), u = await unit('A');
+  const seen = (await call('GET', '/api/catalog?city=milan')).body.buildings[0].units.find(x => x.id === u).rentKarma;
+  await call('PUT', `/api/admin/catalog/units/${u}`, { rentKarma: seen + 100 }, admin);
+  const r = await call('POST', `/api/s/${a.id}/karma/rent`, rentBody(u, { rentKarma: seen }), a.visitor);
+  assert.equal(r.status, 409); assert.equal(r.body.price, seen + 100); assert.match(r.body.error, /prezzo è cambiato/);
+  const { rentKarma, ...noPrice } = rentBody(u);
+  assert.equal((await call('POST', `/api/s/${a.id}/karma/rent`, noPrice, a.visitor)).status, 400);
+  assert.equal((await call('GET', `/api/s/${a.id}/karma`, undefined, a.visitor)).body.balance, 2000);
+  const body = rentBody(u, { rentKarma: seen + 100 });
+  assert.equal((await call('POST', `/api/s/${a.id}/karma/rent`, body, a.visitor)).status, 201);
+  const other = await call('POST', `/api/s/${a.id}/karma/rent`, { ...body, rentKarma: seen }, a.visitor);   // the price is part of the key's details
+  assert.equal(other.status, 409); assert.match(other.body.error, /chiave/);
+  assert.equal((await call('GET', `/api/s/${a.id}/karma`, undefined, a.visitor)).body.balance, 2000 - seen - 100);
+}));
