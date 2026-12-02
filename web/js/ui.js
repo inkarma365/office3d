@@ -440,6 +440,16 @@ $('#sf-skyline').onclick = () => {
   setFollow(false); goRoofView(); camera.fov = 55; camera.updateProjectionMatrix(); goal.phi = 1.54; goal.theta = -.14; goal.radius = 55;
 };
 const TYPED_NAME_MAX = 18, TYPED_NAME_FULL = `Il nome può avere al massimo ${TYPED_NAME_MAX} caratteri.`;
+// A portrait costs a second renderer and a read-back from the GPU, so the creator draws them only once it can be seen
+// (panel open, Personalizza tab on). Until then each robot shows its initial; layout() calls this when the view changes.
+const customVisible = () => panelOpen() && !$('#tab-custom').hidden;
+function fillCustomFaces() {
+  const box = $('#cust-agents'); if (!box.querySelector('[data-face]') || !customVisible()) return;
+  for (const el of box.querySelectorAll('summary .av[data-face]')) {
+    const a = agents.find(x => x.id === el.dataset.face); if (!a || a.gone) continue;
+    el.innerHTML = faceImg(a) + (a.live ? appBadge(a, 'av-app') : ''); el.removeAttribute('data-face');
+  }
+}
 function buildCustomize() {
   const autoCard = `<button class="theme-card" data-key="auto" aria-pressed="${sceneKey === 'auto'}" title="Segue il tuo orologio: giorno dalle 8 alle 17, luce calda all’alba e al tramonto, notte dalle 20"><span class="sw">${['loft', 'golden', 'night'].map(k => `<i style="background:${SCENES[k].skyTop}"></i>`).join('')}</span>Automatica (la tua ora)</button>`;
   $('#themes').innerHTML = autoCard + Object.entries(SCENES).map(([k, T]) => `<button class="theme-card" data-key="${k}" aria-pressed="${k === sceneKey}"><span class="sw"><i style="background:${T.floor}"></i><i style="background:${T.fabric}"></i><i style="background:${T.fabric2}"></i><i style="background:${T.felt1}"></i></span>${T.label}</button>`).join('');
@@ -451,7 +461,7 @@ function buildCustomize() {
   const sw = (a, key, label, colors, cur) => `<div class="swatches" role="group" aria-label="${label}">${colors.map(c => { const n = COLOR_NAMES[c.toUpperCase()] || c; return `<button type="button" style="--c:${c}" data-look="${key}" data-v="${c}" aria-label="${n}" title="${n}" aria-pressed="${c === cur}"></button>`; }).join('')}</div>`;
   $('#cust-empty').hidden = mains.length > 0;
   box$.innerHTML = mains.map(a => `<details class="cust-agent" data-id="${a.id}"${open.has(a.id) ? ' open' : ''}>
-      <summary><span class="av" style="--c:${a.color}">${faceImg(a)}${a.live ? appBadge(a, 'av-app') : ''}</span><span class="cust-name"><b>${esc(a.name)}</b><span class="proj">${esc(a.project.key)} · piano ${floorNum(a.floor)}</span></span></summary>
+      <summary><span class="av" style="--c:${a.color}" data-face="${a.id}">${esc(a.name[0] || '?')}${a.live ? appBadge(a, 'av-app') : ''}</span><span class="cust-name"><b>${esc(a.name)}</b><span class="proj">${esc(a.project.key)} · piano ${floorNum(a.floor)}</span></span></summary>
       <div class="cust-body">
         <label class="field">Nome <input type="text" id="name-${a.id}" data-field="name" value="${esc(a.name)}" maxlength="${TYPED_NAME_MAX}" aria-describedby="name-hint-${a.id}"></label>
         <p class="field-hint" id="name-hint-${a.id}" aria-live="polite"></p>
@@ -465,6 +475,7 @@ function buildCustomize() {
         <span class="lbl">Accessori</span><div class="acc-chips">${Object.entries(ACCESSORIES).map(([k, v]) => `<button type="button" data-look="accessories" data-v="${k}" aria-pressed="${a.look.accessories.includes(k)}">${v}</button>`).join('')}</div>
         <div class="cust-actions"><button type="button" class="btn sm" data-act="random">Aspetto a caso</button><button type="button" class="btn sm" data-act="tune">Ascolta il suo motivetto</button></div>
       </div></details>`).join('');
+  fillCustomFaces();
 }
 // One set of listeners for the creator; the list re-renders as agents come and go.
 $('#cust-agents').addEventListener('click', e => {

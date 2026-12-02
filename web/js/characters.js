@@ -121,6 +121,7 @@ function buildAvatar(a) {
 // The body itself, rebuilt whenever the look changes.
 function buildRig(a) {
   const L = a.look = { ...a.look, color: a.color, accessories: [...(a.look.accessories || [])] };
+  forgetFaces(a);                                       // a new look: the old portraits must not be shown again
   if (a.rig) {
     a.g.remove(a.rig); const owned = new Set(), shared = new Set([JOINT, ...Object.values(mats)]);
     a.rig.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !shared.has(o.material)) owned.add(o.material); });
@@ -401,6 +402,8 @@ function faceShot(a, mood = 'done') {
     return url;
   } catch (_) { return ''; }
 }
+// Frees what a robot's portraits hold: the cache, and (through the rig's dispose events) what the second renderer uploaded.
+const forgetFaces = a => { for (const k of faceCache.keys()) if (k.startsWith(a.id + '|')) faceCache.delete(k); };
 const faceImg = a => { const url = faceShot(a); return url ? `<img class="av-face" src="${url}" alt="">` : esc(a.name[0] || '?'); };
 // The desktop app shows these faces on its "done" and "needs you" banners. The browser-only office ignores them.
 const sentFaces = new Map();
