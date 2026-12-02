@@ -5,7 +5,7 @@ function connectLive() {
   catch (_) { startDemo(); return; }
   const fallback = setTimeout(() => { if (!live.everConnected) { try { ws.close(); } catch (_) {} explainLocked(); } }, 8000);
   live.ws = ws;
-  ws.onopen = () => { live.connected = live.everConnected = true; clearTimeout(fallback); setModeLine(); sendPresence(); };
+  ws.onopen = () => { live.connected = live.everConnected = true; clearTimeout(fallback); setModeLine(); };
   ws.onmessage = m => { let msg; try { msg = JSON.parse(m.data); } catch (_) { return; }
     if (msg.type === 'snapshot') { onSnapshot(msg); o3dOffice(msg.office); } else if (msg.type === 'office') o3dOffice(msg.office); else if (msg.type === 'event') onLiveEvent(msg.event, false); };
   ws.onclose = () => {

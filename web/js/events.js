@@ -256,7 +256,3 @@ function roam(a) {
   const sp = chooseIdle(a.floor, a);
   if (sp && sp !== a.spot) { a.cafe = sp.type === 'stool' ? sp : null; place(a, sp, true); setState(a, 'idle', IDLE_ACTIVITY[sp.type]); }
 }
-
-// Tell the bridge whether this office is on screen: it only holds permission requests while someone is watching.
-function sendPresence() { if (live.ws && live.ws.readyState === 1) live.ws.send(JSON.stringify({ type: 'presence', visible: document.visibilityState === 'visible' })); }
-document.addEventListener('visibilitychange', sendPresence);
