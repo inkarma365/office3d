@@ -45,10 +45,10 @@ function endPtr(e) {
     else { const f = floorAt(e.clientX, e.clientY); if (f && (f !== curFloor || viewMode === 'building')) flyToFloor(f.i); else { select(null); cityPick(e.clientX, e.clientY); } } }
   ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null;
 }
-// A click on nothing else: a building of the city that is in the catalogue opens its card (lobby only). One raycast
-// per click, never per pointer move; catalog.js loads after this file, hence the typeof.
+// A click on nothing else: a building of the city that is in the catalogue opens its card (lobby and client office;
+// not the demo). One raycast per click, never per pointer move; catalog.js loads after this file, hence the typeof.
 function cityPick(cx, cy) {
-  if (O3D_MODE !== 'lobby' || typeof catalogPick !== 'function') return;
+  if ((O3D_MODE !== 'lobby' && O3D_MODE !== 'session') || typeof catalogPick !== 'function') return;
   const id = cityBuildings.at(cx, cy); if (id) catalogPick(id);
 }
 function dropPtrs() { ptrs.clear(); pinch = null; }

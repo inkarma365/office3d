@@ -302,9 +302,10 @@ function catSetOpen(id) {
   catHighlight(id);
   if (id) catFillFaces();
 }
-// The 3D city calls this when a building is clicked: open the panel on that building.
+// The 3D city calls this when a building is clicked: open the panel on that building (lobby and client office).
+const catPickable = () => O3D_MODE === 'lobby' || catSession;
 function openCatalogBuilding(id) {
-  if (O3D_MODE !== 'lobby') return;
+  if (!catPickable()) return;
   const tab = $('#panel .tabs [data-tab="catalog"]');
   if (!panelOpen()) setPanelOpen(true);
   if ($('#tab-catalog').hidden) tab.click();
@@ -318,7 +319,7 @@ const catListed = id => catState.data.buildings.some(b => b.id === id);
 // A click on a building in the city (ui.js): open its card only if it is in the catalogue. Before the list is in,
 // it is loaded without opening the panel, so a building that is not listed never opens anything.
 function catalogPick(id) {
-  if (O3D_MODE !== 'lobby') return;
+  if (!catPickable()) return;
   if (catState.status === 'ready') { if (catListed(id)) openCatalogBuilding(id); return; }
   catState.pick = id;
   if (catState.status === 'error') catState.status = 'idle';
