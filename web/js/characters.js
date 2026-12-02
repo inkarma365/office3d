@@ -110,6 +110,7 @@ function buildAvatar(a) {
   a.label.scale.set(2.8, .7, 1); a.label.renderOrder = 10; a.label.visible = showLabels; g.add(a.label);
   const hit = new THREE.Mesh(new THREE.CylinderGeometry(.55, .55, 2.1, 8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
   hit.position.y = 1; hit.userData.agentId = a.id; g.add(hit); pickables.push(hit); a.hit = hit;
+  for (const m of [a.ring, a.selRing, hit]) m.geometry = shareGeometry(m.geometry);   // the same for every robot
   const fc = document.createElement('canvas'); fc.width = 256; fc.height = 200; a.faceCtx = fc.getContext('2d');
   a.faceTex = new THREE.CanvasTexture(fc); a.faceTex.anisotropy = 4; a.faceT = 1;
   a.blink = 0; a.blinkIn = rand(1.5, 4); a.pelvisY = LEG; a.legs = { l: 0, r: 0 };
@@ -122,11 +123,7 @@ function buildAvatar(a) {
 function buildRig(a) {
   const L = a.look = { ...a.look, color: a.color, accessories: [...(a.look.accessories || [])] };
   forgetFaces(a);                                       // a new look: the old portraits must not be shown again
-  if (a.rig) {
-    a.g.remove(a.rig); const owned = new Set(), shared = new Set([JOINT, ...Object.values(mats)]);
-    a.rig.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !shared.has(o.material)) owned.add(o.material); });
-    owned.forEach(m => m.dispose());
-  }
+  if (a.rig) { a.g.remove(a.rig); releaseRig(a.rig); }
   const S = Object.hasOwn(BODIES, L.body) ? BODIES[L.body] : BODIES.round, rig = a.rig = new THREE.Group(); a.g.add(rig);
   const animal = uiPrefs.crew === 'pets' ? ANIMALS[petSpecies(a)] : null;
   if (animal) L.species = petSpecies(a);
@@ -152,10 +149,13 @@ function buildRig(a) {
   // arms (office code drives armL/armR)
   const sx = bodyRadius(S, .72) + .045;
   [a.armL, a.armR] = [-1, 1].map(s => { const sh = new THREE.Group(); sh.position.set(s * sx, S.h * .72, 0); sh.rotation.z = s * .12; pelvis.add(sh);
-    part(new THREE.SphereGeometry(.07, 12, 10), mBody, sh);
+    // The shoulder ball sits on the joint's centre, so turning the shoulder never moves it: it lives on the pelvis and
+    // joins the body's mesh there (one draw call less per arm).
+    part(new THREE.SphereGeometry(.07, 12, 10), mBody, pelvis, s * sx, S.h * .72, 0);
     // upper arm, elbow, forearm, hand: office code turns the shoulder (sh) and bends the elbow
     const upper = part(new THREE.CylinderGeometry(.055, .05, UPPER, 10), mBody, sh, 0, -UPPER / 2);
-    const elbow = new THREE.Group(); elbow.position.y = -UPPER; sh.add(elbow); part(new THREE.SphereGeometry(.052, 10, 8), mBody, elbow);
+    const elbow = new THREE.Group(); elbow.position.y = -UPPER; sh.add(elbow);
+    part(new THREE.SphereGeometry(.052, 10, 8), mBody, elbow).castShadow = false;   // its shadow hides inside the arm's
     const fore = part(new THREE.CylinderGeometry(.05, .045, FORE, 10), mBody, elbow, 0, -FORE / 2);
     const hand = new THREE.Group(); hand.position.y = -FORE; elbow.add(hand); part(new THREE.SphereGeometry(animal ? .09 : .072, 12, 10), fur || mTrim, hand);
     Object.assign(sh.userData, { hand, elbow, upper, fore }); return sh; });
@@ -226,7 +226,58 @@ function buildRig(a) {
   a.beacon = new THREE.Mesh(new THREE.OctahedronGeometry(.13), new THREE.MeshBasicMaterial({ color: STATUS.waiting.hex })); a.beacon.position.y = a.beaconY; a.beacon.visible = false; pelvis.add(a.beacon);
   a.topY = (LEG + S.h + .07 + headTop + (A.includes('beanie') || A.includes('antenna') ? .2 : .04)) * (L.intern ? .9 : 1);
   a.label.position.y = a.topY + .5;
+  bakeRig(a);
   a.faceT = 1; updateScreen(a);
+}
+
+/* ---------- fewer draw calls per robot ---------- */
+// A robot is a tree of joints (pelvis, hips, shoulders, elbows, hands, head) with many small meshes, and each mesh costs
+// a draw call in the main pass and one in the shadow pass. Inside each joint, bakeStatic (batch.js) joins the meshes
+// that share a material and shadow flags. What code moves, scales, hides or re-colours on its own is marked live first,
+// so it stays its own object: the joints, the stretching arm pieces, the cup, laptop, beacon and the pets' eyes, ears
+// and tail. Colours need nothing: the joined mesh keeps the robot's own materials.
+function bakeRig(a) {
+  const arms = [a.armL, a.armR].flatMap(sh => [sh, sh.userData.elbow, sh.userData.hand, sh.userData.upper, sh.userData.fore]);
+  [a.pivot, a.head, ...a.hips, ...arms, a.coffee, a.cupDown, a.laptop, a.carry, a.beacon, ...a.ears, a.tail, ...(a.animalEyes || []), a.animalMouth]
+    .forEach(o => { if (o) keepLive(o); });
+  bakeStatic(a.rig);
+  a.rig.traverse(o => { if (o.isMesh) o.geometry = shareGeometry(o.geometry); });
+}
+// Robots of the same model and accessories have the same shapes (only their materials differ), so equal geometries are
+// kept once: content key -> { geo, users }. `users` counts the meshes that draw it, and only the last one frees it, so a
+// robot that leaves never takes a geometry from a robot that stays. The map lives as long as the page.
+const robotGeos = new Map();
+function geometryKey(g) {
+  let h = 2166136261;
+  const eat = arr => { const w = arr.byteLength % 4 ? new Uint16Array(arr.buffer, arr.byteOffset, arr.length * arr.BYTES_PER_ELEMENT / 2) : new Uint32Array(arr.buffer, arr.byteOffset, arr.byteLength / 4);
+    for (let i = 0; i < w.length; i++) h = Math.imul(h ^ w[i], 16777619); };
+  const names = Object.keys(g.attributes).sort();
+  names.forEach(n => eat(g.attributes[n].array)); if (g.index) eat(g.index.array);
+  return names.map(n => n + g.attributes[n].itemSize + ':' + g.attributes[n].count).join() + '|' + (g.index ? g.index.count : '-') + '|' + (h >>> 0);
+}
+const sameArrays = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
+const sameGeometry = (p, q) => Object.keys(p.attributes).every(n => q.attributes[n] && sameArrays(p.attributes[n].array, q.attributes[n].array))
+  && (!p.index === !q.index) && (!p.index || sameArrays(p.index.array, q.index.array));
+function shareGeometry(g) {
+  const plain = !g.morphAttributes.position && !Object.values(g.attributes).some(x => x.isInterleavedBufferAttribute);
+  if (!plain) return g;
+  const own = robotGeos.get(g.userData.shareKey);
+  if (own && own.geo === g) { own.users++; return g; }
+  const key = geometryKey(g), hit = robotGeos.get(key);
+  if (hit && sameGeometry(hit.geo, g)) { hit.users++; g.dispose(); return hit.geo; }
+  if (hit) return g;                                   // same key, other content: never happens in practice, but stay safe
+  g.userData.shareKey = key; robotGeos.set(key, { geo: g, users: 1 }); return g;
+}
+function releaseGeometry(g) {
+  const e = robotGeos.get(g.userData.shareKey);
+  if (e && e.geo === g) { if (--e.users > 0) return; robotGeos.delete(g.userData.shareKey); }
+  g.dispose();
+}
+// Frees what a robot's objects hold on the GPU: geometries (shared ones by their count) and the robot's own materials.
+function releaseRig(root) {
+  const shared = new Set([JOINT, ...Object.values(mats)]), owned = new Set();
+  root.traverse(o => { if (o.isSprite) return; if (o.geometry) releaseGeometry(o.geometry); if (o.material && !shared.has(o.material)) owned.add(o.material); });
+  owned.forEach(m => m.dispose());
 }
 
 // Each shell fits the same joints and leaves room for the screen and wearable accessories.

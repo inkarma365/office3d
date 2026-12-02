@@ -22,9 +22,7 @@ function catPortrait(model) {
   let url = '';
   try { buildRig(a); url = faceShot(a); } catch (_) {}
   forgetFaces(a);
-  const shared = new Set([JOINT, ...Object.values(mats)]), owned = new Set();
-  a.g.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !shared.has(o.material)) owned.add(o.material); });
-  owned.forEach(m => m.dispose()); a.faceTex.dispose();
+  releaseRig(a.g); a.faceTex.dispose();
   catState.faces.set(model, url);
   return url;
 }
