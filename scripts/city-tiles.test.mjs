@@ -142,7 +142,11 @@ test('cityBuildings: info, picking under a screen point and a highlight that out
   env.camera.position.set(4000, 500, 4000); env.camera.updateMatrixWorld(); env.run('cityTiles.tick()');
   assert.equal(env.city.children[0].children.length, 4);
   assert.equal(env.run('cityBuildings.highlight(null)'), false); assert.equal(env.city.children[0].children.length, 3);
+  // Chosen while no tiles are shown (another city): kept, and drawn as soon as the tiles are back.
   env.run('cityTiles.close()');
+  assert.equal(env.run(`cityBuildings.highlight(${JSON.stringify(known.id)})`), false);
+  await openMilan(env); assert.equal(env.city.children[0].children.length, 4);
+  env.run('cityBuildings.highlight(null)'); env.run('cityTiles.close()');
 });
 
 test('a tile that fails twice leaves no hole, whether it fails before or after the whole city is built', async () => {

@@ -40,6 +40,7 @@ const cityTiles = (() => {
   const settle = (d, v) => { if (!d.settled) { d.settled = true; d.done(v); } };
   let s = null, ready = deferred();   // the open session; whenReady() of the open session or of the next one
   let none = false;                   // the city shown has no tiles: whenReady() answers false at once
+  let wanted = null;                  // the building to mark: kept across city changes, so it is marked when its tile arrives
   const lastCam = new THREE.Vector3();
 
   // Merges the cached tile geometries of one material into one buffer (the merged mesh is what the GPU gets).
@@ -227,7 +228,7 @@ const cityTiles = (() => {
       const abort = new AbortController(); signal.addEventListener('abort', () => abort.abort(), { once: true });
       const offset = cityPoint(manifest.center, TILED_CITIES[id].view);
       none = false;
-      const session = s = { id, manifest, offset, abort, ready, all: deferred(), next: 0, order: [], whole: null, meshes: [], byId: new Map(), shown: false, highlight: null, overlay: null,
+      const session = s = { id, manifest, offset, abort, ready, all: deferred(), next: 0, order: [], whole: null, meshes: [], byId: new Map(), shown: false, highlight: wanted, overlay: null,
         tiles: manifest.tiles.filter(t => t.file && t.buildings > 0).map(t => ({ key: t.key, file: t.file, bounds: t.bounds, state: 'wait', level: null, items: [], cache: {},
           box: new THREE.Box3(new THREE.Vector3(t.bounds[0] + offset[0], GROUND_Y, t.bounds[1] + offset[1]), new THREE.Vector3(t.bounds[2] + offset[0], GROUND_Y, t.bounds[3] + offset[1])) })) };
       // A cancelled load settles its promises, so whoever waits on them goes on (and sees it was cancelled).
@@ -310,7 +311,7 @@ const cityTiles = (() => {
       const item = s && s.byId.get(id); if (!item) return null;
       return { id: item.id, h: item.h, heightSource: item.heightSource, levels: item.levels, center: { ...item.center }, tile: item.tile };
     },
-    highlight(id) { if (!s) return false; s.highlight = id || null; drawHighlight(); return !!s.overlay; },
+    highlight(id) { wanted = id || null; if (!s) return false; s.highlight = wanted; drawHighlight(); return !!s.overlay; },
     ids: () => s ? [...s.byId.keys()] : [],
   };
 })();
@@ -326,7 +327,9 @@ const cityTiles = (() => {
 //                                       levels is the floor count estimated from h (3.2 m a floor, at least 1);
 //                                       center is in scene coordinates; tile is the key of its tile.
 //   cityBuildings.highlight(id)         marks that building with a see-through yellow shell (null clears). One draw
-//                                       call in all; it stays through a change of level of detail.
+//                                       call in all; it stays through a change of level of detail. Asked before
+//                                       the building's tile is in (or in another city), it is kept and drawn as
+//                                       soon as that tile arrives; it answers true only when drawn now.
 //   cityBuildings.ids()                 the ids loaded so far.
 //   cityBuildings.whenReady()           resolves true when the manifest and the nearest tile are in. It resolves
 //                                       false when that load is cancelled, and at once when the city shown has no

@@ -9,6 +9,7 @@ const catStatusClass = { libero: 's-done', riservato: 's-waiting', affittato: 's
 const catEuro = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0, useGrouping: 'always' });
 const catPrice = cents => catEuro.format(cents / 100);
 const catVisible = () => O3D_MODE === 'lobby' && !!$('#tab-catalog') && !$('#tab-catalog').hidden && panelOpen();
+// cityTiles keeps the choice: a building chosen before its tile is in (or in another city) is marked when it arrives.
 const catHighlight = id => { if (typeof cityBuildings !== 'undefined' && cityBuildings && cityBuildings.highlight) cityBuildings.highlight(id); };
 
 // A robot model's portrait: the creator's own faceShot() on a throw-away rig that never enters the scene.

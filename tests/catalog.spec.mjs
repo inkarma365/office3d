@@ -73,4 +73,13 @@ test('a click on a building in the city opens its card only when it is in the ca
   await expect(page.locator('#tab-catalog')).toBeVisible();
   await expect(page.getByRole('button', { name: /Residenza Garibaldi/ })).toHaveAttribute('aria-expanded', 'true');
   await expect.poll(tilesMeshes).toBe(before + 1);   // the yellow shell around the building
+
+  // In another city there is nothing to mark: choosing the building again breaks nothing and marks nothing.
+  await page.evaluate(() => setCity('generic'));
+  const other = await page.evaluate(async want => { catSetOpen(null); catSetOpen(want); await cityBuildings.whenReady(); return { state: cityTiles.state(), marked: cityBuildings.highlight(want) }; }, id);
+  expect(other).toEqual({ state: null, marked: false });
+  await expect(page.getByRole('button', { name: /Residenza Garibaldi/ })).toHaveAttribute('aria-expanded', 'true');
+  // Back to Milan, chosen before its tiles are in: the mark appears once they arrive.
+  await page.evaluate(async want => { const back = setCity('milan'); catSetOpen(want); await back; await cityTiles.loaded(); }, id);
+  await expect.poll(tilesMeshes, { timeout: 30_000 }).toBe(before + 1);
 });
