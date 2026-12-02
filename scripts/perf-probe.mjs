@@ -214,8 +214,13 @@ export const SCENES = [
 
 // Loads a scene in a page that has INIT installed, and waits until the robots and the city are drawn.
 // Returns the times, in ms since navigation start, of the first render, of the robots and of the city.
+// The office light follows the clock of the browser, and after 20:00 the roof party and the city lights switch on (more
+// draw calls). The baseline was recorded by day, so every office scene opens at noon: the counts must not depend on the
+// hour of the run. The atelier has no clock.
+export const MEASURE_HOUR = 'time=12:00';
+export const scenePath = sc => sc.agents ? sc.path + (sc.path.includes('?') ? '&' : '?') + MEASURE_HOUR : sc.path;
 export async function openScene(page, base, sc) {
-  await page.goto(base + sc.path, { waitUntil: 'commit' });
+  await page.goto(base + scenePath(sc), { waitUntil: 'commit' });
   if (sc.agents) {
     // The probe is set at once, so the first city frame is timed even if it comes before the robots. Until the
     // office's globals exist its checks throw, and the render hook ignores that.
