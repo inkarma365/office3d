@@ -108,7 +108,8 @@ function buildAvatar(a) {
   a.L = canvasTex(512, 128);
   a.label = new THREE.Sprite(new THREE.SpriteMaterial({ map: a.L.t, depthTest: false, transparent: true }));
   a.label.scale.set(2.8, .7, 1); a.label.renderOrder = 10; a.label.visible = showLabels; g.add(a.label);
-  const hit = new THREE.Mesh(new THREE.CylinderGeometry(.55, .55, 2.1, 8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+  // The click target is never drawn (material.visible false costs no draw call); the raycaster still finds it.
+  const hit = new THREE.Mesh(new THREE.CylinderGeometry(.55, .55, 2.1, 8), new THREE.MeshBasicMaterial({ visible: false }));
   hit.position.y = 1; hit.userData.agentId = a.id; g.add(hit); pickables.push(hit); a.hit = hit;
   for (const m of [a.ring, a.selRing, hit]) m.geometry = shareGeometry(m.geometry);   // the same for every robot
   const fc = document.createElement('canvas'); fc.width = 256; fc.height = 200; a.faceCtx = fc.getContext('2d');
