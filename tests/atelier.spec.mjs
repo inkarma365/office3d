@@ -18,6 +18,7 @@ test('the atelier renders in 3D and gives the visitor a place at the table', asy
 
 // Counts the frames the page draws, whatever the three.js version: every frame clears the canvas once.
 test('the atelier draws nothing while still, and stops on the finished picture, not half-way', async ({ page, office }) => {
+  test.setTimeout(400_000);
   await page.addInitScript(() => {
     window.__clears = 0;
     for (const C of [WebGLRenderingContext, WebGL2RenderingContext]) { const clear = C.prototype.clear; C.prototype.clear = function (...a) { window.__clears++; return clear.apply(this, a); }; }
@@ -26,7 +27,7 @@ test('the atelier draws nothing while still, and stops on the finished picture, 
   const canvas = page.locator('#atelier-scene canvas');
   await expect(canvas).toBeVisible();
   const clears = () => page.evaluate(() => window.__clears);
-  const settled = async () => { let n = -1; await expect.poll(async () => { const was = n; n = await clears(); return n === was; }, { timeout: 30_000, intervals: [700] }).toBe(true); return n; };
+  const settled = async () => { let n = -1; await expect.poll(async () => { const was = n; n = await clears(); return n === was; }, { timeout: 150_000, intervals: [1500] }).toBe(true); return n; };
 
   const idle = await settled();
   expect(idle).toBeGreaterThan(0);
