@@ -138,15 +138,15 @@ const mats = {
   bookA: M('#C44536'), bookB: M('#3A6EA5'), bookC: M('#E0A100'), bookD: M('#5B8E7D'), bookE: M('#8E5572'), bookF: M('#2F4858'), bookG: M('#D9CBB5'),
 };
 const BOOKS = [mats.bookA, mats.bookB, mats.bookC, mats.bookD, mats.bookE, mats.bookF, mats.bookG, mats.bookG];
-function box(w, h, d, mat, x, y, z, parent = scene, cast = true) {
+function box(w, h, d, mat, x, y, z, parent = interior, cast = true) {
   const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
   m.position.set(x, y, z); m.castShadow = cast; m.receiveShadow = true; parent.add(m); return m;
 }
-function cyl(rt, rb, h, mat, x, y, z, parent = scene, seg = 20) {
+function cyl(rt, rb, h, mat, x, y, z, parent = interior, seg = 20) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
   m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m;
 }
-function grp(x, z, rotY = 0, parent = scene) { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY; parent.add(g); return g; }
+function grp(x, z, rotY = 0, parent = interior) { const g = new THREE.Group(); g.position.set(x, 0, z); g.rotation.y = rotY; parent.add(g); return g; }
 // Names a furniture group at its call site; nothing reads the name now.
 function slot(name, g) { return g; }
 const yawOf = f => Math.atan2(f[0], f[1]);

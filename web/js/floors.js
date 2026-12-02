@@ -2,7 +2,7 @@
 function floorLabel(text, sub, x, z, w = 3.2) {
   const L = canvasTex(512, 104);
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 104 / 512), new THREE.MeshBasicMaterial({ map: L.t, transparent: true, depthWrite: false }));
-  mesh.rotation.x = -Math.PI / 2; mesh.position.set(x, .022, z); scene.add(mesh);
+  mesh.rotation.x = -Math.PI / 2; mesh.position.set(x, .022, z); interior.add(mesh);
   const o = { draw() { const c = L.x; c.clearRect(0, 0, 512, 104);
     c.fillStyle = sceneT.dark ? 'rgba(226,234,237,.72)' : 'rgba(21,33,42,.55)'; c.textAlign = 'center';
     c.font = '700 40px "Bricolage Grotesque", sans-serif'; c.fillText(text, 256, 46);
@@ -331,7 +331,7 @@ function renderLift() {
 }
 
 /* ---------- theme ---------- */
-const extraPlants = new THREE.Group(); scene.add(extraPlants);
+const extraPlants = keepLive(new THREE.Group()); interior.add(extraPlants);   // shown only in the greenhouse theme
 [[-2.0, 4.6], [5.4, 0.3], [-13.1, 2.2], [3.6, -3.8], [6.0, -3.6], [13.3, -5.2], [-2.3, -5.2], [5.6, 2.2]].forEach(([x, z], i) => (i % 2 ? plantBush : plantBig)(x, z, .75, extraPlants));
 let sceneKey = 'loft';
 let sceneT = SCENES[sceneKey];

@@ -83,6 +83,7 @@
       <button role="tab" aria-selected="true" data-tab="agents">Squadra <span class="count" id="wait-count" hidden>0</span></button>
       <button role="tab" aria-selected="false" data-tab="feed">Diario</button>
       <button role="tab" aria-selected="false" data-tab="custom">Personalizza</button>
+      <button role="tab" aria-selected="false" data-tab="catalog" hidden>Spazi</button>
     </div>
     <button class="icon-btn sm" id="panel-hide" aria-label="Nascondi il pannello" title="Nascondi il pannello  ]"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
@@ -99,6 +100,11 @@
         <ul class="o3d-team" id="o3d-team"></ul>
       </div>
       <div class="session-only" id="o3d-project"><p class="note">Carico il tuo progetto…</p></div>
+    </div>
+    <div class="tabpane cat-pane" id="tab-catalog" hidden>
+      <h2 class="cat-title">Spazi in affitto</h2>
+      <p class="note" id="cat-status" role="status" hidden></p>
+      <div id="cat-list"></div>
     </div>
     <div class="tabpane" id="tab-agents">
       <div class="roster-bar">
@@ -244,6 +250,7 @@
 <script type="module" src="js/three-global.js"></script>
 <script defer src="js/auth.js"></script>
 <script defer src="js/core.js"></script>
+<script defer src="js/batch.js"></script>
 <script defer src="js/world.js"></script>
 <script defer src="js/party.js"></script>
 <script defer src="js/skyline.js"></script>
@@ -266,5 +273,6 @@
 <script defer src="js/recap.js"></script>
 <script defer src="js/tour.js"></script>
 <script defer src="js/office3d.js"></script>
+<script defer src="js/catalog.js"></script>
 <script defer src="js/connection.js"></script>
 <script defer src="js/boot.js"></script>

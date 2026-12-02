@@ -45,6 +45,7 @@ function fitCardOnPhone() {
 }
 function layout() {
   fillCustomFaces();                                    // the portraits wait until the creator can be seen
+  if (typeof catalogSync === 'function') catalogSync();  // same for the rental catalogue (catalog.js loads later)
   const w = stage.clientWidth, h = stage.clientHeight; if (!w || !h) return;
   renderer.setSize(w, h, false); camera.aspect = w / h;
   let ox = 0, oy = 0;

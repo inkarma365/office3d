@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { test, expect } from './office.mjs';
 import { INIT, MEASURE, SCENES, openScene } from '../scripts/perf-probe.mjs';
 
-// A guard on COUNTS only: draw calls, triangles, geometries and textures of one main render. They are the same on every
+// A guard on COUNTS only: draw calls (main and shadow pass), triangles, geometries and textures of one main render. They are the same on every
 // machine and every run (see scripts/perf-probe.mjs), so a change that makes the office heavier fails here.
 // Times are never checked: software WebGL is too noisy for that. Run `npm run perf` to see them.
 //
@@ -27,7 +27,7 @@ for (const [id, key, extra] of GUARDED) {
     await openScene(page, office.url, sc);
     const now = await page.evaluate(MEASURE, { withAgents: sc.agents, extra, FRAMES: 0 });
 
-    const counts = m => ({ drawCalls: m.mainPass.calls, triangles: m.mainPass.triangles, geometries: m.memory.geometries, textures: m.memory.textures });
+    const counts = m => ({ drawCalls: m.mainPass.calls, shadowDrawCalls: m.shadowPass.calls, triangles: m.mainPass.triangles, geometries: m.memory.geometries, textures: m.memory.textures });
     const limit = Object.fromEntries(Object.entries(counts(was)).map(([k, v]) => [k, Math.ceil(v * LIMIT)]));
     for (const [name, value] of Object.entries(counts(now))) {
       expect(value, `${id} ${name}: ${value} now, ${counts(was)[name]} in the baseline, limit ${limit[name]}`).toBeLessThanOrEqual(limit[name]);

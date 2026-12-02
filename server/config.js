@@ -26,6 +26,7 @@ export function config(env = process.env) {
     allowedHosts: [new URL(publicUrl).host, ...(env.ALLOWED_HOSTS || '').split(',')].map(h => h.trim().toLowerCase()).filter(Boolean),
     dbFile: env.DB_FILE || path.join(ROOT, 'data', 'office3d.sqlite'),
     adminToken: env.ADMIN_TOKEN || '',
+    catalogDemoSeed: env.CATALOG_DEMO_SEED === '1',   // fills an empty catalogue with the demo listing
     trustProxy: env.TRUST_PROXY !== '0',
     openrouter: {
       key: env.OPENROUTER_API_KEY || '',

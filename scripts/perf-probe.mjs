@@ -22,7 +22,7 @@ const DEMO_SIZES = [9, 30, 100];
 
 const freePort = () => new Promise(r => { const s = net.createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => r(port)); }); });
 
-async function startServer() {
+export async function startServer() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office3d-perf-')), port = await freePort(), url = `http://127.0.0.1:${port}`;
   const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', SERVER], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'],
     env: { ...process.env, PORT: String(port), PUBLIC_URL: url, DB_FILE: path.join(dir, 'db.sqlite'), OPENROUTER_API_KEY: 'test',

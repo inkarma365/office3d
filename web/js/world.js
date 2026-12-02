@@ -107,10 +107,10 @@ mats.floor.map = plankTexture();
 
 /* ---------- room shell ---------- */
 // one storey of a tower: plank floor on a concrete slab
-box(28.4, .2, 18.4, mats.floor, 0, -.1, 0, scene, false);
-box(28.8, .9, 18.8, mats.slab, 0, -.65, 0, scene, false);
+box(28.4, .2, 18.4, mats.floor, 0, -.1, 0, interior, false);
+box(28.8, .9, 18.8, mats.slab, 0, -.65, 0, interior, false);
 // floor-to-ceiling glass on the back and left sides, looking over the city
-function curtainWall(x, z, len, alongX, glassMat = mats.window, frameMat = mats.black, parent = scene) {
+function curtainWall(x, z, len, alongX, glassMat = mats.window, frameMat = mats.black, parent = interior) {
   const Hh = 3.4;
   const gl = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : .03, Hh - .1, alongX ? .03 : len), glassMat); gl.position.set(x, Hh / 2, z); parent.add(gl);
   box(alongX ? len : .1, .08, alongX ? .1 : len, frameMat, x, .04, z, parent);
@@ -122,7 +122,7 @@ curtainWall(0, -9.1, 28.4, true); curtainWall(-14.1, 0, 18.4, false);
 // exterior shell: front + right glass and a roof that fade in when you zoom out,
 // so from far away it reads as a real building you can still see into
 const building = new THREE.Group(); scene.add(building);      // every floor except the one you're on, plus the roof
-const roofGroup = new THREE.Group(); building.add(roofGroup);
+const roofGroup = keepLive(new THREE.Group()); building.add(roofGroup);   // shown when you zoom out, moved to the top floor
 const shell = new THREE.Group(); scene.add(shell);
 const fadeGlass = new THREE.MeshBasicMaterial({ color:'#DDEFF7', transparent:true, opacity:0, depthWrite:false });
 const fadeFrame = M('#23272A', { roughness:.45, metalness:.3, transparent:true, opacity:0 });
@@ -135,7 +135,7 @@ curtainWall(14.1, 0, 18.4, false, fadeGlass, fadeFrame, shell);
 // It lives in roofGroup (on top of the highest floor) and has its own walkable grid.
 const ROOF_Y = 3.9;                                            // deck height inside roofGroup
 const ROOF_SPOTS = [], roofLights = [];
-const PARTY = { group: new THREE.Group(), booth: new THREE.Group(), fade: [], tiles: [], beams: [], decks: [] };   // after-dark extras, filled in below
+const PARTY = { group: keepLive(new THREE.Group()), booth: keepLive(new THREE.Group()), fade: [], tiles: [], beams: [], decks: [] };   // after-dark extras, filled in below
 function roofSpot(type, x, z, face, o = {}) { const s = Object.assign({ type, x, z, face, by: null, from: 'back', y: 0, roof: true }, o); ROOF_SPOTS.push(s); return s; }
 const ROOF_LIFT = { x: 13.1, z: -1.8, face: [-1, 0], from: null, ax: 11.6, az: -1.8, roof: true };
 function RM(c, o = {}) { const m = M(c, Object.assign({ transparent: true, opacity: 0 }, o)); shellMats.push(m); return m; }
@@ -229,7 +229,7 @@ const rLine = new THREE.LineBasicMaterial({ color: '#2B3035', transparent: true,
   // DJ booth with speakers, facing the dance floor. The decks sit idle by day; after dark a DJ plays (see updateParty).
   const DJ = [-1.5, -3.1];
   box(2.4, .95, .8, rMetal, DJ[0], Y + .48, DJ[1], R); box(2.5, .05, .9, rWood, DJ[0], Y + .98, DJ[1], R); block(DJ[0], DJ[1], 2.5, .9, .2);
-  PARTY.decks = [-.55, .55].map(dx => { const p = cyl(.32, .32, .04, rDoor, DJ[0] + dx, Y + 1.03, DJ[1], R, 24); box(.28, .012, .04, rTop, .14, .026, 0, p, false); return p; });
+  PARTY.decks = [-.55, .55].map(dx => { const p = keepLive(cyl(.32, .32, .04, rDoor, DJ[0] + dx, Y + 1.03, DJ[1], R, 24)); box(.28, .012, .04, rTop, .14, .026, 0, p, false); return p; });
   [-1, 1].forEach(s => { const x = DJ[0] + s * 1.75;
     box(.7, 1.3, .6, rDoor, x, Y + .65, DJ[1] + .05, R); block(x, DJ[1] + .05, .7, .6, .1);
     [[.95, .12], [.45, .21]].forEach(([h, r]) => { const c = cyl(r, r, .03, rStone, x, Y + h, DJ[1] + .36, R, 20); c.rotation.x = Math.PI / 2; }); });
@@ -243,21 +243,21 @@ const rLine = new THREE.LineBasicMaterial({ color: '#2B3035', transparent: true,
   // the loungers, two rows at a time; an extension only shows while someone dances on it (or on one past it).
   const danceRows = (j0, parent) => { for (let i = 0; i < 5; i++) for (let j = j0; j < j0 + 2; j++) {
     const m = new THREE.MeshBasicMaterial({ color: '#15191C', transparent: true, opacity: 0 }); shellMats.push(m);
-    PARTY.tiles.push(box(.76, .03, .76, m, DJ[0] - 1.6 + i * .8, Y + .015, -2.1 + j * .8, parent, false)); } };
+    PARTY.tiles.push(keepLive(box(.76, .03, .76, m, DJ[0] - 1.6 + i * .8, Y + .015, -2.1 + j * .8, parent, false))); } };
   danceRows(0, N); danceRows(2, N);
   [[-3.0, -1.5], [-1.5, -1.5], [0, -1.5], [-2.25, .1], [-.75, .1]].forEach(([x, z]) => roofSpot('dance', x, z, [0, -1], { from: null, night: true }));
   PARTY.more = [[[-3.0, 1.7], [-1.5, 1.7], [0, 1.7]], [[-2.25, 3.3], [-.75, 3.3]]].map((pts, k) => {
-    const g = new THREE.Group(); g.visible = false; N.add(g); danceRows(4 + k * 2, g);
+    const g = keepLive(new THREE.Group()); g.visible = false; N.add(g); danceRows(4 + k * 2, g);
     return { g, spots: pts.map(([x, z]) => roofSpot('dance', x, z, [0, -1], { from: null, night: true, ext: k + 1 })) }; });
   // light beams sweeping over the dance floor from the speakers, plus a coloured light
-  [-1, 1].forEach(s => { const yaw = new THREE.Group(); yaw.position.set(DJ[0] + s * 1.75, Y + 1.32, DJ[1] + .1); N.add(yaw);
+  [-1, 1].forEach(s => { const yaw = keepLive(new THREE.Group()); yaw.position.set(DJ[0] + s * 1.75, Y + 1.32, DJ[1] + .1); N.add(yaw);
     const pitch = new THREE.Group(); pitch.rotation.x = -1.05; yaw.add(pitch);
     const geo = new THREE.ConeGeometry(.55, 4, 16, 1, true); geo.translate(0, -2, 0);
     const m = glow('#FF4FA3', .16); pitch.add(new THREE.Mesh(geo, m)); PARTY.beams.push({ yaw, m, s }); });
   PARTY.disco = new THREE.PointLight('#FF4FA3', 0, 8, 1.6); PARTY.disco.position.set(DJ[0], Y + 2.3, -.5); N.add(PARTY.disco);
   // fire pit flames
   PARTY.flames = [['#FF6A1A', .42, .9], ['#FFA42E', .3, .7], ['#FFE27A', .16, .45]].map(([c, r, h]) => {
-    const f = new THREE.Mesh(new THREE.ConeGeometry(r, h, 10, 1, true), glow(c, .85)); f.geometry.translate(0, h / 2, 0); f.position.set(FP[0], Y + .4, FP[1]); N.add(f); return f; });
+    const f = new THREE.Mesh(new THREE.ConeGeometry(r, h, 10, 1, true), glow(c, .85)); f.geometry.translate(0, h / 2, 0); f.position.set(FP[0], Y + .4, FP[1]); N.add(keepLive(f)); return f; });
   PARTY.fire = fire;
   // the bar opens: neon sign on the pergola and a warm glow along the counter
   { const s = canvasTex(256, 96); s.x.font = '700 64px "Bricolage Grotesque", sans-serif'; s.x.textAlign = 'center';
@@ -268,17 +268,17 @@ const rLine = new THREE.LineBasicMaterial({ color: '#2B3035', transparent: true,
   // two robots on shift: the DJ behind the decks, a bartender behind the counter
   const bot = (x, z, body, eye, parent = N) => {
     const g = grp(x, z, 0, parent); g.position.y = Y;
-    const pivot = new THREE.Group(); g.add(pivot);
+    const pivot = keepLive(new THREE.Group()); g.add(pivot);
     [-.13, .13].forEach(lx => cyl(.09, .11, .5, rMetal, lx, .25, 0, g, 10));
     part(roundedBox(.62, .66, .42, .16), body, pivot, 0, .86, 0, false);
-    const head = new THREE.Group(); head.position.y = 1.44; pivot.add(head);
+    const head = keepLive(new THREE.Group()); head.position.y = 1.44; pivot.add(head);
     part(roundedBox(.62, .5, .5, .14), body, head, 0, 0, 0, false);
     const f = canvasTex(128, 96); f.x.fillStyle = '#0E1A20'; rrect(f.x, 0, 0, 128, 96, 22); f.x.fill();
     f.x.strokeStyle = eye; f.x.lineWidth = 9; f.x.lineCap = 'round'; f.x.shadowColor = eye; f.x.shadowBlur = 10;
     [40, 88].forEach(ex => { f.x.beginPath(); f.x.arc(ex, 52, 13, Math.PI * 1.1, Math.PI * 1.9); f.x.stroke(); });
     const fm = new THREE.MeshBasicMaterial({ map: f.t, transparent: true, opacity: 0 }); shellMats.push(fm);
     part(new THREE.PlaneGeometry(.5, .36), fm, head, 0, 0, .3, false);
-    const arm = s => { const p = new THREE.Group(); p.position.set(s * .39, 1.12, 0); pivot.add(p); part(new THREE.BoxGeometry(.13, .5, .13), body, p, 0, -.22, 0, false); return p; };
+    const arm = s => { const p = keepLive(new THREE.Group()); p.position.set(s * .39, 1.12, 0); pivot.add(p); part(new THREE.BoxGeometry(.13, .5, .13), body, p, 0, -.22, 0, false); return p; };
     return { pivot, head, armL: arm(-1), armR: arm(1) };
   };
   PARTY.dj = bot(DJ[0], DJ[1] - .75, rSage, '#8BE9F5', B);
