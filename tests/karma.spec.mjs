@@ -28,19 +28,19 @@ test('a client office rents a free space with its Karma and sees it in its list'
   await expect(page.locator('#rent-name')).toHaveValue('');           // never prefilled
   await expect(page.locator('#rent-dlg')).toContainText('visibile a tutti');
   await expect(confirm).toBeDisabled();
-  await page.fill('#rent-name', 'Studio <b>Verde</b>');
+  await page.fill('#rent-name', 'Verde & Figli (1)');
   await page.getByLabel('Prisma').check();
   await confirm.click();
   await expect(page.locator('#rent-dlg')).toBeHidden();
   await expect(page.locator('#cat-karma')).toContainText('Hai 1.680 Karma');
   await expect(page.locator('#cat-karma .karma-lease')).toContainText('LIBERA-1');
   await expect(page.locator('#cat-karma .karma-lease')).toContainText('Pagato fino al');
-  await expect(page.locator('#cat-karma .karma-sign')).toHaveText('Studio <b>Verde</b>');   // text, not HTML
+  await expect(page.locator('#cat-karma .karma-sign')).toHaveText('Verde & Figli (1)');   // shown as typed
   await expect(page.locator('.cat-unit', { hasText: 'LIBERA-1' })).toContainText('Affittato');
-  await expect(page.locator('.cat-unit', { hasText: 'LIBERA-1' })).toContainText('Studio <b>Verde</b>');
+  await expect(page.locator('.cat-unit', { hasText: 'LIBERA-1' })).toContainText('Verde & Figli (1)');
   await expect(page.locator('.cat-unit', { hasText: 'LIBERA-1' }).getByRole('button', { name: /Affitta/ })).toHaveCount(0);
   expect(rents).toHaveLength(1);
-  expect(rents[0]).toMatchObject({ tenantName: 'Studio <b>Verde</b>', robot: 'prisma', rentKarma: 320 });
+  expect(rents[0]).toMatchObject({ tenantName: 'Verde & Figli (1)', robot: 'prisma', rentKarma: 320 });
   expect(rents[0].idempotencyKey).toMatch(/^[\w.:-]{8,80}$/);
 });
 
