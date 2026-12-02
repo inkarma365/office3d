@@ -179,3 +179,8 @@ test('A over HTTP: rentKarma is required, and a changed price answers 409 with t
   assert.equal(other.status, 409); assert.match(other.body.error, /chiave/);
   assert.equal((await call('GET', `/api/s/${a.id}/karma`, undefined, a.visitor)).body.balance, 2000 - seen - 100);
 }));
+
+test('J: KARMA_* settings take plain digits only', () => {
+  for (const v of [' ', '2.0000000000000001', ' 5', '5 ', '+5', '0x10', '1e3']) assert.throws(() => config({ KARMA_MAX_LEASES: v }), /KARMA_MAX_LEASES/, JSON.stringify(v));
+  assert.equal(config({ KARMA_MAX_LEASES: '007' }).karma.maxLeases, 7);
+});

@@ -70,6 +70,7 @@ test('I1-I5, I8, I9: the database refuses what the code would never do', () => {
     VALUES (1, ${from}, ${to}, ${amount}, '${kind}', 'raw-${Math.random()}', 'system'${extra})`;
   sqlFails(db, 'UPDATE ledger SET amount = 1 WHERE id = 1', /append only/);
   sqlFails(db, 'DELETE FROM ledger', /append only/);
+  sqlFails(db, `INSERT OR REPLACE INTO ledger (at, from_wallet, to_wallet, amount, kind, idem_key, actor) VALUES (1, ${mint}, ${w}, 1, 'grant', 'welcome:${a}', 'system')`, /append only/);   // H: REPLACE deletes first
   sqlFails(db, `UPDATE wallets SET balance = balance + 10 WHERE id = ${w}`, /equal the ledger/);
   sqlFails(db, `INSERT INTO wallets (owner_kind, owner_id, balance, created_at) VALUES ('office', 'x', 50, 1)`, /starts empty/);
   sqlFails(db, `UPDATE wallets SET owner_id = 'y' WHERE id = ${w}`, /keeps its owner/);
