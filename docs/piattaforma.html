@@ -1,0 +1,956 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Office3D, la guida</title>
+<meta name="description" content="Tutto quello che Office3D fa oggi: luoghi, oggetti, robot, città, spazi in affitto e Karma.">
+<meta name="color-scheme" content="light dark">
+<style>
+/* Tokens copied from web/office.css (same values, light and dark), plus a reading scale for a long page. */
+:root{
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:24px; --sp-6:32px; --sp-7:48px; --sp-8:72px;
+  --r-sm:6px; --r-md:10px; --r-lg:14px;
+  --ground:#E6ECEE; --panel:#FFFFFF; --panel-2:#F3F6F7; --panel-3:#E6ECEF;
+  --ink:#15212A; --ink-2:#3E4C54; --muted:#5B6A72; --line:#DCE3E6;
+  --accent:#3D63DD; --accent-ink:#FFFFFF;
+  --s-think:#7C6CF2; --s-work:#1597AC; --s-wait:#D5870F; --s-done:#2F9E4F; --s-idle:#7F8D93; --s-err:#D9473F;
+  --pill-k:60%;
+  --lit:#F2B33D;            /* a lit window: the office's evening light */
+  --unlit:#C9D3D7;          /* a dark window */
+  --tower:#15212A;          /* the building in the section menu */
+  --glass:rgba(255,255,255,.92);
+  --e-1:0 1px 2px rgba(21,33,42,.06),0 4px 16px rgba(21,33,42,.10);
+  --e-2:0 2px 4px rgba(21,33,42,.08),0 16px 40px rgba(21,33,42,.18);
+  --font-d:"Bricolage Grotesque","Avenir Next","Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;
+  --font-b:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-m:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+  --fs-caption:13px; --fs-body:15px; --fs-read:16px; --fs-title:19px; --fs-h2:28px; --fs-hero:clamp(34px,6vw,56px);
+  --bar-h:0px;              /* set by script: height of the sticky search bar */
+  color-scheme:light;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --ground:#0B1114; --panel:#121A1E; --panel-2:#182227; --panel-3:#222D33;
+    --ink:#E2EAED; --ink-2:#B9C6CC; --muted:#8C9DA5; --line:#253238;
+    --accent:#7D9BFF; --accent-ink:#0B1114;
+    --s-think:#A194FF; --s-work:#3DCBE0; --s-wait:#F5B342; --s-done:#52C96F; --s-idle:#95A3A9; --s-err:#FF7B72;
+    --pill-k:100%; --lit:#FFC867; --unlit:#2A373E; --tower:#0B1114; --glass:rgba(18,26,30,.90);
+    --e-1:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.32);
+    --e-2:0 2px 6px rgba(0,0,0,.4),0 20px 48px rgba(0,0,0,.5);
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --ground:#0B1114; --panel:#121A1E; --panel-2:#182227; --panel-3:#222D33;
+  --ink:#E2EAED; --ink-2:#B9C6CC; --muted:#8C9DA5; --line:#253238;
+  --accent:#7D9BFF; --accent-ink:#0B1114;
+  --s-think:#A194FF; --s-work:#3DCBE0; --s-wait:#F5B342; --s-done:#52C96F; --s-idle:#95A3A9; --s-err:#FF7B72;
+  --pill-k:100%; --lit:#FFC867; --unlit:#2A373E; --tower:#0B1114; --glass:rgba(18,26,30,.90);
+  --e-1:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.32);
+  --e-2:0 2px 6px rgba(0,0,0,.4),0 20px 48px rgba(0,0,0,.5);
+  color-scheme:dark;
+}
+[hidden]{display:none!important}
+*,*::before,*::after{box-sizing:border-box}
+html{scroll-padding-top:calc(var(--bar-h) + var(--sp-4))}
+body{margin:0;background:var(--ground);color:var(--ink);font:400 var(--fs-read)/1.55 var(--font-b);-webkit-font-smoothing:antialiased;overflow-x:hidden}
+a{color:var(--accent)}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:var(--r-sm)}
+.wrap{max-width:1240px;margin:0 auto;padding:0 var(--sp-4)}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.skip{position:absolute;left:var(--sp-4);top:-60px;z-index:20;background:var(--accent);color:var(--accent-ink);padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md)}
+.skip:focus{top:var(--sp-2)}
+
+/* ---------- header ---------- */
+.top{display:flex;align-items:center;gap:var(--sp-3);padding:var(--sp-4) 0}
+.brand{display:flex;align-items:center;gap:var(--sp-2);text-decoration:none;color:var(--ink)}
+.brand b{font:700 17px/1 var(--font-d);letter-spacing:-.01em}
+.brand span{color:var(--muted);font-size:var(--fs-caption)}
+.theme{margin-left:auto;display:inline-flex;gap:2px;padding:3px;border-radius:var(--r-md);background:var(--panel-2);border:1px solid var(--line)}
+.theme button{height:30px;padding:0 var(--sp-3);border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);font-size:var(--fs-caption);font-weight:500;cursor:pointer}
+.theme button[aria-pressed="true"]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12),inset 0 0 0 1px var(--line)}
+
+/* ---------- hero ---------- */
+.hero{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);gap:var(--sp-6);align-items:center;padding:var(--sp-5) 0 var(--sp-7)}
+.hero h1{font:800 var(--fs-hero)/1.02 var(--font-d);letter-spacing:-.025em;margin:0 0 var(--sp-3);text-wrap:balance}
+.hero .sub{font-size:19px;line-height:1.5;color:var(--ink-2);margin:0 0 var(--sp-5);max-width:36em;text-wrap:pretty}
+.stamp{display:inline-flex;align-items:center;gap:var(--sp-3);padding:var(--sp-2) var(--sp-4) var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--panel);border:1px solid var(--line);box-shadow:var(--e-1);margin-bottom:var(--sp-5)}
+.stamp .dot{width:12px;height:12px;border-radius:3px;background:var(--s-done);box-shadow:0 0 0 4px color-mix(in srgb,var(--s-done) 22%,transparent);flex:none}
+.stamp.old .dot{background:var(--s-wait);box-shadow:0 0 0 4px color-mix(in srgb,var(--s-wait) 25%,transparent)}
+.stamp b{font:700 var(--fs-title)/1.2 var(--font-d)}
+.stamp small{display:block;color:var(--muted);font-size:var(--fs-caption)}
+.brief{list-style:none;margin:0 0 var(--sp-5);padding:0;display:grid;gap:var(--sp-2);max-width:38em}
+.brief li{position:relative;padding-left:22px;color:var(--ink-2)}
+.brief li::before{content:"";position:absolute;left:2px;top:.55em;width:9px;height:9px;border-radius:2px;background:var(--lit)}
+.figures{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-5);margin:0 0 var(--sp-5);padding:0}
+.figures div{display:flex;align-items:baseline;gap:var(--sp-2)}
+.figures dt{order:2;color:var(--muted);font-size:var(--fs-body)}
+.figures dd{order:1;margin:0;font:700 24px/1 var(--font-d);font-variant-numeric:tabular-nums}
+.ways{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.btn{display:inline-flex;align-items:center;gap:var(--sp-2);min-height:40px;padding:0 var(--sp-4);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--ink);font-weight:600;font-size:var(--fs-body);text-decoration:none;cursor:pointer}
+.btn:hover{background:var(--panel-2)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:transparent}
+.btn.primary:hover{background:color-mix(in srgb,var(--accent) 88%,var(--ink))}
+.btn kbd{font:500 12px/1 var(--font-m);padding:3px 6px;border-radius:var(--r-sm);border:1px solid color-mix(in srgb,currentColor 35%,transparent)}
+.shot{margin:0}
+.shot img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:var(--r-lg);background:var(--tower);box-shadow:var(--e-2)}
+.shot figcaption{margin-top:var(--sp-2);font-size:var(--fs-caption);color:var(--muted)}
+
+/* ---------- sticky search bar ---------- */
+.bar{position:sticky;top:0;z-index:10;background:color-mix(in srgb,var(--ground) 92%,transparent);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+.bar .wrap{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2) var(--sp-4);padding-top:var(--sp-3);padding-bottom:var(--sp-3)}
+.search{position:relative;flex:1 1 280px;max-width:520px}
+.search svg{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:var(--muted);pointer-events:none}
+.search input{width:100%;height:44px;padding:0 40px 0 40px;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);font-size:var(--fs-read)}
+.search input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent)}
+.search input::-webkit-search-cancel-button{display:none}
+.search .clear{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:32px;height:32px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);cursor:pointer;font-size:18px}
+.search .clear:hover{background:var(--panel-2);color:var(--ink)}
+.filters{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-4);align-items:center}
+.group{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
+.group>span{font-size:var(--fs-caption);color:var(--muted)}
+.chips{display:inline-flex;flex-wrap:wrap;gap:2px;padding:3px;border-radius:var(--r-md);background:var(--panel-2);border:1px solid var(--line)}
+.chips button{height:30px;padding:0 10px;border:0;border-radius:var(--r-sm);background:transparent;color:var(--muted);font-size:var(--fs-caption);font-weight:600;cursor:pointer;white-space:nowrap}
+.chips button:hover{color:var(--ink)}
+.chips button[aria-pressed="true"]{background:var(--panel);color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.12),inset 0 0 0 1px var(--line)}
+.count{font-size:var(--fs-caption);color:var(--muted);margin-left:auto;white-space:nowrap}
+.count b{color:var(--ink);font-variant-numeric:tabular-nums}
+.filter-toggle{display:none}
+
+/* ---------- layout: building menu + content ---------- */
+.layout{display:grid;grid-template-columns:230px minmax(0,1fr);gap:var(--sp-6);padding-top:var(--sp-6);padding-bottom:var(--sp-8)}
+.tower{position:sticky;top:calc(var(--bar-h) + var(--sp-4));align-self:start;max-height:calc(100vh - var(--bar-h) - var(--sp-6));overflow:auto}
+.tower ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column}
+/* The menu is drawn as a building: one floor per section, one window per voce. Lit windows = voci that match the search. */
+.floor a{display:block;padding:var(--sp-2) var(--sp-3);text-decoration:none;color:var(--ink-2);border-left:3px solid var(--line);font-size:var(--fs-body);line-height:1.3}
+.floor a:hover{color:var(--ink);background:var(--panel-2)}
+.floor a[aria-current="true"]{border-left-color:var(--accent);color:var(--ink);font-weight:700;background:var(--panel)}
+.floor .win{display:flex;flex-wrap:wrap;gap:3px;margin-top:6px}
+.floor .win i{width:7px;height:9px;border-radius:1.5px;background:var(--unlit)}
+.floor .win i.on{background:var(--lit)}
+.floor.zero a{opacity:.45}
+.floor.plan a{border-left-style:dashed}
+.floor.news a{border-left-color:var(--s-done)}
+.floor .n{float:right;color:var(--muted);font-weight:400;font-size:var(--fs-caption);font-variant-numeric:tabular-nums}
+.tower .roof{height:10px;margin:0 0 0 0;border-left:3px dashed var(--line)}
+
+/* ---------- sections and voci ---------- */
+.block{margin-bottom:var(--sp-7)}
+.block header{max-width:46em;margin-bottom:var(--sp-4)}
+.block h2{font:700 var(--fs-h2)/1.15 var(--font-d);letter-spacing:-.015em;margin:0 0 var(--sp-2)}
+.block h2 a{color:inherit;text-decoration:none}
+.block h2 a:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
+.block header p{margin:0;color:var(--ink-2);text-wrap:pretty}
+.lead{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:var(--sp-5);align-items:end;margin-bottom:var(--sp-4)}
+.lead>header{margin:0}
+.block .pic{margin:0;border-radius:var(--r-md);overflow:hidden;background:var(--panel-3);aspect-ratio:16/9;box-shadow:var(--e-1)}
+.block .pic img{display:block;width:100%;height:100%;object-fit:cover}
+.voci{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:var(--sp-2);background:transparent}
+.voce{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);min-width:0;scroll-margin-top:calc(var(--bar-h) + var(--sp-4))}
+.voce.open{grid-column:1/-1;box-shadow:var(--e-1);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.voce.flash{animation:flash 1.6s ease-out}
+@keyframes flash{0%,30%{box-shadow:0 0 0 4px color-mix(in srgb,var(--lit) 70%,transparent)}}
+.voce>h3{margin:0;font-size:inherit}
+.toggle{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--sp-1) var(--sp-3);width:100%;padding:var(--sp-3) var(--sp-4);border:0;background:transparent;text-align:left;cursor:pointer;border-radius:var(--r-md)}
+.toggle:hover{background:var(--panel-2)}
+.voce.has-bot .toggle{grid-template-columns:44px minmax(0,1fr) auto}
+.toggle .mini{grid-row:1/3;width:44px;height:66px}
+.toggle .t{font:700 17px/1.3 var(--font-d);letter-spacing:-.005em;color:var(--ink)}
+.toggle .s{grid-column:1/2;color:var(--ink-2);font-size:var(--fs-body);line-height:1.45}
+.voce.has-bot .toggle .s{grid-column:2/3}
+.toggle .chev{grid-row:1;grid-column:-2;align-self:start;margin-top:4px;color:var(--muted);transition:transform .2s ease}
+.voce.open .toggle .chev{transform:rotate(180deg)}
+.badges{display:inline-flex;gap:var(--sp-1);margin-left:var(--sp-2);vertical-align:2px}
+.pill{--c:var(--s-idle);display:inline-flex;align-items:center;height:20px;padding:0 7px;border-radius:var(--r-sm);font:600 12px/1 var(--font-b);background:color-mix(in srgb,var(--c) 14%,transparent);color:color-mix(in srgb,var(--c) var(--pill-k),var(--ink));white-space:nowrap}
+.pill.prova{--c:var(--s-think)}
+.pill.nuovo{--c:var(--s-done)}
+.pill.plan{--c:var(--s-wait)}
+.body{padding:0 var(--sp-4) var(--sp-4);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--sp-4) var(--sp-6)}
+.body .main{max-width:44em}
+.body ul.det{margin:0 0 var(--sp-3);padding-left:1.1em;color:var(--ink-2)}
+.body ul.det li{margin-bottom:var(--sp-1)}
+.facts{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:var(--sp-1) var(--sp-4);margin:0 0 var(--sp-3);font-size:var(--fs-body)}
+.facts dt{color:var(--muted)}
+.facts dd{margin:0;overflow-wrap:anywhere}
+.numeri{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin:0 0 var(--sp-3);padding:0;list-style:none}
+.numeri li{padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);background:var(--panel-2);border:1px solid var(--line);min-width:110px}
+.numeri b{display:block;font:700 20px/1.2 var(--font-d);font-variant-numeric:tabular-nums}
+.numeri span{font-size:var(--fs-caption);color:var(--muted)}
+.tags{display:flex;flex-wrap:wrap;gap:var(--sp-1);margin:0 0 var(--sp-3);padding:0;list-style:none}
+.tag{height:26px;padding:0 10px;border:1px solid var(--line);border-radius:13px;background:var(--panel-2);color:var(--ink-2);font-size:var(--fs-caption);cursor:pointer}
+.tag:hover{border-color:var(--accent);color:var(--ink)}
+.scheda{margin:0;padding:var(--sp-3) var(--sp-4);border-radius:var(--r-md);background:var(--panel-2);border:1px solid var(--line);min-width:220px;max-width:340px;align-self:start}
+.scheda h4{margin:0 0 var(--sp-2);font:700 var(--fs-body)/1.3 var(--font-d)}
+.scheda .bot{display:block;width:140px;height:180px;margin:0 auto var(--sp-2)}
+.swatch{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--line);vertical-align:-1px;margin-right:4px}
+.foot{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;font-size:var(--fs-caption);color:var(--muted)}
+.linkbtn{border:0;background:transparent;color:var(--accent);cursor:pointer;padding:var(--sp-1) 0;font-size:var(--fs-caption);text-decoration:underline;text-underline-offset:3px}
+
+/* ---------- novità ---------- */
+.timeline{list-style:none;margin:0;padding:0;max-width:50em;border-left:2px solid var(--line);margin-left:6px}
+.timeline li{position:relative;padding:0 0 var(--sp-5) var(--sp-5)}
+.timeline li::before{content:"";position:absolute;left:-8px;top:6px;width:14px;height:14px;border-radius:4px;background:var(--panel);border:2px solid var(--s-done)}
+.timeline li:first-child::before{background:var(--s-done)}
+.timeline time{display:block;font-size:var(--fs-caption);color:var(--muted);font-weight:600}
+.timeline h3{margin:2px 0 var(--sp-1);font:700 var(--fs-title)/1.3 var(--font-d)}
+.timeline p{margin:0 0 var(--sp-2);color:var(--ink-2)}
+.timeline .refs{display:flex;flex-wrap:wrap;gap:var(--sp-1)}
+.ref{display:inline-flex;align-items:center;height:28px;padding:0 10px;border-radius:var(--r-sm);background:var(--panel);border:1px solid var(--line);font-size:var(--fs-caption);text-decoration:none;color:var(--ink)}
+.ref:hover{border-color:var(--accent)}
+
+/* ---------- in arrivo: a building site, not a floor ---------- */
+.plan-box{border:2px dashed color-mix(in srgb,var(--s-wait) 60%,var(--line));border-radius:var(--r-lg);padding:var(--sp-5);background:repeating-linear-gradient(-45deg,transparent 0 14px,color-mix(in srgb,var(--s-wait) 6%,transparent) 14px 28px)}
+.plan-box>header{margin-bottom:var(--sp-4)}
+.plan-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:var(--sp-3)}
+.plan-list li{padding:var(--sp-3) var(--sp-4);border-radius:var(--r-md);background:var(--panel);border:1px dashed var(--line)}
+.plan-list h3{margin:var(--sp-2) 0 var(--sp-1);font:700 var(--fs-title)/1.3 var(--font-d)}
+.plan-list p{margin:0;color:var(--ink-2);font-size:var(--fs-body)}
+
+/* ---------- empty state, errors, footer ---------- */
+.empty{padding:var(--sp-6) var(--sp-5);border:1px dashed var(--line);border-radius:var(--r-lg);text-align:center;color:var(--ink-2);margin-bottom:var(--sp-6)}
+.empty h2{font:700 var(--fs-title)/1.3 var(--font-d);margin:0 0 var(--sp-2);color:var(--ink)}
+.empty p{margin:0 0 var(--sp-4)}
+.oops{margin:var(--sp-6) 0;padding:var(--sp-5);border-radius:var(--r-lg);border:1px solid var(--s-err);background:color-mix(in srgb,var(--s-err) 8%,var(--panel))}
+.oops pre{white-space:pre-wrap;font:13px/1.5 var(--font-m);margin:var(--sp-3) 0 0}
+.end{border-top:1px solid var(--line);padding:var(--sp-5) 0 var(--sp-6);color:var(--muted);font-size:var(--fs-caption)}
+mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;border-radius:2px;padding:0 1px}
+
+/* ---------- smaller screens ---------- */
+@media (max-width:980px){
+  .layout{grid-template-columns:minmax(0,1fr);padding-top:var(--sp-4)}
+  .tower{position:static;max-height:none;overflow:visible}
+  .tower ol{flex-direction:row;overflow-x:auto;gap:var(--sp-1);padding-bottom:var(--sp-2);scrollbar-width:thin}
+  .floor a{border-left:0;border-bottom:3px solid var(--line);white-space:nowrap;border-radius:var(--r-sm) var(--r-sm) 0 0}
+  .floor a[aria-current="true"]{border-bottom-color:var(--accent)}
+  .floor.plan a{border-bottom-style:dashed}
+  .floor .win,.tower .roof{display:none}
+  .floor .n{float:none;margin-left:var(--sp-1)}
+}
+@media (max-width:860px){
+  .hero{grid-template-columns:minmax(0,1fr);gap:var(--sp-5);padding-bottom:var(--sp-5)}
+  .body{grid-template-columns:minmax(0,1fr)}
+  .scheda{max-width:none}
+  .lead{grid-template-columns:minmax(0,1fr)}
+  .lead .pic{max-width:480px}
+}
+@media (max-width:640px){
+  .filter-toggle{display:inline-flex}
+  .filters{flex-basis:100%}
+  .bar:not(.show-filters) .filters{display:none}
+  .count{margin-left:0}
+  .voci{grid-template-columns:minmax(0,1fr)}
+  .theme button{padding:0 var(--sp-2)}
+  .brand span{display:none}
+  .plan-box{padding:var(--sp-4)}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+@media print{
+  :root{--ground:#fff;--panel:#fff;--panel-2:#fff}
+  .bar,.tower,.theme,.ways,.linkbtn,.toggle .chev,.skip,.shot,.pic,.filter-toggle{display:none!important}
+  .layout{display:block;padding:0}
+  .voce,.voce.open{break-inside:avoid;box-shadow:none;grid-column:1/-1}
+  .voce .body[hidden],.voce[hidden],.block[hidden],#novita li[hidden]{display:grid!important}
+  #novita li[hidden]{display:list-item!important}
+  .voci{grid-template-columns:minmax(0,1fr)}
+  .plan-box{background:none}
+  a{color:inherit}
+}
+</style>
+</head>
+<body>
+<a class="skip" href="#g-contenuto">Vai al contenuto</a>
+
+<div class="wrap">
+  <header class="top">
+    <a class="brand" href="#g-inizio" aria-label="Office3D, torna all'inizio">
+      <svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect x="1" y="1" width="28" height="28" rx="8" fill="var(--ink)"/><rect x="7" y="7" width="6.5" height="6.5" rx="1.8" fill="#3FA7D6"/><rect x="16.5" y="7" width="6.5" height="6.5" rx="1.8" fill="#F25F5C"/><rect x="7" y="16.5" width="6.5" height="6.5" rx="1.8" fill="#59CD90"/><rect x="16.5" y="16.5" width="6.5" height="6.5" rx="1.8" fill="#FAC05E"/></svg>
+      <b>Office3D</b><span>Guida della piattaforma</span>
+    </a>
+    <div class="theme" role="group" aria-label="Aspetto della pagina">
+      <button type="button" data-theme-set="auto" aria-pressed="true">Automatico</button>
+      <button type="button" data-theme-set="light" aria-pressed="false">Chiaro</button>
+      <button type="button" data-theme-set="dark" aria-pressed="false">Scuro</button>
+    </div>
+  </header>
+  <section class="hero" id="g-inizio" aria-labelledby="g-titolo"></section>
+</div>
+
+<div class="bar" id="g-bar">
+  <div class="wrap" role="search">
+    <div class="search">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      <label class="vh" for="g-q">Cerca nella guida</label>
+      <input id="g-q" type="search" autocomplete="off" spellcheck="false" placeholder="Cerca: robot, affitto, terrazza…" aria-describedby="g-count">
+      <button class="clear" type="button" id="g-clear" aria-label="Svuota la ricerca" hidden>×</button>
+    </div>
+    <button class="btn filter-toggle" type="button" id="g-ftoggle" aria-expanded="false" aria-controls="g-filters">Filtri</button>
+    <div class="filters" id="g-filters">
+      <div class="group"><span id="g-per-l">Per chi</span><div class="chips" role="group" aria-labelledby="g-per-l" id="g-per"></div></div>
+      <div class="group"><span id="g-stato-l">Stato</span><div class="chips" role="group" aria-labelledby="g-stato-l" id="g-stato"></div></div>
+    </div>
+    <p class="count" id="g-count" aria-live="polite"></p>
+  </div>
+</div>
+
+<div class="wrap layout">
+  <nav class="tower" aria-label="Sezioni della guida"><div class="roof" aria-hidden="true"></div><ol id="g-menu"></ol></nav>
+  <main id="g-contenuto" tabindex="-1">
+    <div class="empty" id="g-empty" hidden>
+      <h2>Nessuna voce trovata</h2>
+      <p id="g-empty-text">Prova con un'altra parola o togli i filtri.</p>
+      <button class="btn primary" type="button" id="g-reset">Mostra tutto</button>
+    </div>
+    <div id="g-sezioni"></div>
+  </main>
+</div>
+<footer class="wrap end" id="g-end"></footer>
+
+<script>
+(function () {
+  'use strict';
+  // Fixed labels of the frame. Everything else comes from the data block at the end of the page.
+  var MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
+  var PER = { visitatore: 'Visitatore', cliente: 'Cliente', agente: 'Agente', amministratore: 'Amministratore' };
+  var STATI = { attivo: 'Attivo', prova: 'In prova' };
+  // Readable names for scheda keys that are not plain words.
+  var CHIAVI = { R: 'Raggio del corpo', h: 'Altezza del corpo', taper: 'Restringimento', crown: 'Altezza della testa', sides: 'Facce del corpo',
+    colore: 'Colore', finitura: 'Finiture', accento: 'Dettagli', faccia: 'Luce della faccia', colori: 'Colori', forma: 'Forma', piano: 'Piano', piani: 'Piani',
+    mq: 'Metri quadri', posti: 'Posti', citta: 'Città', fonte: 'Fonte' };
+  var TIPI = { robot: 'Robot', luogo: 'Luogo', oggetto: 'Oggetto', citta: 'Città', strumento: 'Strumento', edificio: 'Edificio' };
+  var NEW_DAYS = 30;     // a voce whose "dal" is this recent gets the "Nuovo" badge
+  var OLD_DAYS = 60;     // the date stamp turns amber when the guide is older than this
+  var STORE = 'office3d-guida-tema';
+
+  var $ = function (id) { return document.getElementById(id); };
+  var state = { q: '', per: '', stato: '', all: [], open: null };
+  var D;
+
+  // ---------- small helpers ----------
+  function el(tag, attrs, kids) {
+    var n = document.createElement(tag);
+    if (attrs) for (var k in attrs) {
+      if (attrs[k] == null || attrs[k] === false) continue;
+      if (k === 'text') n.textContent = attrs[k];
+      else if (k === 'class') n.className = attrs[k];
+      else n.setAttribute(k, attrs[k] === true ? '' : attrs[k]);
+    }
+    (kids || []).forEach(function (c) { if (c != null) n.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return n;
+  }
+  function arr(x) { return Array.isArray(x) ? x : x == null || x === '' ? [] : [x]; }
+  function str(x) { return x == null ? '' : String(x); }
+  // Lower case, no accents: "Città" matches "citta".
+  function fold(s) { return str(s).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
+  function slug(s) { return fold(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'voce'; }
+  function parseDate(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(str(s).trim());
+    return m ? new Date(+m[1], +m[2] - 1, +m[3]) : null;
+  }
+  function longDate(s) { var d = parseDate(s); return d ? d.getDate() + ' ' + MESI[d.getMonth()] + ' ' + d.getFullYear() : str(s); }
+  function daysSince(s) {
+    var d = parseDate(s); if (!d) return null;
+    var t = new Date(); t = new Date(t.getFullYear(), t.getMonth(), t.getDate());
+    return Math.round((t - d) / 864e5);
+  }
+  function ago(n) {
+    if (n == null) return '';
+    if (n <= 0) return 'Oggi';
+    if (n === 1) return 'Ieri';
+    if (n < 60) return n + ' giorni fa';
+    var mo = Math.round(n / 30); return mo < 24 ? 'Circa ' + mo + ' mesi fa' : 'Più di un anno fa';
+  }
+  function plural(n, one, many) { return n + ' ' + (n === 1 ? one : many); }
+  function isHex(v) { return typeof v === 'string' && /^#[0-9a-f]{3,8}$/i.test(v.trim()); }
+
+  // ---------- robot drawing, from the numbers of BODIES in web/js/characters.js ----------
+  // Same profile as bodyRadius(): rounded bottom, gentle taper, rounded shoulders.
+  function bodyR(S, t) {
+    var bottom = Math.sqrt(Math.max(0, 1 - Math.pow(1 - Math.min(t / .22, 1), 2)));
+    var top = 1 - (1 - S.taper) * Math.pow(Math.max(0, (t - .35) / .65), 1.6);
+    var cap = t > .88 ? Math.sqrt(Math.max(0, 1 - Math.pow((t - .88) / .12, 2))) : 1;
+    return S.R * bottom * top * cap;
+  }
+  function num(v, d) { v = parseFloat(v); return isFinite(v) && v > 0 ? v : d; }
+  function botColors(s) {
+    var c = arr(s.colori);
+    return { body: s.colore || c[0] || '#3D63DD', trim: s.finitura || c[1] || '#15212A', acc: s.accento || c[2] || '#FFB400', face: s.faccia || '#8BE9F5' };
+  }
+  function robotSvg(s, cls, label) {
+    var S = { R: Math.min(num(s.R, .4), .6), h: Math.min(num(s.h, .78), 1.2), taper: Math.min(num(s.taper, .75), 1) };
+    var crown = parseFloat(s.crown), shell = isFinite(crown), sides = parseInt(s.sides, 10) || 0;
+    var forma = fold(s.forma || s.modello || '');
+    var C = botColors(s), LEG = .3, Y0 = 2.05;            // world y is up; SVG y = Y0 - y, feet at y = -LEG
+    var Y = function (y) { return (Y0 - (y + LEG)).toFixed(3); };
+    var steps = sides ? Math.max(4, Math.min(sides, 12)) : 24, right = [], left = [];
+    for (var i = 0; i <= steps; i++) {
+      var t = i / steps, x = Math.max(bodyR(S, t), .001);
+      right.push(x.toFixed(3) + ' ' + Y(t * S.h)); left.unshift((-x).toFixed(3) + ' ' + Y(t * S.h));
+    }
+    var p = [];
+    var hipX = S.R * .42;
+    [-1, 1].forEach(function (k) {
+      p.push('<rect x="' + (k * hipX - .07).toFixed(3) + '" y="' + Y(.06) + '" width=".14" height="' + (LEG - .02) + '" rx=".05" fill="#2A3035"/>');
+      p.push('<ellipse cx="' + (k * hipX).toFixed(3) + '" cy="' + Y(-LEG + .07) + '" rx=".12" ry=".065" fill="' + C.trim + '"/>');
+    });
+    var sx = bodyR(S, .72) + .045, sy = S.h * .72;
+    [-1, 1].forEach(function (k) {   // arms hang a little outward, as in the office
+      var hx = k * (sx + .1), hy = sy - .38;
+      p.push('<path d="M' + (k * sx).toFixed(3) + ' ' + Y(sy) + 'L' + hx.toFixed(3) + ' ' + Y(hy) + '" stroke="' + C.body + '" stroke-width=".1" stroke-linecap="round"/>');
+      p.push('<circle cx="' + hx.toFixed(3) + '" cy="' + Y(hy - .02) + '" r=".07" fill="' + C.trim + '"/>');
+    });
+    p.push('<path d="M' + right.join('L') + 'L' + left.join('L') + 'Z" fill="' + C.body + '"' + (sides ? ' stroke="rgba(0,0,0,.18)" stroke-width=".012" stroke-linejoin="round"' : '') + '/>');
+    if (sides) for (var f = 1; f < 3; f++) {   // facets of a many-sided body
+      var fx = (f === 1 ? -1 : 1) * S.R * .38;
+      p.push('<path d="M' + fx.toFixed(3) + ' ' + Y(S.h * .08) + 'L' + (fx * S.taper).toFixed(3) + ' ' + Y(S.h * .92) + '" stroke="rgba(0,0,0,.14)" stroke-width=".012"/>');
+    }
+    p.push('<circle cx="0" cy="' + Y(S.h * .55) + '" r=".085" fill="' + C.trim + '"/><circle cx="0" cy="' + Y(S.h * .55) + '" r=".05" fill="' + C.face + '"/>');
+    var neck = shell ? Math.max(.065, .35 - crown) : .065, hy0 = S.h + .34;
+    p.push('<rect x="-.075" y="' + Y(S.h + neck + .01) + '" width=".15" height="' + (neck + .04).toFixed(3) + '" fill="#2A3035"/>');
+    var sw = .46, sh = .32;
+    if (!shell) {                                         // classic: rounded box head with side bolts
+      p.push('<rect x="-.34" y="' + Y(hy0 + .025) + '" width=".68" height=".05" rx=".02" fill="' + C.trim + '"/>');
+      p.push('<rect x="-.28" y="' + Y(hy0 + .22) + '" width=".56" height=".44" rx=".13" fill="' + C.body + '"/>');
+    } else if (forma.indexOf('orbita') > -1 || (!sides && crown > .25 && forma === '')) {
+      p.push('<ellipse cx="-.33" cy="' + Y(hy0) + '" rx=".05" ry=".14" fill="' + C.acc + '"/><ellipse cx=".33" cy="' + Y(hy0) + '" rx=".05" ry=".14" fill="' + C.acc + '"/>');
+      p.push('<ellipse cx="0" cy="' + Y(hy0) + '" rx=".36" ry="' + crown.toFixed(3) + '" fill="' + C.body + '"/>');
+      sw = .42; sh = .3;
+    } else if (sides || forma.indexOf('prisma') > -1) {
+      p.push('<rect x="-.272" y="' + Y(hy0 + .187) + '" width=".543" height=".373" rx=".03" fill="' + C.body + '"/>');
+      p.push('<rect x="-.12" y="' + Y(hy0 + .2) + '" width=".24" height=".024" rx=".01" fill="' + C.acc + '"/>');
+      sw = .48; sh = .31;
+    } else {                                              // modulo and other shells: wide low box with ear blocks
+      var hh = Math.max(crown * 2, .3);
+      p.push('<rect x="-.36" y="' + Y(hy0 + .06) + '" width=".72" height=".12" rx=".03" fill="' + C.acc + '"/>');
+      p.push('<rect x="-.3" y="' + Y(hy0 + hh / 2 + .03) + '" width=".6" height="' + (hh + .06).toFixed(3) + '" rx=".07" fill="' + C.body + '"/>');
+      sw = .5; sh = Math.min(hh, .32);
+    }
+    p.push('<rect x="' + (-sw / 2) + '" y="' + Y(hy0 + sh / 2) + '" width="' + sw + '" height="' + sh + '" rx=".07" fill="#0E171C"/>');
+    [-1, 1].forEach(function (k) { p.push('<rect x="' + (k * .1 - .035).toFixed(3) + '" y="' + Y(hy0 + .06) + '" width=".07" height=".1" rx=".03" fill="' + C.face + '"/>'); });
+    return '<svg class="' + cls + '" viewBox="-.62 .12 1.24 1.98" role="img" aria-label="' + esc(label) + '">' + p.join('') + '<path d="M-.7 ' + Y(-LEG - .005) + 'H.7" stroke="var(--line)" stroke-width=".02"/></svg>';
+  }
+  function esc(s) { return str(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function svgNode(html) { var t = document.createElement('div'); t.innerHTML = html; return t.firstChild; }
+
+  // ---------- data ----------
+  function readData() {
+    var raw = $('guida-dati');
+    if (!raw) throw new Error('Manca il blocco dei dati (id "guida-dati").');
+    try { return JSON.parse(raw.textContent); }
+    catch (e) {
+      // Tell where the mistake is, so a person editing by hand can find it.
+      var m = /position (\d+)/.exec(e.message), where = '';
+      if (m) { var before = raw.textContent.slice(0, +m[1]); where = ' Riga ' + (before.split('\n').length) + ' del blocco dei dati.'; }
+      throw new Error('I dati della guida contengono un errore.' + where + '\n' + e.message);
+    }
+  }
+  function prepare(d) {
+    d = d && typeof d === 'object' ? d : {};
+    var seen = {}, all = [];
+    var uniq = function (id) { var b = id, n = 2; while (seen[id]) id = b + '-' + n++; seen[id] = 1; return id; };
+    ['g-inizio', 'g-contenuto', 'g-bar', 'novita', 'in-arrivo'].forEach(function (k) { seen[k] = 1; });
+    d.sezioni = arr(d.sezioni).filter(function (s) { return s && typeof s === 'object'; });
+    d.sezioni.forEach(function (s, i) {
+      s.id = uniq(slug(s.id || s.titolo || 'sezione-' + (i + 1)));
+      s.voci = arr(s.voci).filter(function (v) { return v && typeof v === 'object'; });
+      s.voci.forEach(function (v) {
+        v.id = uniq(slug(v.id || v.titolo));
+        v.sezione = s;
+        v.per = arr(v.per).map(function (x) { return fold(x); });
+        v.etichette = arr(v.etichette).map(str);
+        v.dettagli = arr(v.dettagli).map(str);
+        v.numeri = arr(v.numeri).filter(function (n) { return n && typeof n === 'object'; });
+        v.stato = fold(v.stato || 'attivo');
+        v._text = fold([v.titolo, v.inBreve, v.dove, v.dettagli.join(' '), v.etichette.join(' '), s.titolo,
+          v.numeri.map(function (n) { return n.etichetta + ' ' + n.valore; }).join(' ')].join(' '));
+        all.push(v);
+      });
+    });
+    d.novita = arr(d.novita).filter(Boolean).slice().sort(function (a, b) { return str(b.data).localeCompare(str(a.data)); });
+    d.novita.forEach(function (n) { n._text = fold([n.titolo, n.testo].join(' ')); });
+    d.inArrivo = arr(d.inArrivo).filter(Boolean);
+    d.inArrivo.forEach(function (n) { n._text = fold([n.titolo, n.testo].join(' ')); });
+    d.intro = d.intro && typeof d.intro === 'object' ? d.intro : {};
+    state.all = all;
+    return d;
+  }
+  var byId = function (id) { for (var i = 0; i < state.all.length; i++) if (state.all[i].id === id) return state.all[i]; return null; };
+
+  // ---------- hero ----------
+  function renderHero() {
+    var I = D.intro, hero = $('g-inizio'), n = daysSince(D.aggiornato);
+    var text = el('div');
+    text.appendChild(el('h1', { id: 'g-titolo', text: I.titolo || 'Office3D' }));
+    if (I.sottotitolo) text.appendChild(el('p', { class: 'sub', text: I.sottotitolo }));
+    if (D.aggiornato) {
+      var stamp = el('p', { class: 'stamp' + (n != null && n > OLD_DAYS ? ' old' : '') }, [
+        el('span', { class: 'dot', 'aria-hidden': 'true' }),
+        el('span', null, [el('b', { text: 'Aggiornato il ' + longDate(D.aggiornato) }),
+          el('small', { text: n != null && n > OLD_DAYS ? ago(n) + ': qualcosa potrebbe essere cambiato.' : ago(n) })])]);
+      text.appendChild(stamp);
+    }
+    var brief = arr(I.inBreve);
+    if (brief.length) text.appendChild(el('ul', { class: 'brief' }, brief.map(function (b) { return el('li', { text: str(b) }); })));
+    // Key numbers: the ones in the data, or counted from the voci.
+    var figs = arr(I.numeri).filter(function (x) { return x && x.valore != null; });
+    if (!figs.length) {
+      figs = [{ valore: state.all.length, etichetta: state.all.length === 1 ? 'voce' : 'voci' },
+        { valore: D.sezioni.length, etichetta: D.sezioni.length === 1 ? 'sezione' : 'sezioni' }];
+      var prova = state.all.filter(function (v) { return v.stato === 'prova'; }).length;
+      if (prova) figs.push({ valore: prova, etichetta: 'in prova' });
+      if (D.novita.length) figs.push({ valore: D.novita.length, etichetta: D.novita.length === 1 ? 'novità' : 'novità' });
+    }
+    text.appendChild(el('dl', { class: 'figures' }, figs.map(function (f) { return el('div', null, [el('dt', { text: str(f.etichetta) }), el('dd', { text: str(f.valore) })]); })));
+    var ways = el('div', { class: 'ways' });
+    var first = D.sezioni[0];
+    if (first) ways.appendChild(el('a', { class: 'btn primary', href: '#' + first.id, text: 'Inizia a leggere' }));
+    var search = el('button', { class: 'btn', type: 'button' }, ['Cerca ', el('kbd', { text: '/' })]);
+    search.addEventListener('click', function () { $('g-q').focus(); });
+    ways.appendChild(search);
+    if (D.novita.length) ways.appendChild(el('a', { class: 'btn', href: '#novita', text: 'Novità' }));
+    text.appendChild(ways);
+    hero.appendChild(text);
+    var img = I.immagine && I.immagine.src ? I.immagine : null;
+    if (img) hero.appendChild(picture(img, 'shot'));
+  }
+  function picture(img, cls) {
+    var fig = el('figure', { class: cls });
+    var im = el('img', { src: img.src, alt: str(img.alt), loading: 'lazy', decoding: 'async' });
+    im.addEventListener('error', function () { fig.hidden = true; });   // the page reads fine without pictures
+    fig.appendChild(im);
+    if (img.didascalia) fig.appendChild(el('figcaption', { text: img.didascalia }));
+    return fig;
+  }
+
+  // ---------- sections ----------
+  function renderSections() {
+    var host = $('g-sezioni');
+    if (D.novita.length) host.appendChild(renderNews());
+    D.sezioni.forEach(function (s) {
+      var sec = el('section', { class: 'block', id: s.id, 'aria-labelledby': s.id + '-t' });
+      var head = el('header', null, [el('h2', { id: s.id + '-t' }, [el('a', { href: '#' + s.id, text: s.titolo || s.id })])]);
+      if (s.descrizione) head.appendChild(el('p', { text: s.descrizione }));
+      if (s.immagine && s.immagine.src) sec.appendChild(el('div', { class: 'lead' }, [head, picture(s.immagine, 'pic')]));
+      else sec.appendChild(head);
+      var list = el('div', { class: 'voci' });
+      s.voci.forEach(function (v) { list.appendChild(v._el = renderVoce(v)); });
+      sec.appendChild(list);
+      s._el = sec;
+      host.appendChild(sec);
+    });
+    if (D.inArrivo.length) host.appendChild(renderPlans());
+  }
+  function renderVoce(v) {
+    var art = el('article', { class: 'voce', id: v.id });
+    var bodyId = v.id + '-dettagli';
+    var sch = v.scheda && typeof v.scheda === 'object' ? v.scheda : null;
+    var isBot = sch && fold(sch.tipo) === 'robot';
+    var btn = el('button', { class: 'toggle', type: 'button', 'aria-expanded': 'false', 'aria-controls': bodyId });
+    if (isBot) { art.classList.add('has-bot'); var mini = svgNode(robotSvg(sch, 'mini', '')); mini.setAttribute('aria-hidden', 'true'); mini.removeAttribute('role'); btn.appendChild(mini); }
+    var t = el('span', { class: 't' }, [v._titleNode = el('span', { text: v.titolo || v.id })]);
+    var badges = el('span', { class: 'badges' });
+    if (v.stato === 'prova') badges.appendChild(el('span', { class: 'pill prova', text: 'In prova' }));
+    var age = daysSince(v.dal);
+    if (age != null && age <= NEW_DAYS && age >= 0) badges.appendChild(el('span', { class: 'pill nuovo', text: 'Nuovo' }));
+    if (badges.childNodes.length) t.appendChild(badges);
+    btn.appendChild(t);
+    btn.appendChild(svgNode('<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'));
+    btn.appendChild(v._briefNode = el('span', { class: 's', text: v.inBreve || '' }));
+    btn.addEventListener('click', function () { toggle(v, !art.classList.contains('open'), true); });
+    art.appendChild(el('h3', null, [btn]));
+
+    var body = el('div', { class: 'body', id: bodyId, hidden: true });
+    var main = el('div', { class: 'main' });
+    if (v.dettagli.length) main.appendChild(el('ul', { class: 'det' }, v.dettagli.map(function (d) { return el('li', { text: d }); })));
+    if (v.numeri.length) main.appendChild(el('ul', { class: 'numeri' }, v.numeri.map(function (n) {
+      return el('li', null, [el('b', { text: str(n.valore) }), el('span', { text: str(n.etichetta) })]);
+    })));
+    var facts = [];
+    if (v.dove) facts.push(['Dove si trova', v.dove]);
+    if (v.per.length) facts.push(['Per chi', v.per.map(function (p) { return PER[p] || p; }).join(', ')]);
+    facts.push(['Stato', STATI[v.stato] || v.stato]);
+    if (v.dal) facts.push(['Disponibile dal', longDate(v.dal)]);
+    main.appendChild(el('dl', { class: 'facts' }, facts.reduce(function (a, f) { a.push(el('dt', { text: f[0] }), el('dd', { text: f[1] })); return a; }, [])));
+    if (v.etichette.length) main.appendChild(el('ul', { class: 'tags', 'aria-label': 'Etichette' }, v.etichette.map(function (tag) {
+      var b = el('button', { class: 'tag', type: 'button', title: 'Cerca «' + tag + '»', text: tag });
+      b.addEventListener('click', function () { setQuery(tag); });
+      return el('li', null, [b]);
+    })));
+    var copy = el('button', { class: 'linkbtn', type: 'button', text: 'Copia il link a questa voce' });
+    copy.addEventListener('click', function () { copyLink(v.id, copy); });
+    main.appendChild(el('div', { class: 'foot' }, [copy]));
+    body.appendChild(main);
+    if (sch) body.appendChild(renderScheda(sch, v));
+    art.appendChild(body);
+    v._body = body; v._btn = btn;
+    return art;
+  }
+  function renderScheda(s, v) {
+    var tipo = fold(s.tipo);
+    var box = el('aside', { class: 'scheda', 'aria-label': 'Scheda di ' + (v.titolo || v.id) });
+    box.appendChild(el('h4', { text: TIPI[tipo] || (s.tipo ? str(s.tipo) : 'Scheda') }));
+    if (tipo === 'robot') box.appendChild(svgNode(robotSvg(s, 'bot', 'Disegno del robot ' + (v.titolo || ''))));
+    var rows = [];
+    Object.keys(s).forEach(function (k) {
+      if (k === 'tipo') return;
+      var val = s[k], dd = el('dd');
+      fill(dd, val);
+      rows.push(el('dt', { text: CHIAVI[k] || label(k) }), dd);
+    });
+    if (rows.length) box.appendChild(el('dl', { class: 'facts' }, rows));
+    return box;
+  }
+  // Any value shows as plain text; colours get a swatch; lists and objects become short readable lines.
+  function fill(dd, val) {
+    if (Array.isArray(val)) { val.forEach(function (x, i) { if (i) dd.appendChild(document.createTextNode(isHex(x) ? ' ' : ', ')); fill(dd, x); }); return; }
+    if (val && typeof val === 'object') { dd.appendChild(document.createTextNode(Object.keys(val).map(function (k) { return label(k) + ': ' + str(val[k]); }).join('; '))); return; }
+    if (typeof val === 'boolean') { dd.appendChild(document.createTextNode(val ? 'sì' : 'no')); return; }
+    if (isHex(val)) { var sw = el('span', { class: 'swatch' }); sw.style.background = val; dd.appendChild(sw); }
+    dd.appendChild(document.createTextNode(typeof val === 'number' ? val.toLocaleString('it-IT') : str(val)));
+  }
+  function label(k) { k = str(k).replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(); return k.charAt(0).toUpperCase() + k.slice(1); }
+
+  function renderNews() {
+    var sec = el('section', { class: 'block', id: 'novita', 'aria-labelledby': 'novita-t' });
+    sec.appendChild(el('header', null, [el('h2', { id: 'novita-t' }, [el('a', { href: '#novita', text: 'Novità' })]),
+      el('p', { text: 'Cosa è cambiato, dal più recente.' })]));
+    var ol = el('ol', { class: 'timeline' }), SHOW = 4;
+    D.novita.forEach(function (n, i) {
+      var li = el('li', { hidden: i >= SHOW });
+      li.appendChild(el('time', { datetime: str(n.data), text: longDate(n.data) }));
+      li.appendChild(el('h3', { text: n.titolo || '' }));
+      if (n.testo) li.appendChild(el('p', { text: n.testo }));
+      var refs = arr(n.voci).map(function (id) { var v = byId(slug(id)); return v ? el('a', { class: 'ref', href: '#' + v.id, text: v.titolo || v.id }) : null; }).filter(Boolean);
+      if (refs.length) li.appendChild(el('div', { class: 'refs', 'aria-label': 'Voci collegate' }, refs));
+      n._el = li; ol.appendChild(li);
+    });
+    sec.appendChild(ol);
+    if (D.novita.length > SHOW) {
+      var more = el('button', { class: 'btn', type: 'button', 'aria-expanded': 'false', text: 'Mostra tutte le novità (' + D.novita.length + ')' });
+      more.addEventListener('click', function () {
+        state.allNews = !state.allNews; more.setAttribute('aria-expanded', String(!!state.allNews));
+        more.textContent = state.allNews ? 'Mostra solo le ultime' : 'Mostra tutte le novità (' + D.novita.length + ')';
+        apply();
+      });
+      sec.appendChild(more); state.moreNews = more; state.newsShow = SHOW;
+    }
+    D._news = sec;
+    return sec;
+  }
+  function renderPlans() {
+    var sec = el('section', { class: 'block plan-box', id: 'in-arrivo', 'aria-labelledby': 'in-arrivo-t' });
+    sec.appendChild(el('header', null, [el('h2', { id: 'in-arrivo-t' }, [el('a', { href: '#in-arrivo', text: 'In arrivo' })]),
+      el('p', { text: 'Idee in programma. Oggi non ci sono ancora: non sono funzioni da usare.' })]));
+    sec.appendChild(el('ul', { class: 'plan-list' }, D.inArrivo.map(function (p) {
+      return p._el = el('li', null, [el('span', { class: 'pill plan', text: 'Non ancora disponibile' }), el('h3', { text: p.titolo || '' }), p.testo ? el('p', { text: p.testo }) : null]);
+    })));
+    D._plans = sec;
+    return sec;
+  }
+
+  // ---------- section menu (the building) ----------
+  function renderMenu() {
+    var ol = $('g-menu'), items = [];
+    if (D.novita.length) items.push({ id: 'novita', titolo: 'Novità', cls: 'news', n: D.novita.length });
+    D.sezioni.forEach(function (s) { items.push({ id: s.id, titolo: s.titolo || s.id, sez: s }); });
+    if (D.inArrivo.length) items.push({ id: 'in-arrivo', titolo: 'In arrivo', cls: 'plan', n: D.inArrivo.length });
+    items.forEach(function (it) {
+      var a = el('a', { href: '#' + it.id }, [it.titolo, it._n = el('span', { class: 'n' })]);
+      var li = el('li', { class: 'floor' + (it.cls ? ' ' + it.cls : '') }, [a]);
+      if (it.sez) {
+        var win = el('span', { class: 'win', 'aria-hidden': 'true' });
+        it.sez.voci.forEach(function (v) { win.appendChild(v._win = el('i')); });
+        a.appendChild(win);
+      }
+      it._li = li; it._a = a; ol.appendChild(li);
+    });
+    state.menu = items;
+  }
+
+  // ---------- filtering ----------
+  function renderFilters() {
+    var used = {}, stati = {};
+    state.all.forEach(function (v) { v.per.forEach(function (p) { used[p] = 1; }); stati[v.stato] = 1; });
+    chips($('g-per'), [['', 'Tutti']].concat(Object.keys(PER).filter(function (k) { return used[k]; }).map(function (k) { return [k, PER[k]]; })), 'per');
+    chips($('g-stato'), [['', 'Tutti']].concat(Object.keys(STATI).filter(function (k) { return stati[k]; }).map(function (k) { return [k, STATI[k]]; })), 'stato');
+  }
+  function chips(host, opts, key) {
+    opts.forEach(function (o) {
+      var b = el('button', { type: 'button', 'aria-pressed': String(state[key] === o[0]), 'data-v': o[0], text: o[1] });
+      b.addEventListener('click', function () { state[key] = o[0]; sync(); apply(); });
+      host.appendChild(b);
+    });
+  }
+  function sync() {
+    [['g-per', 'per'], ['g-stato', 'stato']].forEach(function (g) {
+      Array.prototype.forEach.call($(g[0]).children, function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-v') === state[g[1]])); });
+    });
+    var nf = (state.per ? 1 : 0) + (state.stato ? 1 : 0);
+    $('g-ftoggle').textContent = nf ? 'Filtri (' + nf + ')' : 'Filtri';
+    $('g-clear').hidden = !state.q;
+  }
+  function highlight(node, text, words) {
+    node.textContent = '';
+    if (!words.length || !text) { node.textContent = text; return; }
+    // Mark matches on the folded text; folding keeps one char per char for Italian letters, so indexes line up.
+    var f = fold(text), marks = [];
+    if (f.length !== text.length) { node.textContent = text; return; }
+    words.forEach(function (w) { var i = f.indexOf(w); while (i > -1) { marks.push([i, i + w.length]); i = f.indexOf(w, i + w.length); } });
+    marks.sort(function (a, b) { return a[0] - b[0]; });
+    var pos = 0;
+    marks.forEach(function (m) { if (m[0] < pos) return; node.appendChild(document.createTextNode(text.slice(pos, m[0]))); node.appendChild(el('mark', { text: text.slice(m[0], m[1]) })); pos = m[1]; });
+    node.appendChild(document.createTextNode(text.slice(pos)));
+  }
+  function apply() {
+    var words = fold(state.q).split(/\s+/).filter(Boolean);
+    var match = function (txt) { return words.every(function (w) { return txt.indexOf(w) > -1; }); };
+    var shown = 0, onlyVoci = !!(state.per || state.stato), filtering = words.length || onlyVoci;
+    state.all.forEach(function (v) {
+      var ok = match(v._text) && (!state.per || v.per.indexOf(state.per) > -1) && (!state.stato || v.stato === state.stato);
+      v._el.hidden = !ok; if (v._win) v._win.className = ok ? 'on' : '';
+      if (ok) shown++;
+      highlight(v._titleNode, v.titolo || v.id, words); highlight(v._briefNode, v.inBreve || '', words);
+    });
+    D.sezioni.forEach(function (s) { s._el.hidden = filtering && !s.voci.some(function (v) { return !v._el.hidden; }); });
+    var news = 0, plans = 0;
+    if (D._news) {
+      D.novita.forEach(function (n, i) {
+        var ok = !onlyVoci && match(n._text);
+        n._el.hidden = !ok || (!words.length && !state.allNews && i >= state.newsShow);
+        if (ok) news++;
+      });
+      D._news.hidden = !news;
+      if (state.moreNews) state.moreNews.hidden = !!words.length;
+    }
+    if (D._plans) { D.inArrivo.forEach(function (p) { var ok = !onlyVoci && match(p._text); p._el.hidden = !ok; if (ok) plans++; }); D._plans.hidden = !plans; }
+    state.menu.forEach(function (it) {
+      var n = it.sez ? it.sez.voci.filter(function (v) { return !v._el.hidden; }).length : it.id === 'novita' ? news : plans;
+      it._n.textContent = String(n);
+      it._li.classList.toggle('zero', n === 0);
+    });
+    var total = state.all.length;
+    $('g-count').innerHTML = filtering ? '<b>' + shown + '</b> ' + (shown === 1 ? 'voce' : 'voci') + ' su ' + total : '<b>' + total + '</b> ' + (total === 1 ? 'voce' : 'voci');
+    var none = filtering && !shown && !news && !plans;
+    $('g-empty').hidden = !none;
+    if (none) $('g-empty-text').textContent = state.q ? 'Nessuna voce parla di «' + state.q + '». Prova con un\'altra parola o togli i filtri.' : 'Nessuna voce con questi filtri. Togli un filtro per vedere di più.';
+    spy();
+  }
+  function setQuery(q) { $('g-q').value = q; state.q = q; sync(); apply(); window.scrollTo(0, Math.min(window.scrollY, $('g-bar').offsetTop)); $('g-q').focus(); }
+  function resetAll() { state.q = ''; state.per = ''; state.stato = ''; $('g-q').value = ''; sync(); apply(); }
+
+  // ---------- open, deep links ----------
+  function toggle(v, open, user) {
+    v._el.classList.toggle('open', open);
+    v._body.hidden = !open;
+    v._btn.setAttribute('aria-expanded', String(open));
+    if (user) { try { history.replaceState(null, '', open ? '#' + v.id : location.pathname + location.search); } catch (e) { /* file:// may refuse */ } }
+  }
+  function goToHash() {
+    var id = decodeURIComponent(location.hash.slice(1));
+    if (!id) return;
+    var v = byId(id), target = v ? v._el : document.getElementById(id);
+    if (!target) return;
+    if (target.hidden || (v && v.sezione._el.hidden) || (target.closest && target.closest('[hidden]'))) resetAll();
+    if (v) { toggle(v, true, false); v._el.classList.remove('flash'); void v._el.offsetWidth; v._el.classList.add('flash'); }
+    target.scrollIntoView({ block: 'start' });
+    if (v) v._btn.focus({ preventScroll: true });
+  }
+  function copyLink(id, btn) {
+    var url = location.href.split('#')[0] + '#' + id;
+    var done = function () { var t = btn.textContent; btn.textContent = 'Link copiato'; setTimeout(function () { btn.textContent = t; }, 1600); };
+    try { history.replaceState(null, '', '#' + id); } catch (e) { /* ignore */ }
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(url).then(done, function () { prompt('Copia il link:', url); });
+    else prompt('Copia il link:', url);
+  }
+
+  // ---------- where am I (menu highlight) ----------
+  var spyTick = 0;
+  function spy() {
+    if (spyTick) return;
+    spyTick = requestAnimationFrame(function () {
+      spyTick = 0;
+      var line = (parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--bar-h')) || 0) + 80, cur = null;
+      state.menu.forEach(function (it) {
+        var n = document.getElementById(it.id);
+        if (n && !n.hidden && n.getBoundingClientRect().top <= line) cur = it;
+      });
+      state.menu.forEach(function (it) {
+        if (it === cur) { if (it._a.getAttribute('aria-current') !== 'true') { it._a.setAttribute('aria-current', 'true'); if (matchMedia('(max-width:980px)').matches) it._a.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } }
+        else it._a.removeAttribute('aria-current');
+      });
+    });
+  }
+  function measureBar() { document.documentElement.style.setProperty('--bar-h', $('g-bar').offsetHeight + 'px'); }
+
+  // ---------- theme ----------
+  function setTheme(t, save) {
+    if (t === 'light' || t === 'dark') document.documentElement.setAttribute('data-theme', t);
+    else { document.documentElement.removeAttribute('data-theme'); t = 'auto'; }
+    document.querySelectorAll('[data-theme-set]').forEach(function (b) { b.setAttribute('aria-pressed', String(b.getAttribute('data-theme-set') === t)); });
+    if (save) { try { localStorage.setItem(STORE, t); } catch (e) { /* storage blocked: the choice lasts this visit */ } }
+  }
+
+  // ---------- start ----------
+  function start() {
+    try { setTheme(localStorage.getItem(STORE) || 'auto', false); } catch (e) { setTheme('auto', false); }
+    document.querySelectorAll('[data-theme-set]').forEach(function (b) { b.addEventListener('click', function () { setTheme(b.getAttribute('data-theme-set'), true); }); });
+    try { D = prepare(readData()); }
+    catch (e) {
+      $('g-sezioni').appendChild(el('div', { class: 'oops', role: 'alert' }, [el('strong', { text: 'La guida non si può mostrare.' }), el('pre', { text: e.message })]));
+      $('g-bar').hidden = true; return;
+    }
+    if (D.intro.titolo) document.title = D.intro.titolo + ', la guida';
+    renderHero(); renderSections(); renderMenu(); renderFilters(); sync();
+    $('g-end').appendChild(el('p', { text: (D.aggiornato ? 'Guida aggiornata il ' + longDate(D.aggiornato) + '. ' : '') + 'Le immagini della città: edifici © contributori OpenStreetMap.' }));
+    var q = $('g-q');
+    q.addEventListener('input', function () { state.q = q.value; sync(); apply(); });
+    q.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (q.value) { e.preventDefault(); setQuery(''); } else q.blur(); } });
+    $('g-clear').addEventListener('click', function () { setQuery(''); });
+    $('g-reset').addEventListener('click', function () { resetAll(); q.focus(); });
+    $('g-ftoggle').addEventListener('click', function () {
+      var bar = $('g-bar'), on = !bar.classList.contains('show-filters');
+      bar.classList.toggle('show-filters', on); this.setAttribute('aria-expanded', String(on)); measureBar();
+    });
+    document.addEventListener('keydown', function (e) {
+      var tag = (e.target.tagName || '').toLowerCase();
+      if (e.key === '/' && tag !== 'input' && tag !== 'textarea' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); q.focus(); q.select(); }
+    });
+    // Print opens every voce and shows everything; the view comes back afterwards.
+    var before = null;
+    window.addEventListener('beforeprint', function () { before = { q: state.q, per: state.per, stato: state.stato, news: state.allNews }; state.allNews = true; resetAll(); state.all.forEach(function (v) { v._body.hidden = false; }); });
+    window.addEventListener('afterprint', function () {
+      state.all.forEach(function (v) { v._body.hidden = !v._el.classList.contains('open'); });
+      if (before) { state.allNews = before.news; state.q = before.q; state.per = before.per; state.stato = before.stato; q.value = before.q; sync(); apply(); }
+    });
+    window.addEventListener('hashchange', goToHash);
+    window.addEventListener('scroll', spy, { passive: true });
+    window.addEventListener('resize', function () { measureBar(); spy(); });
+    measureBar(); apply();
+    if (location.hash) requestAnimationFrame(goToHash);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})();
+</script>
+
+<!--
+  HOW TO UPDATE THIS PAGE (only edit the JSON block below; the rest of the page draws itself from it)
+  - Date: change "aggiornato" to today's date, as "YYYY-MM-DD". The page shows it as "Aggiornato il 2 dicembre 2026".
+  - A new voce: copy an existing voce inside the "voci" list of the right section, give it a new unique "id"
+    (lower case, words joined by "-"), and set "dal" to the day it became available. Optional fields can be left out.
+  - A news entry: add it at the TOP of "novita" with "data", "titolo", "testo" and the ids of its voci in "voci".
+  - Planned work that does not exist yet goes in "inArrivo", never in "sezioni".
+  - Keep it valid JSON: double quotes, commas between items, no comma after the last item. Never write "</script>".
+    If the JSON is broken, the page shows the line of the mistake.
+-->
+<script type="application/json" id="guida-dati">
+{
+  "aggiornato": "2026-12-02",
+  "intro": {
+    "titolo": "ESEMPIO Office3D in breve",
+    "sottotitolo": "ESEMPIO Un ufficio in 3D, in una torre di Milano, dove una squadra di piccoli robot lavora al tuo progetto e tu la guardi in tempo reale.",
+    "inBreve": [
+      "ESEMPIO Entri nella lobby e Nina, all'accoglienza, ti chiede cosa ti serve.",
+      "ESEMPIO Ricevi il link del tuo ufficio personale e vedi la squadra al lavoro.",
+      "ESEMPIO Dalla terrazza vedi Milano: il Duomo, la Galleria, Porta Nuova.",
+      "ESEMPIO Negli edifici di Via Torino puoi affittare uno spazio con i Karma."
+    ],
+    "immagine": { "src": "images/milan-office-duomo.png", "alt": "La terrazza dell'ufficio, con il Duomo e la Galleria", "didascalia": "La terrazza con il Duomo. Edifici © contributori OpenStreetMap" }
+  },
+  "sezioni": [
+    {
+      "id": "panoramica",
+      "titolo": "Panoramica",
+      "descrizione": "ESEMPIO Cos'è Office3D e chi lo usa.",
+      "voci": [
+        { "id": "esempio-lobby", "titolo": "ESEMPIO La lobby", "inBreve": "La porta d'ingresso: chi apre il sito arriva qui e parla con Nina.", "dettagli": ["Nina fa poche domande, una alla volta.", "Prima di salvare riepiloga la richiesta e chiede conferma dell'email.", "Nina non dà prezzi: il preventivo arriva da Giulio, via email."], "dove": "La prima pagina del sito, pannello a destra", "per": ["visitatore"], "stato": "attivo", "dal": "2026-06-10", "etichette": ["nina", "accoglienza", "chat"] },
+        { "id": "esempio-ufficio-cliente", "titolo": "ESEMPIO L'ufficio del cliente", "inBreve": "Ogni cliente ha il suo ufficio, che si apre solo con il link personale.", "dettagli": ["La scheda Progetto mostra la richiesta e la fase del lavoro.", "Un nuovo link sostituisce il vecchio."], "numeri": [{ "etichetta": "fasi del lavoro", "valore": 7 }], "per": ["cliente"], "stato": "attivo", "dal": "2026-07-01", "etichette": ["link", "progetto", "fasi"] },
+        { "id": "esempio-minima", "titolo": "ESEMPIO Voce minima", "inBreve": "Una voce con solo i campi obbligatori: niente dettagli, numeri, luogo o scheda." }
+      ]
+    },
+    {
+      "id": "luoghi",
+      "titolo": "Luoghi",
+      "descrizione": "ESEMPIO Le stanze dell'ufficio e dove si trovano.",
+      "immagine": { "src": "images/milan-night.png", "alt": "La terrazza di notte con il Duomo illuminato" },
+      "voci": [
+        { "id": "esempio-terrazza", "titolo": "ESEMPIO La terrazza", "inBreve": "In cima alla torre: bar, braciere e luci a festa, con vista sul Duomo.", "dettagli": ["Di sera si accendono le luci della città.", "I robot in pausa ci salgono con l'ascensore."], "dove": "Ultimo piano, si sceglie dal menu Piani", "per": ["visitatore", "cliente"], "stato": "attivo", "dal": "2026-05-20", "etichette": ["terrazza", "pausa", "vista", "notte", "festa", "bar", "duomo", "ascensore"], "scheda": { "tipo": "luogo", "piano": "Terrazza", "posti": 12, "arredi": ["bar", "braciere", "sgabelli", "piante"] } },
+        { "id": "esempio-bar-caffe", "titolo": "ESEMPIO Il bar del caffè", "inBreve": "Dove i robot in pausa si incontrano e chiacchierano.", "dettagli": ["Chi parla muove le mani, gli altri annuiscono."], "dove": "Al centro del piano, accanto al salotto", "per": ["visitatore", "cliente"], "stato": "attivo", "dal": "2026-11-20", "etichette": ["caffè", "pausa", "chiacchiere"] }
+      ]
+    },
+    {
+      "id": "oggetti",
+      "titolo": "Oggetti",
+      "descrizione": "ESEMPIO I mobili e gli oggetti che raccontano qualcosa.",
+      "voci": [
+        { "id": "esempio-pianta", "titolo": "ESEMPIO La pianta della scrivania", "inBreve": "Cresce con i giorni di lavoro: è il ricordo più visibile di una scrivania.", "dettagli": ["Cresce dopo 1, 3, 7, 14 e 30 giorni di lavoro.", "I ricordi restano solo nel browser."], "numeri": [{ "etichetta": "stadi di crescita", "valore": 5 }, { "etichetta": "giorni per l'ultimo", "valore": 30 }], "dove": "Su ogni scrivania", "per": ["cliente"], "stato": "attivo", "dal": "2026-08-14", "etichette": ["ricordi", "scrivania"], "scheda": { "tipo": "oggetto", "materiale": "terracotta", "colori": ["#6CB26B", "#C9714B"] } },
+        { "id": "esempio-coppe", "titolo": "ESEMPIO Le coppe d'oro", "inBreve": "Una coppa per ogni lavoro consegnato, fino a quattro.", "per": ["cliente"], "stato": "attivo", "dal": "2026-08-14", "etichette": ["ricordi", "consegna"] }
+      ]
+    },
+    {
+      "id": "robot",
+      "titolo": "I robot",
+      "descrizione": "ESEMPIO La squadra: piccoli robot con uno schermo al posto della faccia.",
+      "voci": [
+        { "id": "esempio-robot-rotondo", "titolo": "ESEMPIO Rotondo", "inBreve": "Il modello classico: corpo tondo e testa a scatola con due bulloni.", "per": ["visitatore", "cliente", "agente"], "stato": "attivo", "dal": "2026-05-01", "etichette": ["modello", "classico"], "scheda": { "tipo": "robot", "R": 0.4, "h": 0.78, "taper": 0.72, "colore": "#3FA7D6", "finitura": "#15212A", "accento": "#FFB400" } },
+        { "id": "esempio-robot-alto", "titolo": "ESEMPIO Alto", "inBreve": "Il modello classico più slanciato.", "per": ["visitatore", "cliente", "agente"], "stato": "attivo", "dal": "2026-05-01", "etichette": ["modello", "classico"], "scheda": { "tipo": "robot", "R": 0.31, "h": 1.0, "taper": 0.8, "colore": "#F25F5C", "finitura": "#F4F1EA" } },
+        { "id": "esempio-robot-orbita", "titolo": "ESEMPIO Orbita", "inBreve": "Casco tondo con due capsule laterali e un anello in vita.", "per": ["visitatore", "cliente", "agente"], "stato": "attivo", "dal": "2026-11-28", "etichette": ["modello", "nuovo modello"], "scheda": { "tipo": "robot", "forma": "orbita", "R": 0.37, "h": 0.73, "taper": 0.74, "crown": 0.277, "colori": ["#59CD90", "#15212A", "#2B59C3"] } },
+        { "id": "esempio-robot-prisma", "titolo": "ESEMPIO Prisma", "inBreve": "Corpo a otto facce e testa squadrata.", "per": ["visitatore", "cliente", "agente"], "stato": "prova", "dal": "2026-11-28", "etichette": ["modello", "nuovo modello"], "scheda": { "tipo": "robot", "forma": "prisma", "R": 0.35, "h": 0.96, "taper": 0.92, "crown": 0.241, "sides": 8, "colori": ["#B16AD9", "#F4F1EA", "#FFB400"] } },
+        { "id": "esempio-robot-modulo", "titolo": "ESEMPIO Modulo", "inBreve": "Basso e largo, con la testa a blocchi.", "per": ["visitatore", "cliente", "agente"], "stato": "attivo", "dal": "2026-11-28", "etichette": ["modello"], "scheda": { "tipo": "robot", "forma": "modulo", "R": 0.44, "h": 0.65, "taper": 0.86, "crown": 0.189, "colori": ["#FAC05E", "#15212A", "#E4572E"] } }
+      ]
+    },
+    {
+      "id": "vita",
+      "titolo": "La vita in ufficio",
+      "descrizione": "ESEMPIO Cosa fanno i robot durante il giorno e come reagiscono.",
+      "voci": [
+        { "id": "esempio-richiamato", "titolo": "ESEMPIO Richiamato dalla pausa", "inBreve": "Se arriva un compito mentre è in pausa, il robot corre alla scrivania in una nuvola di polvere.", "dettagli": ["Dalla terrazza corre prima all'ascensore.", "Gli altri robot si spostano per farlo passare.", "La corsa dura pochi secondi.", "Poi si siede e riprende a lavorare.", "Questa frase lunga serve a vedere come si comporta il testo quando una riga dei dettagli occupa molto più spazio del solito, anche su un telefono stretto."], "per": ["cliente", "agente"], "stato": "attivo", "dal": "2026-09-02", "etichette": ["movimento", "pausa", "scrivania", "ascensore", "corsa"] },
+        { "id": "esempio-applauso", "titolo": "ESEMPIO Applauso e coriandoli", "inBreve": "Quando un comando fallito finalmente riesce, la squadra applaude.", "numeri": [{ "etichetta": "fallimenti per l'applauso grande", "valore": "3 o più" }], "per": ["cliente"], "stato": "attivo", "dal": "2026-09-15", "etichette": ["reazioni"] }
+      ]
+    },
+    {
+      "id": "spazi-karma",
+      "titolo": "Spazi e Karma",
+      "descrizione": "ESEMPIO Gli spazi da affittare in Via Torino e la moneta per pagarli.",
+      "immagine": { "src": "images/ufficio-spazi.png", "alt": "La scheda Spazi aperta nell'ufficio di un cliente" },
+      "voci": [
+        { "id": "esempio-affittare", "titolo": "ESEMPIO Affittare uno spazio", "inBreve": "Dal tuo ufficio scegli un'unità libera, il nome sull'insegna e il robot inquilino.", "dettagli": ["Se i Karma non bastano, la pagina dice quanti ne mancano.", "Il nome sull'insegna lo vedono tutti."], "numeri": [{ "etichetta": "Karma di benvenuto", "valore": "2.000" }, { "etichetta": "giorni per periodo", "valore": 30 }, { "etichetta": "contratti al massimo", "valore": 3 }], "dove": "Pannello a destra, scheda Spazi", "per": ["cliente", "agente"], "stato": "attivo", "dal": "2026-12-01", "etichette": ["affitto", "karma", "via torino"] },
+        { "id": "esempio-velo-verde", "titolo": "ESEMPIO Il velo verde", "inBreve": "Con la scheda Spazi aperta, gli edifici con posto libero si colorano di verde.", "dove": "Nella città di Milano", "per": ["visitatore", "cliente"], "stato": "prova", "dal": "2026-12-02", "etichette": ["città", "affitto"] }
+      ]
+    },
+    {
+      "id": "strumenti",
+      "titolo": "Strumenti",
+      "descrizione": "ESEMPIO I comandi per guardare l'ufficio come vuoi.",
+      "voci": [
+        { "id": "esempio-pianta-vista", "titolo": "ESEMPIO Vista dall'alto", "inBreve": "Il pulsante Pianta mostra l'ufficio dall'alto, come una mappa.", "dove": "In alto a destra", "per": ["visitatore", "cliente"], "stato": "attivo", "dal": "2026-06-01", "etichette": ["vista", "mappa"] },
+        { "id": "esempio-vr", "titolo": "ESEMPIO Visore VR", "inBreve": "Con un visore puoi entrare nell'ufficio e camminare tra i robot.", "per": ["visitatore", "cliente"], "stato": "prova", "dal": "2026-10-10", "etichette": ["vr", "visore"] }
+      ]
+    },
+    {
+      "id": "dietro",
+      "titolo": "Dietro le quinte",
+      "descrizione": "ESEMPIO Come funziona, senza parole tecniche.",
+      "voci": [
+        { "id": "esempio-sicurezza", "titolo": "ESEMPIO I tuoi dati", "inBreve": "La chat va solo al servizio che fa parlare Nina, le email solo al tuo indirizzo.", "per": ["cliente", "amministratore"], "stato": "attivo", "dal": "2026-06-10", "etichette": ["sicurezza", "privacy"] },
+        { "id": "esempio-registro", "titolo": "ESEMPIO Il registro dei Karma", "inBreve": "Ogni movimento di Karma è una riga che non si cambia e non si cancella.", "numeri": [{ "etichetta": "somma di tutti i saldi", "valore": 0 }], "per": ["amministratore"], "stato": "attivo", "dal": "2026-11-30", "etichette": ["karma", "registro"] }
+      ]
+    }
+  ],
+  "novita": [
+    { "data": "2026-12-02", "titolo": "ESEMPIO Il velo verde in città", "testo": "Con la scheda Spazi aperta, gli edifici con posto libero si colorano.", "voci": ["esempio-velo-verde"] },
+    { "data": "2026-12-01", "titolo": "ESEMPIO Affitti in Karma", "testo": "Dal tuo ufficio puoi affittare uno spazio in Via Torino.", "voci": ["esempio-affittare", "esempio-registro"] },
+    { "data": "2026-11-28", "titolo": "ESEMPIO Tre nuovi robot", "testo": "Orbita, Prisma e Modulo si aggiungono ai modelli classici.", "voci": ["esempio-robot-orbita", "esempio-robot-prisma", "esempio-robot-modulo"] },
+    { "data": "2026-11-20", "titolo": "ESEMPIO Chiacchiere al bar", "testo": "I robot in pausa si incontrano al bancone.", "voci": ["esempio-bar-caffe"] },
+    { "data": "2026-09-15", "titolo": "ESEMPIO Applausi", "testo": "La squadra festeggia quando un comando difficile riesce.", "voci": ["esempio-applauso", "voce-che-non-esiste"] }
+  ],
+  "inArrivo": [
+    { "titolo": "ESEMPIO Il ristorante", "testo": "I robot potranno pagare il pranzo in Karma." },
+    { "titolo": "ESEMPIO Altre vie di Milano", "testo": "Nuovi edifici da affittare oltre Via Torino." }
+  ]
+}
+</script>
+</body>
+</html>
