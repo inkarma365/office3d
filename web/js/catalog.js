@@ -9,7 +9,7 @@ const catState = { status: 'idle', data: null, open: null, wasVisible: false, fa
 const catKind = { ufficio: 'Ufficio', negozio: 'Negozio' };
 const catStatusText = { libero: 'Libero', riservato: 'Riservato', affittato: 'Affittato' };
 const catStatusClass = { libero: 's-done', riservato: 's-waiting', affittato: 's-idle' };
-const catNum = n => Number(n).toLocaleString('it-IT');
+const catNum = n => Number(n).toLocaleString('it-IT', { useGrouping: 'always' });   // Italian leaves 4-digit numbers ungrouped by default; 2.000 reads better next to 12.000
 const catDays = d => d === 1 ? 'ogni giorno' : `ogni ${catNum(d)} giorni`;
 const catPrice = u => `${catNum(u.rentKarma)} Karma ${catDays(catState.data.rentPeriodDays)}`;
 const catDate = ms => new Date(ms).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
