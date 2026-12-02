@@ -92,6 +92,10 @@ npm run test:e2e
 
 If you change something on screen, take a screenshot before and after the change.
 
+### Tests on GitHub Actions
+
+The file `.github/workflows/ci.yml` runs `npm test` and then `npm run test:e2e` on every push and pull request. The browser tests need about 10 minutes, because WebGL runs in software. If a run fails, open the log and the `playwright-report` artifact (traces of failed tests). The workflow uses no secrets: do not add any.
+
 ## Words
 
 - Write user documentation in Italian, with short and simple sentences. Write this file in Simplified Technical English.
