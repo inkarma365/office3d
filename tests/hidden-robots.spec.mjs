@@ -59,10 +59,12 @@ test('a robot hidden through its changes looks, on its first drawn frame, like o
         R.onRoof = false; R.path = []; R.spot = home.spot; R.g.position.x = home.x; R.g.position.z = home.z; R.arrive = null; selected = null; R.cheerUntil = 0;
         goToFloor(R.floor.i); roofGroup.visible = false; R.pose = 'raise'; run(40);
         if (sc.floorView) { if (hide) goToFloor(first.i); } else { goToFloor(first.i); if (!hide) roofGroup.visible = true; }
-        sc.setup(R); R.animT = 0; run(60);
+        sc.setup(R); R.animT = 0; R.fidget = null; R.fidgetIn = 1e9; run(60);   // a fidget is chosen at random, and only a robot that is drawn has one: both runs go without
         if (sc.floorView) goToFloor(R.floor.i); else roofGroup.visible = true;
         step(.001);
-        const f1 = read(R); step(.05); const f2 = read(R);
+        // A drawn robot trails its target a little (it eases toward it), so before comparing it is let settle on the target of this very instant: no time passes (sdt 0), the easing is complete (dt 100).
+        if (!hide) { const moving = R.path.length > 0, swivel = !moving && !!R.spot && !!R.spot.chair && R.pose === 'think'; animateLook(R, 100, 0, swivel, moving, false); }
+        const f1 = read(R); step(.001); const f2 = read(R);
         result.push({ f1, f2 });
         R.onRoof = false; R.path = []; selected = null;
       }
@@ -75,8 +77,8 @@ test('a robot hidden through its changes looks, on its first drawn frame, like o
     expect(hidden.f1.visible, name).toBe(true);
     for (const k of ['carry', 'laptop', 'ring']) expect(hidden.f1[k], `${name} ${k}`).toBe(seen.f1[k]);
     for (const k of ['armL', 'armR', 'legL', 'legR', 'head', 'pivotY', 'lean']) {
-      expect(Math.abs(hidden.f1[k] - seen.f1[k]), `${name} ${k}: ${hidden.f1[k]} against ${seen.f1[k]}`).toBeLessThan(.35);
-      expect(Math.abs(hidden.f2[k] - hidden.f1[k]), `${name} ${k} pops on the second frame`).toBeLessThan(.35);
+      expect(Math.abs(hidden.f1[k] - seen.f1[k]), `${name} ${k}: ${hidden.f1[k]} against ${seen.f1[k]}`).toBeLessThan(.01);
+      expect(Math.abs(hidden.f2[k] - hidden.f1[k]), `${name} ${k} pops on the second frame`).toBeLessThan(.02);
     }
   }
 });
