@@ -1,6 +1,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { openDb } from './db.js';
 import { loadTeam } from './tenants.js';
@@ -8,6 +11,8 @@ import { createApp } from './server.js';
 import { config } from './config.js';
 import { checkBrief, validEmail } from './onboarding.js';
 import { Store } from './store.js';
+
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const quiet = { log() {}, error() {}, warn() {} };
 let app, base, host, db, sent = [], modelReplies = [];
@@ -52,17 +57,31 @@ test('the office page is served for / and /s/<id>, with a policy that allows its
     assert.match(r.headers.get('content-security-policy'), new RegExp(`wss://${host.replace(/\./g, '\\.')}`));
     assert.equal(r.headers.get('x-frame-options'), 'DENY');
   }
-  // three.js: only the two module files the page imports, as JavaScript, cached for a day.
+  // three.js: only the two module files the page imports, as JavaScript, cached for a year under a versioned path.
+  const v = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).dependencies.three;
   for (const f of ['three.module.js', 'three.core.js']) {
-    const r = await fetch(base + '/vendor/' + f);
+    const r = await fetch(base + `/vendor/three-${v}/` + f);
     assert.equal(r.status, 200, f);
     assert.match(r.headers.get('content-type'), /^text\/javascript/);
-    assert.equal(r.headers.get('cache-control'), 'public, max-age=86400');
+    assert.equal(r.headers.get('cache-control'), 'public, max-age=31536000, immutable');
   }
-  for (const f of ['three.min.js', 'three.webgpu.js', 'three.cjs', '..%2fpackage.json']) assert.equal((await fetch(base + '/vendor/' + f)).status, 404, f);
+  // Old unversioned paths, a wrong version, files outside the list and traversal all answer 404.
+  for (const f of ['three.module.js', 'three.core.js', 'three-0.0.1/three.module.js', `three-${v}/three.min.js`, `three-${v}/three.webgpu.js`, `three-${v}/..%2fpackage.json`, `three-${v}/%2e%2e/package.json`, `three-${v}/`, `three-${v}/x/three.core.js`, '..%2fpackage.json'])
+    assert.equal((await fetch(base + '/vendor/' + f)).status, 404, f);
   // A raw path that climbs out of web/ (fetch would tidy it up first, so send it by hand).
   const raw = await new Promise(r => http.get({ host: '127.0.0.1', port: app.server.address().port, path: '/js/..%2f..%2fpackage.json' }, res => { res.resume(); r(res.statusCode); }));
   assert.equal(raw, 403);
+});
+
+test('three-global.js imports the three.js version that package.json pins', () => {
+  const pinned = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).dependencies.three;
+  assert.match(pinned, /^\d+\.\d+\.\d+$/, 'three must be pinned to an exact version');
+  const src = fs.readFileSync(path.join(root, 'web', 'js', 'three-global.js'), 'utf8');
+  const m = /from '\/vendor\/three-([^/]+)\/three\.module\.js'/.exec(src);
+  assert.ok(m, 'three-global.js must import /vendor/three-<version>/three.module.js');
+  assert.equal(m[1], pinned);
+  const installed = JSON.parse(fs.readFileSync(path.join(root, 'node_modules', 'three', 'package.json'), 'utf8')).version;
+  assert.equal(installed, pinned, 'run npm ci: the installed three differs from package.json');
 });
 
 test('a foreign Host or Origin is refused', async () => {

@@ -14,8 +14,11 @@ import { GREETING, runTurn, briefSummary, checkBrief } from './onboarding.js';
 import { sessionMail } from './mailer.js';
 
 const WEB = path.join(ROOT, 'web');
-// The browser loads three.js as ES modules from /vendor/: only these build files, nothing else from node_modules.
+// The browser loads three.js as ES modules from /vendor/three-<version>/. The version is part of the path, so the
+// browser can keep the files for a year and can never pair a cached old file with a new one after an upgrade.
+// Only these build files are served, nothing else from node_modules.
 const THREE_BUILD = path.join(ROOT, 'node_modules', 'three', 'build');
+const THREE_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', 'three', 'package.json'), 'utf8')).version;
 const VENDOR_FILES = new Set(['three.module.js', 'three.core.js']);
 const MAX_BODY = 256 * 1024;
 const MAX_WS_MESSAGE = 16 * 1024;
@@ -190,8 +193,12 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
     if (p.startsWith('/api/')) return deny(req, res, 404);
     if (req.method !== 'GET' && req.method !== 'HEAD') return deny(req, res, 405);
 
-    const vendor = /^\/vendor\/([^/]+)$/.exec(p);
-    if (vendor) return VENDOR_FILES.has(vendor[1]) ? sendFile(req, res, path.join(THREE_BUILD, vendor[1]), { 'Cache-Control': 'public, max-age=86400' }) : deny(req, res, 404);
+    if (p.startsWith('/vendor/')) {
+      const vendor = /^\/vendor\/three-([^/]+)\/([^/]+)$/.exec(p);
+      return vendor && vendor[1] === THREE_VERSION && VENDOR_FILES.has(vendor[2])
+        ? sendFile(req, res, path.join(THREE_BUILD, vendor[2]), { 'Cache-Control': 'public, max-age=31536000, immutable' })
+        : deny(req, res, 404);
+    }
     if (p === '/' || /^\/s\/[A-Za-z0-9_-]{16,40}\/?$/.test(p)) return sendFile(req, res, path.join(WEB, 'index.html'));
     const file = path.resolve(WEB, decodeURIComponent(p).replace(/^\/+/, ''));
     if (!file.startsWith(WEB + path.sep) || path.basename(file).startsWith('.')) return deny(req, res, 403);
