@@ -264,7 +264,9 @@ const fmt = n => n.toLocaleString('en-US');
 // PERF_NO_SANDBOX=1 is for a Linux VM where Chromium runs as root.
 export const launchArgs = (compare = false) => [
   ...(compare ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--enable-unsafe-webgpu',
-    '--enable-features=Vulkan', '--enable-precise-memory-info'] :
+    '--enable-precise-memory-info',
+    ...(process.env.PERF_SWIFTSHADER_DAWN ? ['--use-webgpu-adapter=swiftshader',
+      '--enable-dawn-features=allow_unsafe_apis', '--disable-gpu-watchdog'] : ['--enable-features=Vulkan'])] :
     process.platform === 'darwin' && !process.env.CI && !process.env.PERF_SOFTWARE ? ['--use-angle=metal', '--enable-gpu', '--ignore-gpu-blocklist'] : ['--use-gl=swiftshader', '--enable-unsafe-swiftshader']),
   ...(process.env.PERF_NO_SANDBOX ? ['--no-sandbox', '--disable-setuid-sandbox'] : []),
 ];
