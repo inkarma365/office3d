@@ -39,6 +39,7 @@ const cityTiles = (() => {
   const deferred = () => { let done; const promise = new Promise(r => { done = r; }); return { promise, done, settled: false }; };
   const settle = (d, v) => { if (!d.settled) { d.settled = true; d.done(v); } };
   let s = null, ready = deferred();   // the open session; whenReady() of the open session or of the next one
+  let none = false;                   // the city shown has no tiles: whenReady() answers false at once
   const lastCam = new THREE.Vector3();
 
   // Merges the cached tile geometries of one material into one buffer (the merged mesh is what the GPU gets).
@@ -223,6 +224,7 @@ const cityTiles = (() => {
       this.close();
       const abort = new AbortController(); signal.addEventListener('abort', () => abort.abort(), { once: true });
       const offset = cityPoint(manifest.center, TILED_CITIES[id].view);
+      none = false;
       const session = s = { id, manifest, offset, abort, ready, all: deferred(), next: 0, order: [], whole: null, meshes: [], byId: new Map(), shown: false, highlight: null, overlay: null,
         tiles: manifest.tiles.filter(t => t.file && t.buildings > 0).map(t => ({ key: t.key, file: t.file, bounds: t.bounds, state: 'wait', level: null, items: [], cache: {},
           box: new THREE.Box3(new THREE.Vector3(t.bounds[0] + offset[0], GROUND_Y, t.bounds[1] + offset[1]), new THREE.Vector3(t.bounds[2] + offset[0], GROUND_Y, t.bounds[3] + offset[1])) })) };
@@ -241,6 +243,8 @@ const cityTiles = (() => {
       s.order.forEach(load);
       if (!s.order.length) advance();
     },
+    // The city shown has no tiles (another city, ?tiles=0, or no manifest): whenReady() answers false.
+    none() { none = true; settle(ready, false); ready = deferred(); },
     // Cancels the requests still pending and disposes every geometry of the tiles.
     close() {
       if (!s) return;
@@ -252,7 +256,7 @@ const cityTiles = (() => {
       if (s.ready === ready) ready = deferred();
       s = null;
     },
-    whenReady: () => (s ? s.ready : ready).promise,
+    whenReady: () => none ? Promise.resolve(false) : (s ? s.ready : ready).promise,
     loaded: () => s ? s.all.promise : Promise.resolve(false),
     // Waits n frames, so what was just built reaches the screen before a long task (a hidden tab does not draw).
     frames: n => new Promise(done => { let k = 0; const next = () => { if (++k > n) return done(); let fired = false;
@@ -321,8 +325,10 @@ const cityTiles = (() => {
 //   cityBuildings.highlight(id)         marks that building with a see-through yellow shell (null clears). One draw
 //                                       call in all; it stays through a change of level of detail.
 //   cityBuildings.ids()                 the ids loaded so far.
-//   cityBuildings.whenReady()           resolves true when the manifest and the nearest tile are in (false if that
-//                                       load is cancelled). Before a tiled city opens, it waits for the next one.
+//   cityBuildings.whenReady()           resolves true when the manifest and the nearest tile are in. It resolves
+//                                       false when that load is cancelled, and at once when the city shown has no
+//                                       tiles (another city, ?tiles=0, or no manifest). Before the first city is
+//                                       chosen, it waits for it.
 const cityBuildings = {
   at: (clientX, clientY) => cityTiles.at(clientX, clientY),
   info: id => cityTiles.info(id),

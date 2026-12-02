@@ -166,8 +166,9 @@ test('a tile that fails twice leaves no hole, whether it fails before or after t
   env.run('cityTiles.close()');
 });
 
-test('cityBuildings.at answers null when the office or a landmark is nearer', async () => {
+test('cityBuildings.at answers null when the office or a landmark is nearer; whenReady answers false without tiles', async () => {
   const env = setup();
+  env.run('cityTiles.none()'); assert.equal(await env.run('cityBuildings.whenReady()'), false);
   env.camera.position.set(0, 10, 30); env.camera.updateMatrixWorld();
   await openMilan(env);
   // From the office toward the Duomo: without the landmark the ray reaches a pilot building behind it.

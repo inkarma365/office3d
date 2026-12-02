@@ -91,7 +91,7 @@ async function setCity(id) {
       if (request !== cityRequest) return false;
       clearCity(); setCityGround(id); setCityAtmosphere(id); cityTiles.start(); tiled = true;
       await cityTiles.whenReady(); if (request !== cityRequest) return false;
-    }
+    } else cityTiles.none();
     if (rest) data = await rest;
     if (request !== cityRequest) return false;
     if (!tiled) { clearCity(); cityTiles.close(); setCityGround(id); }
@@ -101,7 +101,7 @@ async function setCity(id) {
     $('#city-picker').close(); $('#city-status').hidden = true; buildCityChoices(); return true;
   } catch (err) {
     if (request !== cityRequest) return false;
-    clearCity(); cityTiles.close(); setCityGround('generic'); buildGenericCity(); batchGenericCity(); cityKey = 'generic'; setCityAtmosphere('generic'); refreshSkyLife('generic'); $('#city-credit').hidden = true; buildCityChoices();
+    clearCity(); cityTiles.close(); cityTiles.none(); setCityGround('generic'); buildGenericCity(); batchGenericCity(); cityKey = 'generic'; setCityAtmosphere('generic'); refreshSkyLife('generic'); $('#city-credit').hidden = true; buildCityChoices();
     const message = location.protocol === 'file:' ? 'Apri l’ufficio dal suo server per vedere le città vere.' : 'Non riesco a caricare questa città: mostro una città generica.'; toast(message);
     $('#city-status').textContent = message; $('#city-status').hidden = false; return false;
   } finally { clearTimeout(timeout); }
