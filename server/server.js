@@ -13,6 +13,7 @@ import { createTenants, publicBrief } from './tenants.js';
 import { GREETING, runTurn, briefSummary, checkBrief } from './onboarding.js';
 import { sessionMail } from './mailer.js';
 import { createCatalog, CatalogError } from './catalog.js';
+import { createKarma, KarmaError } from './karma.js';
 
 const WEB = path.join(ROOT, 'web');
 // The browser loads three.js as ES modules from /vendor/three-<version>/. The version is part of the path, so the
@@ -48,17 +49,25 @@ const pagePolicy = (html, host) => [
   "object-src 'none'", "base-uri 'self'", "form-action 'none'", "frame-ancestors 'none'",
 ].join('; ');
 
-export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
+export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now = () => Date.now() }) {
   const tenants = createTenants({ db, team });
-  const catalog = createCatalog(db.raw);
+  const catalog = createCatalog(db.raw, { periodDays: cfg.karma.periodDays });
+  const karma = createKarma(db.raw, { welcome: cfg.karma.welcome, periodMs: cfg.karma.periodDays * DAY, maxLeases: cfg.karma.maxLeases, now, log });
+  // At most `max` calls a minute for each key (an address, an office). Old keys are dropped as the map grows.
+  const rateLimit = max => {
+    const hits = new Map();
+    return key => {
+      const t = Date.now(), h = (hits.get(key) || []).filter(x => t - x < 60_000); h.push(t); hits.set(key, h);
+      if (hits.size > 5000) for (const [k, v] of hits) if (t - v[v.length - 1] > 60_000) hits.delete(k);
+      return h.length > max;
+    };
+  };
   // The public catalogue is open like /api/team (the lobby has no login), so it is read-only, bounded by the
   // catalogue's size caps, and each address gets a few reads a minute.
-  const catalogHits = new Map();
-  const catalogBusy = ip => {
-    const now = Date.now(), h = (catalogHits.get(ip) || []).filter(t => now - t < 60_000); h.push(now); catalogHits.set(ip, h);
-    if (catalogHits.size > 5000) for (const [k, v] of catalogHits) if (now - v[v.length - 1] > 60_000) catalogHits.delete(k);
-    return h.length > 60;
-  };
+  const catalogBusy = rateLimit(60);
+  // Karma: an office reads its wallet a few times a minute and rents or cancels a lot less; admins get some room.
+  const karmaReads = rateLimit(60), karmaWrites = rateLimit(20), karmaAdmin = rateLimit(120);
+  const TOO_MANY = { error: 'Troppe richieste: riprova tra un minuto.' };
   const hostOk = h => { const host = String(h || '').toLowerCase(); return cfg.allowedHosts.includes(host) || /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host); };
   // A page's request carries Origin: it must be this office, over http(s). Server-to-server calls carry none.
   const originOk = (origin, host) => origin === undefined || [`https://${String(host).toLowerCase()}`, `http://${String(host).toLowerCase()}`].includes(String(origin).toLowerCase());
@@ -133,6 +142,81 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
     return json(res, 200, { chatId: chat.id, reply: out.reply, done: !!out.session, ...(out.session ? { sessionUrl: out.session.url, mailed: out.session.mailed } : {}) });
   }
 
+  // Lease news goes to the office's open pages on the same WebSocket as the robots, as its own message type
+  // ({ type: 'karma', event }), so a page that does not know it yet simply ignores it. Format: docs/features.md.
+  function notify(events) {
+    for (const e of events) {
+      if (!e) continue;
+      const t = tenants.open.get(e.officeId);
+      if (t) { const { officeId, ...event } = e; tenants.broadcast(t, { type: 'karma', event }); }
+    }
+  }
+  // The renewal job: once at start (to catch up after downtime), then on a timer.
+  function renewLeases() {
+    try { notify(karma.renewDue()); } catch (err) { log.error('[karma] rinnovo degli affitti non riuscito:', err.message); }
+  }
+
+  const bodyOf = req => readJson(req).catch(err => { throw new KarmaError(err.status === 413 ? 413 : 400, err.status === 413 ? 'Richiesta troppo grande.' : 'Il corpo della richiesta deve essere un oggetto JSON.'); });
+  const fields = (body, allowed) => { for (const k of Object.keys(body)) if (!allowed.includes(k)) throw new KarmaError(400, `Campo non previsto: ${k.slice(0, 30)}.`); };
+  const karmaFailed = (res, err) => {
+    if (err instanceof KarmaError) return json(res, err.status, { error: err.message, ...err.extra });
+    throw err;
+  };
+
+  // /api/s/<id>/karma...: the office's own wallet and leases. The client's link (Bearer) or the orchestrator's token
+  // (X-Office-Token) both work; the role is written in the ledger, the token never is.
+  async function officeKarma(req, res, t, role, what, leaseId) {
+    const write = req.method === 'POST';
+    if ((write ? karmaWrites : karmaReads)(t.id + '|' + ipHash(req))) { req.resume(); return json(res, 429, TOO_MANY, { 'Retry-After': '60' }); }
+    try {
+      if (!what) {
+        if (req.method !== 'GET') { req.resume(); return json(res, 405, { error: 'Operazione non prevista.' }); }
+        return json(res, 200, karma.officeView(t.id));
+      }
+      if (!write) return json(res, 405, { error: 'Operazione non prevista.' });
+      const body = await bodyOf(req);
+      if (what === 'rent') {
+        fields(body, ['unitId', 'tenantName', 'robot', 'rentKarma', 'idempotencyKey']);
+        const r = karma.rent({ officeId: t.id, unitId: body.unitId, tenantName: body.tenantName, robot: body.robot, rentKarma: body.rentKarma,
+          idempotencyKey: body.idempotencyKey, actor: role });
+        notify(r.events);
+        return json(res, r.replayed ? 200 : 201, { lease: r.lease, replayed: r.replayed, balance: karma.walletOf(t.id).balance });
+      }
+      fields(body, []);
+      const r = karma.cancel({ officeId: t.id, leaseId });
+      notify(r.events);
+      return json(res, 200, { lease: r.lease, replayed: r.replayed });
+    } catch (err) { return karmaFailed(res, err); }
+  }
+
+  async function adminKarma(req, res, url, what, leaseId) {
+    if (!cfg.adminToken) { req.resume(); return json(res, 403, { error: 'L’amministrazione non è attiva su questo server.' }); }
+    if (!same(bearer(req), cfg.adminToken)) { req.resume(); return json(res, 401, { error: 'Token amministratore mancante o non valido.' }); }
+    if (karmaAdmin(ipHash(req))) { req.resume(); return json(res, 429, TOO_MANY, { 'Retry-After': '60' }); }
+    const m = req.method, n = k => { const v = url.searchParams.get(k); return v === null ? undefined : /^\d{1,15}$/.test(v) ? Number(v) : NaN; };
+    try {
+      if (what === 'grant' && m === 'POST') {
+        const body = await bodyOf(req);
+        fields(body, ['officeId', 'amount', 'idempotencyKey', 'note']);
+        const r = karma.grant(body);
+        return json(res, r.replayed ? 200 : 201, r);
+      }
+      req.resume();
+      if (what === 'leases' && leaseId !== undefined && m === 'POST') {
+        const r = karma.adminEnd(leaseId);
+        notify(r.events);
+        return json(res, 200, { lease: r.lease, refund: r.refund });
+      }
+      if (m !== 'GET' || leaseId !== undefined || what === 'grant') return json(res, 405, { error: 'Operazione non prevista.' });
+      if (what === 'wallets') return json(res, 200, { currency: karma.currency, wallets: karma.wallets() });
+      if (what === 'audit') return json(res, 200, { problems: karma.audit() });
+      if (what === 'leases') return json(res, 200, { leases: karma.listLeases(url.searchParams.get('state')) });
+      const walletId = n('wallet'), before = n('before'), limit = n('limit');
+      if ([walletId, before, limit].some(v => Number.isNaN(v))) return json(res, 400, { error: 'Parametri non validi: wallet, before e limit sono numeri interi.' });
+      return json(res, 200, { entries: karma.ledger({ walletId: walletId ?? null, before, limit }) });
+    } catch (err) { return karmaFailed(res, err); }
+  }
+
   async function hook(req, res, t) {
     const raw = await readJson(req);
     const agent = String(req.headers['x-office-agent'] || 'claude-code').toLowerCase();
@@ -171,6 +255,16 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
       return json(res, 200, catalog.publicCatalog(city), { 'Cache-Control': 'public, max-age=60' });
     }
 
+    const km = /^\/api\/s\/([^/]+)\/karma(?:\/(rent|leases\/(\d{1,9})\/cancel))?$/.exec(p);
+    if (km) {
+      const t = SESSION_ID.test(km[1]) ? tenants.get(km[1]) : null;
+      // An X-Office-Token, when present, must be the orchestrator's: no falling back to the link.
+      const orchHeader = req.headers['x-office-token'];
+      const role = orchHeader !== undefined ? (orchOk(t, orchHeader) ? 'orchestrator' : null) : viewerOk(t, bearer(req)) ? 'visitor' : null;
+      if (!role) { req.resume(); return json(res, 401, { error: 'Serve la chiave di questo ufficio.' }); }
+      return officeKarma(req, res, t, role, km[2] && (km[2] === 'rent' ? 'rent' : 'cancel'), km[3] && Number(km[3]));
+    }
+
     // One client's office: /api/s/<id>/state for the page, /api/s/<id>/hook for the orchestrator.
     const m = /^\/api\/s\/([^/]+)\/(state|hook|auth)$/.exec(p);
     if (m) {
@@ -184,6 +278,13 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
       if (!viewerOk(t, bearer(req))) return deny(req, res, 401);
       if (m[2] === 'auth') { res.writeHead(204); return res.end(); }
       return json(res, 200, snapshotOf(t));
+    }
+
+    // Admin: Karma wallets, ledger and leases.
+    const ak = /^\/api\/admin\/karma\/(grant|wallets|ledger|leases|audit)(?:\/(\d{1,9})\/end)?$/.exec(p);
+    if (ak) {
+      if (ak[2] !== undefined && ak[1] !== 'leases') { req.resume(); return json(res, 404, { error: 'Non trovato.' }); }
+      return adminKarma(req, res, url, ak[1], ak[2] === undefined ? undefined : Number(ak[2]));
     }
 
     // Admin: the catalogue of spaces to rent. Every refusal says in Italian what is wrong.
@@ -272,9 +373,12 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console }) {
     tenants.sweep();
   }, 30_000);
   ping.unref();
+  renewLeases();
+  const renewal = setInterval(renewLeases, cfg.karma.renewMinutes * 60_000);
+  renewal.unref();
 
   return {
-    server, tenants, openSession,
-    close() { clearInterval(ping); tenants.flush(); for (const ws of wss.clients) ws.terminate(); return new Promise(r => server.close(() => r())); },
+    server, tenants, openSession, karma, renewLeases,
+    close() { clearInterval(ping); clearInterval(renewal); tenants.flush(); for (const ws of wss.clients) ws.terminate(); return new Promise(r => server.close(() => r())); },
   };
 }

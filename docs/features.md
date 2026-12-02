@@ -31,23 +31,120 @@ Nella lobby i robot non fanno suonare avvisi e non mostrano notifiche: contano s
 
 ## Spazi in affitto
 
-Nella lobby, la scheda **Spazi** del pannello mostra gli spazi da affittare negli edifici di Milano: prima gli edifici, poi i piani, poi le unità. Ogni unità ha tipo (ufficio o negozio), metri quadri, prezzo al mese e stato. Non ci sono pagamenti né prenotazioni.
+Nella lobby, la scheda **Spazi** del pannello mostra gli spazi da affittare negli edifici di Milano: prima gli edifici, poi i piani, poi le unità. Ogni unità ha tipo (ufficio o negozio), metri quadri, affitto e stato. L'affitto si paga in **Karma**, la moneta della piattaforma (vedi [Karma e affitti](#karma-e-affitti)).
 
 - Stati: **libero**, **riservato**, **affittato**. Un'unità affittata mostra il nome dell'inquilino e il ritratto del suo robot. Il nome dell'inquilino di un'unità riservata non si vede.
 - **Chiedi a Nina** (solo sulle unità libere) scrive una frase pronta nella chat di Nina e mette il cursore lì. Non la invia.
 - L'elenco si scarica una volta sola, alla prima apertura della scheda. I ritratti si disegnano solo mentre la scheda è visibile.
 - Se la città 3D è attiva, scegliere un edificio lo evidenzia (`cityBuildings.highlight(id)`); chiudere la scheda toglie l'evidenziazione. La città apre la scheda su un edificio con `openCatalogBuilding(id)`.
 
-**API pubblica.** `GET /api/catalog?city=milan` non ha token, come `/api/team`: la lobby è anonima. È di sola lettura, ha un limite di dimensione (massimo 200 edifici e 2000 unità), un limite di 60 richieste al minuto per indirizzo e resta in cache per 60 secondi. Mostra solo i campi pubblici; per le unità affittate solo nome dell'inquilino e avatar.
+**API pubblica.** `GET /api/catalog?city=milan` non ha token, come `/api/team`: la lobby è anonima. È di sola lettura, ha un limite di dimensione (massimo 200 edifici e 2000 unità), un limite di 60 richieste al minuto per indirizzo e resta in cache per 60 secondi. Mostra solo i campi pubblici; per le unità affittate solo nome dell'inquilino e avatar. In cima ci sono `currency: "Karma"` e `rentPeriodDays` (la durata di un periodo d'affitto). Ogni unità ha `rentKarma`, l'affitto in Karma per periodo: è il prezzo che conta. `priceCents` (euro, in centesimi) resta per una fase futura e può essere `null`.
 
 **API per gli amministratori** (tutte con `Authorization: Bearer <ADMIN_TOKEN>`; gli errori sono in italiano: 400 dati non validi, 401 o 403 token, 404 non trovato, 409 conflitto):
 
 - `POST /api/admin/catalog/buildings`, `PUT` e `DELETE /api/admin/catalog/buildings/<id>`. Il codice edificio è opaco, con la forma `osm:w123456`. Un edificio con unità non si elimina.
-- `POST /api/admin/catalog/units`, `PUT` e `DELETE /api/admin/catalog/units/<id>`. Il piano va da 0 a «piani meno uno». L'etichetta è unica nell'edificio. Prezzo (in centesimi) e metri quadri sono interi positivi.
-- `POST /api/admin/catalog/units/<id>/status` con `{ "from": "riservato", "to": "affittato", "tenantName": "…", "tenantAvatar": "orbita" }`. Passaggi ammessi: libero→riservato, riservato→libero, riservato→affittato, affittato→libero. `from` è lo stato che l'amministratore ha visto: se l'unità è già cambiata, la risposta è 409 e non cambia nulla.
+- `POST /api/admin/catalog/units`, `PUT` e `DELETE /api/admin/catalog/units/<id>`. Il piano va da 0 a «piani meno uno». L'etichetta è unica nell'edificio. Metri quadri, `rentKarma` e `priceCents` sono interi positivi. Senza `rentKarma` (o con `null`) l'affitto si calcola da tipo e metri quadri (vedi sotto). `priceCents` si può omettere. Se cambi metri quadri o tipo, l'affitto resta quello di prima: manda `"rentKarma": null` per ricalcolarlo. Un'unità con un contratto in corso non si elimina (409).
+- `POST /api/admin/catalog/units/<id>/status` con `{ "from": "riservato", "to": "affittato", "tenantName": "…", "tenantAvatar": "orbita" }`. Passaggi ammessi: libero→riservato, riservato→libero, riservato→affittato, affittato→libero. `from` è lo stato che l'amministratore ha visto: se l'unità è già cambiata, la risposta è 409 e non cambia nulla. Un'unità affittata con un contratto in Karma non cambia stato da qui (409): l'amministratore chiude prima il contratto. Le unità affittate da qui, senza contratto, non pagano e non si rinnovano.
 - Gli avatar sono i modelli di robot dell'ufficio: `round`, `tall`, `compact`, `orbita`, `prisma`, `modulo`.
 
-**Elenco di prova.** Con `CATALOG_DEMO_SEED=1` nel `.env`, un catalogo **vuoto** si riempie con 5 edifici veri di Milano, ben visibili dalla hall. Nomi, indirizzi e unità sono inventati. Se c'è già un edificio, non succede nulla. Un catalogo riempito con i vecchi codici di prova (`demo:milan-1` …) li tiene: per avere i nuovi, svuotalo prima.
+**Elenco di prova.** Con `CATALOG_DEMO_SEED=1` nel `.env`, un catalogo **vuoto** si riempie con gli edifici del file `server/demo-catalog.json`. Oggi sono 5 edifici veri di Milano, ben visibili dalla hall. Nomi, indirizzi e unità sono inventati. Se c'è già un edificio, non succede nulla. Un catalogo riempito con i vecchi codici di prova (`demo:milan-1` …) li tiene: per avere i nuovi, svuotalo prima.
+
+Il file ha questa forma:
+
+```json
+{ "city": "milan", "buildings": [
+  { "id": "osm:w435768728", "name": "Palazzo Aurora", "address": "Via dell’Esempio 10", "floors": 5, "units": [
+    { "floor": 0, "code": "N1", "kind": "negozio", "sqm": 85, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 410000 }
+  ] }
+] }
+```
+
+- `id` è il codice dell'edificio nella città 3D (`osm:w…` o `osm:r…`). `floors` è il numero di piani che la città disegna.
+- `code` è l'etichetta dell'unità, unica nell'edificio. `floor` va da 0 a «piani meno uno». `kind` è `negozio` o `ufficio`. `sqm` sono i metri quadri.
+- `status` è `libero`, `riservato` o `affittato`. `tenant` (nome) e `robot` (uno dei modelli sopra) servono solo, e sempre, per le unità affittate. Queste unità non hanno contratto in Karma: non pagano e non si rinnovano.
+- `rentKarma` è l'affitto in Karma per periodo. `null` vuol dire «calcolalo». `priceCents` (euro, in centesimi) si può omettere.
+- Il server controlla il file all'avvio. Un errore dice dove si trova (per esempio «edificio 2 (osm:w501465867), unità 3 (U3): …») e non carica niente: o tutto il file, o nulla.
+
+## Karma e affitti
+
+**Karma** è la moneta della piattaforma. Gli agenti di un ufficio la usano per pagare. Oggi serve solo per gli affitti; in futuro servirà anche per altro (per esempio il ristorante). I Karma sono sempre numeri interi: niente decimali.
+
+**Portafoglio.** Ogni ufficio ha un portafoglio. Nasce la prima volta che serve (anche per gli uffici che esistono già) e riceve subito il regalo di benvenuto: `KARMA_WELCOME` Karma (2000 se non lo cambi), una volta sola. Gli agenti dell'ufficio spendono da qui. Un portafoglio non va mai sotto zero.
+
+**Registro.** Ogni movimento è una riga del registro: da quale portafoglio, a quale, quanti Karma, il tipo (`grant` regalo o ricarica, `rent` affitto, `refund` rimborso), il contratto e l'unità, l'ora, una chiave unica e chi l'ha chiesto (amministratore, orchestratore, visitatore o sistema; mai un token). Le righe non si cambiano e non si cancellano: il database lo impedisce. Il saldo di un portafoglio è sempre la somma delle sue righe.
+
+- La **zecca** crea i Karma: è l'unico portafoglio che va sotto zero, e il suo saldo negativo mostra quanti Karma girano. La somma di tutti i saldi è sempre zero.
+- La **tesoreria** incassa gli affitti.
+
+**Prezzi.** Ogni unità ha un affitto in Karma per periodo. Se il catalogo non lo dà, si calcola: negozio 6 Karma al m², ufficio 4 Karma al m², arrotondato alla decina (almeno 10). Esempio: un ufficio di 83 m² costa 330 Karma. Il periodo dura `KARMA_RENT_PERIOD_DAYS` giorni (30 se non lo cambi).
+
+**Affittare.** Un agente (con il token dell'orchestratore) o il cliente (con il link del suo ufficio) sceglie un'unità **libera** e manda:
+
+- `unitId`: l'unità;
+- `tenantName`: il nome da mostrare sull'insegna, da 2 a 40 caratteri, solo lettere, numeri, spazi e `. , ' & ( ) + -`. **Lo vedono tutti** nel catalogo pubblico. Il server non lo inventa mai: niente nome, niente affitto;
+- `robot`: il modello del robot inquilino (`round`, `tall`, `compact`, `orbita`, `prisma`, `modulo`);
+- `rentKarma`: l'affitto in Karma che chi affitta ha visto nel catalogo. È obbligatorio. Se nel frattempo il prezzo è cambiato, la risposta è 409 con il prezzo nuovo in `price` e non si paga nulla: controlla e riprova;
+- `idempotencyKey`: una chiave scelta da chi chiama, da 8 a 80 caratteri tra lettere, numeri e `_ . : -`. Se la richiesta parte due volte con la stessa chiave, paga una volta sola. La seconda risposta mostra il contratto **com'è adesso** (per esempio già rinnovato o disdetto), non una copia della prima risposta. La stessa chiave con un'altra unità, un altro nome, un altro robot o un altro prezzo è rifiutata (409).
+
+In un solo passaggio il server prima paga i periodi già iniziati degli altri contratti dell'ufficio (vedi «Prima i conti in sospeso»), poi controlla che l'unità sia libera, che il prezzo sia quello visto e che i Karma rimasti bastino, paga il primo periodo alla tesoreria, segna l'unità come affittata con quel nome e quel robot e apre il contratto, pagato fino a «adesso + un periodo». Il prezzo resta quello del giorno della firma, anche se poi il catalogo cambia.
+
+- Due uffici vogliono la stessa unità nello stesso istante: ne vince uno solo. L'altro non paga nulla e riceve 409 «Questa unità non è più libera».
+- Karma insufficienti: 402, con `missing` (quanti ne mancano), `balance` e `price`. I debiti vecchi vengono prima: se pagarli lascia troppo poco, la risposta è 402.
+- Un ufficio ha al massimo `KARMA_MAX_LEASES` contratti in corso (3 se non lo cambi). Anche un contratto disdetto conta, finché non finisce.
+
+**Rinnovo.** Il server controlla i contratti all'avvio e poi ogni `KARMA_RENEW_MINUTES` minuti (10 se non lo cambi). Quando un periodo pagato finisce, paga il periodo dopo dal portafoglio dell'ufficio. Se i Karma non bastano, il contratto finisce e l'unità torna libera.
+
+- Dopo un fermo del server, il rinnovo paga uno alla volta i periodi davvero iniziati (l'ufficio ha tenuto l'unità anche in quei giorni), sempre prima quello che scade prima, anche tra contratti diversi dello stesso ufficio. Un contratto che non può pagare il suo periodo finisce alla data in cui scadeva; gli altri vanno avanti.
+- Un giro del rinnovo continua finché non resta niente da pagare. Se un contratto dà un errore, il server scrive una riga nel log, lo salta per quel giro e continua con gli altri.
+- Se l'orologio del server torna indietro, un contratto non finisce mai prima di quando è iniziato o di un pagamento già scritto, e il rimborso non supera mai il tempo davvero non goduto.
+- Ogni periodo si paga una volta sola: anche se il server si ferma a metà o il controllo parte due volte, il database non accetta un secondo pagamento per lo stesso periodo.
+
+**Prima i conti in sospeso.** Affitto, disdetta e chiusura da parte dell'amministratore fanno prima, nello stesso passaggio, quello che farebbe il rinnovo per quell'ufficio: pagano i periodi già iniziati, o chiudono i contratti che non possono pagarli. Così il risultato non dipende da quando è passato l'ultimo controllo.
+
+**Disdetta.** L'ufficio può disdire un suo contratto. Non c'è rimborso: l'unità resta sua fino alla fine del periodo già pagato, poi torna libera. Non ci sono più rinnovi. Disdire due volte non cambia nulla. Se il periodo pagato è già finito, la disdetta paga prima il periodo iniziato e il contratto finisce alla fine di quel periodo; senza Karma per pagarlo, il contratto finisce subito come non pagato e la risposta mostra il contratto chiuso.
+
+**Amministratore e contratti.**
+
+- Un'unità con un contratto in corso non cambia stato e non si elimina dalle route del catalogo (409). Nemmeno il suo edificio si elimina. L'amministratore può cambiarne descrizione e prezzo: il contratto tiene il suo prezzo.
+- L'amministratore può chiudere subito un contratto. Prima si pagano i periodi già iniziati. Poi l'unità torna libera e l'ufficio riceve il rimborso del tempo non goduto dell'ultimo periodo, arrotondato per difetto (riga `refund` dalla tesoreria). Così nessun tempo pagato sparisce senza una riga nel registro.
+- Dopo la chiusura l'unità si può eliminare. Il contratto resta nello storico.
+- Le unità affittate dall'amministratore o dall'elenco di prova, senza contratto, restano valide: il rinnovo le ignora.
+
+**Stati di un contratto.** `active` (in corso, si rinnova) → `ending` (disdetto, finisce alla scadenza) → `ended` (finito, con il motivo: `unpaid` senza Karma, `cancelled` disdetto, `admin` chiuso dall'amministratore). Da `active` si può anche passare subito a `ended`. `ended` è definitivo.
+
+**API dell'ufficio** (con `Authorization: Bearer <chiave del link>` per il cliente, oppure `X-Office-Token: <token orchestratore>` per gli agenti; se c'è `X-Office-Token`, deve essere quello giusto). Gli errori hanno un campo `error` in italiano, da mostrare così com'è.
+
+| Metodo e percorso | Cosa fa |
+|---|---|
+| `GET /api/s/<id>/karma` | Saldo, ultimi 30 movimenti (`amount` negativo se escono), contratti dell'ufficio, durata del periodo, limite di contratti |
+| `POST /api/s/<id>/karma/rent` | Affitta: `{ "unitId", "tenantName", "robot", "rentKarma", "idempotencyKey" }`. 201 nuovo, 200 ripetuto, 402, 404, 409 (anche con `price` se il prezzo è cambiato) |
+| `POST /api/s/<id>/karma/leases/<contratto>/cancel` | Disdice: corpo `{}`. 404 se il contratto non è di questo ufficio |
+
+Ogni ufficio ha al massimo 60 letture e 20 scritture al minuto per indirizzo (poi 429).
+
+**API per gli amministratori** (con `Authorization: Bearer <ADMIN_TOKEN>`):
+
+| Metodo e percorso | Cosa fa |
+|---|---|
+| `POST /api/admin/karma/grant` | Ricarica dalla zecca: `{ "officeId", "amount", "idempotencyKey", "note" }` (da 1 a 1.000.000 Karma; `note` facoltativa). La stessa chiave con un altro importo, un altro ufficio o un'altra nota: 409 |
+| `GET /api/admin/karma/wallets` | Tutti i portafogli con il saldo |
+| `GET /api/admin/karma/ledger?wallet=&before=&limit=` | Righe del registro, dalla più recente (al massimo 500) |
+| `GET /api/admin/karma/leases?state=` | Contratti (`active`, `ending`, `ended` o tutti) |
+| `POST /api/admin/karma/leases/<contratto>/end` | Chiude subito il contratto, con rimborso del tempo non goduto |
+| `GET /api/admin/karma/audit` | Controlla tutte le regole del registro: `problems` vuoto se è tutto a posto |
+
+**Avvisi all'ufficio.** Quando un contratto inizia, si rinnova, viene disdetto o finisce, le pagine aperte di quell'ufficio ricevono sul WebSocket un messaggio `{ "type": "karma", "event": … }`. È un tipo a parte dagli eventi dei robot, così la pagina di oggi lo ignora senza errori.
+
+| `event.type` | Quando | Campi in più |
+|---|---|---|
+| `LeaseStarted` | Affitto riuscito | — |
+| `LeaseRenewed` | Periodo successivo pagato | `period` (numero del periodo) |
+| `LeaseEnding` | Disdetta | — |
+| `LeaseEnded` | Contratto finito | `reason` (`unpaid`, `cancelled`, `admin`); `missing` se `unpaid`; `refund` se `admin` |
+
+Ogni evento ha anche `at` (millisecondi) e `lease`: `id`, `unitId`, `buildingId`, `buildingName`, `unitLabel`, `tenantName`, `robot`, `rentKarma`, `periodDays`, `startedAt`, `paidUntil`, `periodsPaid`, `state`, `endedAt`, `endReason`. È lo stesso formato dei contratti in `GET /api/s/<id>/karma`.
+
+**Aggiornamento del database.** Il database ha un numero di versione (`PRAGMA user_version`). All'avvio il server applica i passi che mancano, ognuno in una sola transazione (`server/schema.js`). Un database creato prima di Karma riceve le nuove tabelle e la colonna dell'affitto in Karma; sessioni e chat restano come sono.
 
 ## Ufficio del cliente
 
