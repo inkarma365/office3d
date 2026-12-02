@@ -554,3 +554,26 @@ body.o3d .cust .city-views:has(#milan-duomo:not([hidden])){display:flex!importan
 .cat-unit-side{display:flex;flex-wrap:wrap;align-items:center;gap:var(--sp-2)}
 .cat-tenant{display:inline-flex;align-items:center;gap:var(--sp-1);font:400 var(--fs-body)/16px var(--font-b);color:var(--ink-2);min-width:0;overflow-wrap:anywhere}
 .tabs{min-width:0;overflow-x:auto;scrollbar-width:none}
+
+/* Karma: the office's wallet, its rented spaces, and the rent dialog */
+.karma-box{margin:0 var(--sp-2) var(--sp-3)}
+.karma-balance{margin:0 0 var(--sp-1);font:400 var(--fs-body-lg)/20px var(--font-b);color:var(--ink-2)}
+.karma-balance b{color:var(--ink);font-variant-numeric:tabular-nums}
+.karma-title{margin:var(--sp-2) 0 var(--sp-1);font:600 var(--fs-caption)/16px var(--font-b);letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.karma-lease{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:var(--sp-2);padding:var(--sp-2) var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel)}
+.karma-sign{overflow-wrap:anywhere}
+.cat-low{color:var(--muted);font:400 var(--fs-body)/16px var(--font-b)}
+.rent-form{display:flex;flex-direction:column;gap:var(--sp-2)}
+.rent-form h2{margin:0}
+.rent-form p{margin:0}
+.rent-price{color:var(--ink)!important;font:400 var(--fs-body-lg)/20px var(--font-b)!important}
+.rent-low,.rent-err{color:color-mix(in srgb,var(--s-err) var(--pill-k),var(--ink));font:600 var(--fs-body)/16px var(--font-b)!important}
+.rent-low[hidden],.rent-err[hidden]{display:none}
+.rent-label{font:600 var(--fs-body)/16px var(--font-b);color:var(--ink)}
+.rent-form input[type=text]{height:32px;padding:0 var(--sp-2);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--ink);font:400 var(--fs-body-lg)/20px var(--font-b)}
+.rent-hint{font:400 var(--fs-body)/16px var(--font-b)!important;color:var(--muted)!important}
+.rent-robots{display:grid;grid-template-columns:1fr 1fr 1fr;gap:var(--sp-1);margin:0;padding:0;border:0}
+.rent-robots legend{padding:0;margin-bottom:var(--sp-1);font:600 var(--fs-body)/16px var(--font-b);color:var(--ink)}
+.rent-robots label{display:flex;align-items:center;gap:var(--sp-1);min-height:32px;font:400 var(--fs-body-lg)/20px var(--font-b);color:var(--ink-2)}
+.rent-actions{display:flex;justify-content:flex-end;gap:var(--sp-2);margin-top:var(--sp-2)}
+.rent-actions .btn[disabled]{opacity:.5;cursor:not-allowed}

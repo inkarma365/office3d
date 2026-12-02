@@ -7,7 +7,8 @@ function connectLive() {
   live.ws = ws;
   ws.onopen = () => { live.connected = live.everConnected = true; clearTimeout(fallback); setModeLine(); };
   ws.onmessage = m => { let msg; try { msg = JSON.parse(m.data); } catch (_) { return; }
-    if (msg.type === 'snapshot') { onSnapshot(msg); o3dOffice(msg.office); } else if (msg.type === 'office') o3dOffice(msg.office); else if (msg.type === 'event') onLiveEvent(msg.event, false); };
+    if (msg.type === 'snapshot') { onSnapshot(msg); o3dOffice(msg.office); } else if (msg.type === 'office') o3dOffice(msg.office); else if (msg.type === 'event') onLiveEvent(msg.event, false);
+    else if (msg.type === 'karma') catKarmaMessage(msg.event); };   // a separate type, so the robot code never sees it
   ws.onclose = () => {
     clearTimeout(fallback);
     if (!live.everConnected) { explainLocked(); setTimeout(connectLive, 5000); return; }

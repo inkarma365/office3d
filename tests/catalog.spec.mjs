@@ -27,7 +27,7 @@ test('the rental catalogue lists units and asks Nina about a free one', async ({
   await expect(page.locator('.cat-unit', { hasText: 'AFFITTATA-1' })).toContainText('Affittato');
   await expect(page.locator('.cat-unit', { hasText: 'AFFITTATA-1' }).locator('.cat-ask')).toHaveCount(0);
   await expect(page.locator('.cat-unit', { hasText: 'AFFITTATA-1' }).locator('.av-face')).toHaveCount(1, { timeout: 10_000 });   // the robot's portrait
-  await expect(page.locator('.cat-unit', { hasText: 'LIBERA-1' })).toContainText('2.500');
+  await expect(page.locator('.cat-unit', { hasText: 'LIBERA-1' })).toContainText('320 Karma ogni 30 giorni');
   expect(catalogCalls).toBe(1);
 
   await page.getByRole('button', { name: /Chiedi a Nina/ }).click();
