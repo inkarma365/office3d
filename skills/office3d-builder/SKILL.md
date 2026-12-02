@@ -5,7 +5,7 @@ description: Add to Office3D (office.inkarma.it, the 3D office of inKarma in Mil
 
 # Office3D builder
 
-Office3D is a Node server (`server/`) and a three.js page (`web/`). The lobby shows Milan, a catalogue of spaces to rent in real buildings, and an office floor with robot agents. This skill tells you how to add three things. Each job ends only when the checks in "Verify" pass.
+Office3D is a Node server (`server/`) and a three.js page (`web/`). The lobby shows Milan, a catalogue of spaces to rent in real buildings (tab **Spazi**), and an office floor with robot agents. A client office also rents those spaces for Karma from the same tab. This skill tells you how to add three things. Each job ends only when the checks in "Verify" pass.
 
 Read `AGENTS.md` in the repository before you change anything. Its rules win over this file.
 
@@ -18,7 +18,8 @@ Read `AGENTS.md` in the repository before you change anything. Its rules win ove
 | Change the demo listing (Via Torino) | `references/buildings.md` 3B | `scripts/demo-street.mjs` → `server/demo-catalog.json` |
 | Draw a building or street that the city does not have | `references/buildings.md` 3C and 5 | `scripts/bake-city.mjs`, `scripts/streets-milan.json` |
 | Add units (shops, offices) to a building | `references/rentals.md` 1–3 | `server/catalog.js` |
-| Rent a unit for an office, cancel, end a lease | `references/rentals.md` 4–5 | `server/karma.js`, `server/server.js` |
+| Rent a unit for an office, cancel, end a lease (API) | `references/rentals.md` 4, 6 | `server/karma.js`, `server/server.js` |
+| Tell a person where to click to rent or cancel | `references/rentals.md` 5 | `web/js/catalog.js` (tab **Spazi**) |
 | Add a piece of furniture, or a place where robots sit | `references/furniture.md` | `web/js/furniture.js`, `core.js`, `batch.js`, `world.js` |
 | Run a local server, push for CI, deploy | `references/verify.md` | `scripts/deploy.sh` |
 
@@ -50,24 +51,24 @@ node skills/office3d-builder/scripts/listing.mjs push <file> --url <base>     # 
 - The file has the format of `server/demo-catalog.json` (see `references/buildings.md` 3B).
 - `check` loads the whole file into an empty in-memory database with the server's code. Outside the repository it stops and checks nothing (exit 2); use `--repo <dir>`.
 - `push` creates buildings, then units, then sets `riservato` or `affittato`. It skips what exists (same building id; same unit label in that building) and says so. It never changes an existing item. It stops at the first error with the server's message. Two runs give the same result.
-- `--dry-run` prints each request with its body. It sends nothing and needs no token.
+- `--dry-run` prints each request with its body. It only reads the public catalogue (to show what it would skip), changes nothing and needs no token.
 
 If the skill folder is not inside the repository, call the script by its full path and pass `--repo <repository dir>`.
 
 ## Steps for each job
 
-**A building.** Find the id (`buildings.md` 2). Read its height from the tile (`h`) and set `floors = max(1, round(h / 3.2))`. Use the real address (tile `a`) or a plain Italian place. Write a listing file. Run `check`, `push --dry-run`, `push`. Open `GET /api/catalog?city=milan` and find it.
+**A building.** Find the id (`buildings.md` 2). Read its height from the tile (`h`) and set `floors = max(1, round(h / 3.2))`. Use the real address (tile `a`) or a plain Italian place. Write a listing file in a temp folder (format: `buildings.md` 3B). Run the three helper commands above in order: `check`, `push … --dry-run`, `push`. Then `curl -s <base>/api/catalog?city=milan` must list it.
 
-**Units.** Add them to the listing file of their building, or to a new file with that building. `floor` from 0 to `floors - 1`; labels unique in the building; `rentKarma: null` computes the rent. Run the helper as above.
+**Units.** Add them to the listing file of their building, or to a new file with that building. `floor` from 0 to `floors - 1`; labels unique in the building; `rentKarma: null` computes the rent. Run the three helper commands above (`check`, `push … --dry-run`, `push`): existing items are skipped.
 
-**A rent.** Read the wallet, choose a `libero` unit, ask for the tenant name and robot, send the rent with the price and a key, check the answer code (`rentals.md` 4). An admin ends a lease with `POST /api/admin/karma/leases/<id>/end`.
+**A rent.** With `curl` and the routes of `rentals.md` 4: read the wallet, choose a `libero` unit, ask for the tenant name and robot, send the rent with the price and a key, check the answer code (`rentals.md` 4). A person rents from the page: **Spazi** → **Affitta** (`rentals.md` 5). An admin ends a lease with `POST /api/admin/karma/leases/<id>/end`.
 
 **Furniture.** Follow the recipe in `furniture.md` 4. Check it against the armchair example in `furniture.md` 3.
 
 ## Verify (all must pass)
 
-1. `npm test` (Node only).
-2. `node --test skills/office3d-builder/scripts/` when you changed or used the helper.
+1. `npm test` (Node only). It also runs the helper's test, `skills/office3d-builder/scripts/listing.test.mjs`.
+2. A demo listing change: `node scripts/demo-street.mjs` prints the totals; put them in the commit message.
 3. Catalogue or Karma work: the steps on a local server (`verify.md` 3), then `GET /api/admin/karma/audit` gives `{"problems":[]}`.
 4. A new or changed test for the change: server logic in `server/*.test.js`, scene and scripts in `scripts/*.test.mjs`, the page in `tests/*.spec.mjs`.
 5. Commit in the AGENTS.md style. Push your one named branch with `bash /c/Users/echo/Desktop/projects/gh-push.sh "<worktree dir>" <branch>` (a plain `git push` answers 403).

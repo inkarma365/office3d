@@ -34,7 +34,7 @@ Admin route: `POST /api/admin/catalog/units/<id>/status` with `{ "from", "to", "
 - `from` is the state the admin saw. If the unit changed, the answer is 409 and nothing changes.
 - `tenantName` (1 to 60 characters, `text()`) and `tenantAvatar` (a robot model) are required for `affittato` and refused for any other target.
 - A unit rented this way (or by the demo listing) has **no lease**: it pays nothing and never renews.
-- A unit with a live Karma lease refuses status changes and deletion (409, "L’unità ha un contratto d’affitto in corso…"). So does its building. End the lease first (4).
+- A unit with a live Karma lease refuses status changes and deletion (409, "L’unità ha un contratto d’affitto in corso…"). So does its building. End the lease first (4, 6).
 
 Robot models (`ROBOT_MODELS` in `server/catalog.js`, same list as `web/js/characters.js`): `round`, `tall`, `compact`, `orbita`, `prisma`, `modulo`.
 
@@ -88,9 +88,35 @@ Each open page of the office gets `{ "type": "karma", "event": { type, at, lease
 | `LeaseEnding` | cancel | — |
 | `LeaseEnded` | lease ended | `reason`; `missing` if `unpaid`; `refund` if `admin` |
 
-Today the page ignores these messages: there is no rent UI in the office. Renting is API only.
+`web/js/connection.js` passes them to `catKarmaMessage()` in `web/js/catalog.js`. The page shows one toast per event (for example "Hai affittato U1 in Via Torino 20.") and reads the catalogue and the wallet again. The robot code never sees them. An unknown `event.type` is ignored.
 
-## 5. Admin: end a lease
+## 5. Rent from the page (what the person clicks)
+
+The rent screen is in the client office only: the page at `/s/<office id>#k=<key>`, the link the person received by e-mail. The code is `web/js/catalog.js` (from `catKarmaRender()` to the end) and `#cat-karma`, `#rent-dlg` in `web/index.html`. Italian user docs: `docs/features.md`, "Cosa vede il cliente". Browser test: `tests/karma.spec.mjs`.
+
+Tell the owner or the client to do this:
+
+1. Open the office link. Open the side panel and the tab **Spazi**.
+2. At the top: the balance ("Hai 2.000 Karma") and **I tuoi spazi** (building, unit, sign name, paid until, "In corso" or "Disdetto").
+3. Open a building, then find a unit with the status **Libero**. Its price is "N Karma ogni D giorni". If the wallet is too small, the unit says "Ti mancano N Karma.".
+4. Click **Affitta**. The dialog shows the price. Type the **Nome sull'insegna** (empty at start, 2 to 40 characters, everyone can see it). Choose the robot. Click **Conferma** (it stays off until the name has 2 to 40 characters).
+5. To cancel: in **I tuoi spazi**, click **Disdici**, then **Disdici** again in the question. **Non disdire** closes it. The space stays until the paid date; no refund.
+
+In the lobby (no office) there is no balance and no **Affitta**: each free unit says "Uno spazio si affitta dal proprio ufficio." and has **Chiedi a Nina**. The demo has no **Spazi** tab.
+
+What the page sends and does with the answer (`catRentSubmit()`, `catCancelSubmit()`):
+
+- It sends `rentKarma` as the price shown when the dialog opened, and one `idempotencyKey` (`crypto.randomUUID()`) per dialog. A retry with the same name and robot keeps the key; a changed name or robot gets a new key.
+- **200/201**: the dialog closes, the toast says "Hai affittato …", balance and list update.
+- **402**: the dialog stays open and says "Non hai abbastanza Karma: ne mancano N.". The balance on screen takes the server's `balance`. Nothing changes on the server.
+- **409** on rent: the page reads the catalogue and the wallet again. Then:
+  - the unit is now the office's own lease (the first try got through): the dialog closes, toast "… è già tuo: l'affitto era già partito.";
+  - the price changed (`price` in the answer) or the unit is no longer free: the dialog closes and the toast shows the server's text. The person opens **Affitta** again and sees the new price;
+  - else (for example the limit of live leases): the dialog stays open with the server's text.
+- **409** on cancel (the lease is already over): the dialog closes, the toast shows the server's text, the list updates.
+- **401, 404, 429, no network**: the dialog stays open with a plain Italian sentence (`catFail()`).
+
+## 6. Admin: end a lease
 
 - `GET /api/admin/karma/leases?state=active` lists the leases (`active`, `ending`, `ended`, or all).
 - `POST /api/admin/karma/leases/<lease id>/end`, no body. The server first pays the started periods (I14). Then it ends the lease now (`admin`), frees the unit, and pays back the unused part of the last period, rounded down (a `refund` row from the treasury, I12). Answer: `{ lease, refund }`. 409 if already ended.
@@ -98,7 +124,7 @@ Today the page ignores these messages: there is no rent UI in the office. Rentin
 - `GET /api/admin/karma/audit` checks every invariant. `{ "problems": [] }` means all is well. Run it after a test.
 - Also: `GET /api/admin/karma/wallets`, `GET /api/admin/karma/ledger?wallet=&before=&limit=`.
 
-## 6. Make an office for a test
+## 7. Make an office for a test
 
 On a local test server only (see `verify.md`, "Run a local server"):
 

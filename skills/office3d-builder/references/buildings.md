@@ -1,6 +1,6 @@
 # Buildings (immobili)
 
-A catalogue building is a building of the catalogue of spaces to rent. The lobby lists it in the **Spazi** tab. When its id is a building of the 3D city, a click on that building opens its card, and the card marks the building in yellow.
+A catalogue building is a building of the catalogue of spaces to rent. The lobby and each client office list it in the **Spazi** tab (`web/js/catalog.js`); the demo office has no such tab. When its id is a building of the 3D city, a click on that building opens its card, and the card marks the building in yellow.
 
 ## 1. What a building is
 
@@ -29,7 +29,7 @@ Three ways, from the easiest:
    ```bash
    node -e "for (const f of require('fs').readdirSync('web/cities/milan').filter(f => f.startsWith('tile-'))) for (const b of require('./web/cities/milan/' + f).buildings) if (b.a) console.log(b.id, b.a, Math.round(b.h) + ' m', f)"
    ```
-3. **From the page** (lobby, Milan, tiles on). In the browser console of the office (not on the owner's PC: see `verify.md`):
+3. **From the page** (Milan, tiles on: the default). In the browser console of the office (not on the owner's PC: see `verify.md`):
    - `cityBuildings.at(clientX, clientY)`: the id under a screen point.
    - `cityBuildings.info(id)`: `{ id, h, heightSource, levels, center, tile, address, street }`.
    - `cityBuildings.street('via-torino')`: `{ id, name, line, buildings }`, ids from the Duomo end.
@@ -75,13 +75,20 @@ node skills/office3d-builder/scripts/listing.mjs push my-listing.json --url <bas
 - The format (checked by `readDemo()`):
   ```json
   { "city": "milan", "buildings": [
-    { "id": "osm:w501465867", "name": "…", "address": "Via Torino 20", "floors": 6, "units": [
-      { "floor": 0, "code": "N1", "kind": "negozio", "sqm": 85, "status": "libero", "tenant": null, "robot": null, "rentKarma": null, "priceCents": 410000 }
+    { "id": "osm:w501465867", "name": "Via Torino 20", "address": "Via Torino 20", "floors": 8, "units": [
+      { "floor": 0, "code": "N1", "kind": "negozio", "sqm": 185, "status": "libero", "tenant": null, "robot": null, "rentKarma": null }
     ] } ] }
   ```
   Unit keys: `floor`, `code` (the label), `kind`, `sqm` (area), `status`, `tenant`, `robot`, `rentKarma` (null: computed), `priceCents` (optional). `tenant` and `robot` are set only, and always, for `affittato`. No other key is allowed, at any level.
 - **Do not edit `server/demo-catalog.json` by hand.** `scripts/demo-street.mjs` writes it, and `scripts/demo-street.test.mjs` fails unless the file is the script output byte for byte. To change the demo, change the script or its input (the street in the manifest), then run `node scripts/demo-street.mjs`.
-- What the script does (`demoStreet()`): it takes the buildings of one street of the manifest (`via-torino`), in street order. `floors = max(1, round(h / 3.2))`. `address` is the tile `a`. `name` is the address when the number is known, else a place among the numbered neighbours ("Via Torino, tra il 20 e il 22"); it never guesses a number. Units, tenants and robots are invented, from a generator seeded by the building id (no `Math.random`). Tenants are a trade and a surname, never a real brand.
+- What the script does (`demoStreet()` in `scripts/demo-street.mjs`). Today the file has 18 buildings and 90 units (60 `libero`, 8 `riservato`, 22 `affittato`).
+  - It takes the buildings of one street of the manifest (`via-torino`), in street order from the Duomo. `floors = max(1, round(h / 3.2))` (`FLOOR_M`). `address` is the tile `a`.
+  - `name` is the address when the number is known, else a place among the numbered neighbours ("Via Torino, tra il 20 e il 22", "Via Torino, accanto al 21"). It never guesses a number. When two names are the same, it adds ", primo palazzo dal Duomo", ", secondo …" in street order. It throws an error if two names are still the same.
+  - A footprint under 40 m² (`KIOSK_M2`, a kiosk) gets `floors: 1` and one shop only, even when the city draws it taller. Today only `osm:w166623702` is such a kiosk.
+  - The units of one floor never cover more than the footprint: a unit area is rounded down to 5 m² (`round5`), minimum 5.
+  - At least 10 free units must cost 2000 Karma or less (`MIN_AFFORDABLE`, `WELCOME_KARMA`), so a new office can rent one with the welcome grant. Else the script throws an error.
+  - Units, areas, states, tenants and robots are invented, from a generator seeded by the building id (no `Math.random`). Tenants are a trade and a surname, never a real brand.
+  - `node scripts/demo-street.mjs` writes the file and prints its totals, for example "18 buildings, 90 units: 60 libero, 8 riservato, 22 affittato; N free units cost 2000 Karma or less". Put these numbers in the commit message. Then run `node --test scripts/demo-street.test.mjs`.
 - To see the demo locally: an empty database, `CATALOG_DEMO_SEED=1`, then `npm start`. A database with old data keeps its data.
 
 ### C. A building the city does not draw yet (the bake)
@@ -108,7 +115,7 @@ node skills/office3d-builder/scripts/listing.mjs push my-listing.json --url <bas
 - `web/js/catalog.js`, `catalogPick()`: if the id is in the catalogue, `openCatalogBuilding(id)` opens the panel on its card. If not, nothing opens. Before the list is in, it loads the list first.
 - `catSetOpen(id)` calls `cityBuildings.highlight(id)`: a yellow see-through shell. Closing the tab clears it (`catalogSync()`). A highlight asked before the tile is in is drawn when the tile arrives.
 - **Personalizza → Milano → Guarda Via Torino** (`#milan-street`, `viewMilanStreet()`) looks down the street. The button is hidden without the tiles (`?tiles=0`).
-- Browser tests: `tests/catalog.spec.mjs` (list, Nina, click on a building), `tests/city-tiles.spec.mjs`.
+- Browser tests: `tests/catalog.spec.mjs` (list, Nina, click on a building), `tests/karma.spec.mjs` (rent from the page), `tests/city-tiles.spec.mjs`.
 
 ## 5. Not possible today
 
@@ -118,4 +125,4 @@ Say these plainly. Do not invent a procedure.
 - Catalogue buildings in another city (Gangnam, San Francisco): the server stores them, but the lobby asks only for `milan`, and only Milan has tiles (`TILED_CITIES` in `web/js/skyline-tiles.js`).
 - A building that OpenStreetMap does not have: there is no way to draw a new footprint.
 - The admin API has no list route for buildings. Read them with the public `GET /api/catalog?city=milan`.
-- The lobby card shows the euro price (`priceCents`) "al mese", not `rentKarma` (`catUnitHtml()` in `web/js/catalog.js`). A unit without `priceCents` shows "0 €". The demo listing has no `priceCents`. Tell the owner if this matters for the task; do not fix it as a side effect.
+- The unit card shows only the Karma rent ("320 Karma ogni 30 giorni", `catPrice()` in `web/js/catalog.js`). `priceCents` (euros) is stored but no screen shows it.
