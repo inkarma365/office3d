@@ -195,15 +195,17 @@ const cityTiles = (() => {
     return c;
   }
   const raycaster = new THREE.Raycaster(), ndc = new THREE.Vector2(), hitPoint = new THREE.Vector3(), officeBox = new THREE.Box3();
-  // Is something else nearer than `best` on the ray: the office (tower, rooms, glass) or a landmark? Bounding boxes
-  // first; the real raycast, limited to `best`, runs only on the groups whose box the ray meets in front of it.
+  // Is something else nearer than `best` on the ray: the office (tower, rooms, other floors, roof) or a landmark?
+  // Bounding boxes first; the real raycast, limited to `best`, runs only on the groups whose box the ray meets in
+  // front of it. See-through glass (opacity below .5) does not count: the visitor sees the city through it.
   function occluded(ray, best) {
     const shown = o => { for (let p = o; p; p = p.parent) if (!p.visible) return false; return !(o.material && o.material.visible === false); };
+    const solid = m => !m || !(m.transparent && m.opacity < .5);
     const before = box => ray.intersectBox(box, hitPoint) && hitPoint.distanceTo(ray.origin) < best;
     raycaster.far = best;
     try {
-      const hit = objects => raycaster.intersectObjects(objects, true).some(h => shown(h.object));
-      for (const o of [ownTower, interior]) if (o && shown(o) && before(officeBox.setFromObject(o)) && hit([o])) return true;
+      const hit = objects => raycaster.intersectObjects(objects, true).some(h => solid(h.object.material) && shown(h.object));
+      for (const o of [ownTower, interior, shell, building]) if (o && shown(o) && before(officeBox.setFromObject(o)) && hit([o])) return true;
       if ((s.landmarkBoxes || []).some(before)) {
         const mats = TILED_CITIES[s.id].occluders();
         if (hit(skyline.children.filter(m => mats.includes(m.material)))) return true;
@@ -316,7 +318,8 @@ const cityTiles = (() => {
 // The buildings of the pilot area, for other code (for example a catalogue of rentable units). Ids are OpenStreetMap
 // ids: "osm:w<way id>" or "osm:r<relation id>". They do not depend on tiles or file order.
 //   cityBuildings.at(clientX, clientY)  the id of the pilot building under that screen point, or null (also when the
-//                                       office, its glass or a landmark is nearer on that line). Test it on a click,
+//                                       office or a landmark is nearer on that line; see-through glass does not
+//                                       count). Test it on a click,
 //                                       not on every pointer move: tile boxes first, then a few footprints.
 //   cityBuildings.info(id)              { id, h, heightSource, levels, center: { x, z }, tile } or null. h is the
 //                                       height drawn, in metres (heightSource "default": an estimate, not map data);

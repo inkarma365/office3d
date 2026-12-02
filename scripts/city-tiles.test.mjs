@@ -53,8 +53,8 @@ function setup(seen = null, fail = () => false) {
   const counted = Base => class extends Base { constructor(...a) { super(...a); live++; this.addEventListener('dispose', () => { live--; }); } };
   const T = { ...THREE, BufferGeometry: counted(THREE.BufferGeometry), ExtrudeGeometry: counted(THREE.ExtrudeGeometry) };
   const camera = new THREE.PerspectiveCamera(40, 800 / 600, .1, 9000), city = new THREE.Group(), skyline = new THREE.Group(), requests = [];
-  const interior = new THREE.Group(), ownTower = new THREE.Group();
-  const context = vm.createContext({ THREE: T, Float32Array, GROUND_Y: -82.8, skyline, city, camera, interior, ownTower, cam: { target: new THREE.Vector3() },
+  const interior = new THREE.Group(), ownTower = new THREE.Group(), shell = new THREE.Group(), building = new THREE.Group();
+  const context = vm.createContext({ THREE: T, Float32Array, GROUND_Y: -82.8, skyline, city, camera, interior, ownTower, shell, building, cam: { target: new THREE.Vector3() },
     renderer: { domElement: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) } }, location: { search: '' },
     setTimeout, requestAnimationFrame: f => setTimeout(f), AbortController,
     cityMats: Array.from({ length: 6 }, () => new THREE.MeshLambertMaterial()),
@@ -75,7 +75,7 @@ function setup(seen = null, fail = () => false) {
   if (seen) { const near = context.milanFootprint; context.milanFootprint = (b, o) => { seen.push(JSON.stringify(b.rings[0])); return near(b, o); }; }
   vm.runInContext(read('js/skyline-tiles.js'), context);
   const run = code => vm.runInContext(code, context);
-  return { context, camera, city, skyline, interior, requests, run, live: () => live };
+  return { context, camera, city, skyline, interior, shell, building, requests, run, live: () => live };
 }
 async function openMilan(env) {
   const ok = await env.run('cityTiles.open("milan", new AbortController().signal)'); assert.ok(ok);
@@ -166,7 +166,7 @@ test('a tile that fails twice leaves no hole, whether it fails before or after t
   env.run('cityTiles.close()');
 });
 
-test('cityBuildings.at answers null when the office or a landmark is nearer; whenReady answers false without tiles', async () => {
+test('cityBuildings.at answers null when the office, its floors or a landmark is nearer, not for glass; whenReady answers false without tiles', async () => {
   const env = setup();
   env.run('cityTiles.none()'); assert.equal(await env.run('cityBuildings.whenReady()'), false);
   env.camera.position.set(0, 10, 30); env.camera.updateMatrixWorld();
@@ -185,5 +185,11 @@ test('cityBuildings.at answers null when the office or a landmark is nearer; whe
   env.interior.add(pane); env.interior.updateMatrixWorld(true);
   assert.equal(env.run('cityBuildings.at(400, 300)'), null, 'the office stands in front');
   pane.visible = false; assert.equal(env.run('cityBuildings.at(400, 300)'), behind);
+  // See-through glass (the office glass has opacity .2) lets the click through; the roof and the other floors do not.
+  pane.visible = true; pane.material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, transparent: true, opacity: .2 });
+  assert.equal(env.run('cityBuildings.at(400, 300)'), behind, 'glass does not block');
+  env.interior.remove(pane); env.building.add(pane); pane.material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }); env.building.updateMatrixWorld(true);
+  assert.equal(env.run('cityBuildings.at(400, 300)'), null, 'another floor or the roof stands in front');
+  env.building.visible = false; assert.equal(env.run('cityBuildings.at(400, 300)'), behind, 'hidden floors do not block');
   env.run('cityTiles.close()');
 });
