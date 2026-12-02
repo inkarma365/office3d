@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import test from 'node:test';
+import * as THREE from 'three';
+import { between as source } from './office-source.mjs';
+import { bake, bakeTiles, ringCentroid, MILAN_TILES } from './bake-city.mjs';
+
+const web = new URL('../web/', import.meta.url);
+// A Windows checkout may turn LF into CRLF; the bake writes LF.
+const read = f => readFileSync(new URL(f, web), 'utf8').replace(/\r\n/g, '\n');
+const manifest = JSON.parse(read('cities/milan/manifest.json'));
+const tiles = manifest.tiles.filter(t => t.file).map(t => JSON.parse(read(`cities/milan/${t.file}`)));
+// The tile records back as the bake's flat list (one entry per footprint), shuffled: the bake must not care.
+const flat = tiles.flatMap(t => t.buildings.flatMap(b => [b.rings, ...(b.more || [])].map(rings => ({ id: b.id, h: b.h, heightSource: b.heightSource, rings }))));
+const shuffled = [...flat].sort((a, b) => ringCentroid(a.rings[0])[0] - ringCentroid(b.rings[0])[0]);
+
+test('the bake gives each building one tile, the one that holds its centroid, and the same bytes every time', () => {
+  const ids = tiles.flatMap(t => t.buildings.map(b => b.id));
+  assert.equal(ids.length, manifest.buildings); assert.equal(new Set(ids).size, ids.length, 'a building is in two tiles');
+  assert.equal(manifest.tiles.length, 15); assert.equal(manifest.tileSize, MILAN_TILES.size);
+  for (const t of tiles) for (const b of t.buildings) {
+    const [x, z] = ringCentroid(b.rings[0]);
+    assert.ok(x >= t.bounds[0] && x < t.bounds[2] && z >= t.bounds[1] && z < t.bounds[3], `${b.id} is not in tile ${t.tile}`);
+  }
+  // Baking the same buildings again, in another order, writes the committed files byte for byte.
+  const again = bakeTiles(shuffled, { id: 'milan', center: manifest.center, source: manifest.source, license: manifest.license, sourceDate: manifest.sourceDate });
+  assert.equal(JSON.stringify(again.manifest) + '\n', read('cities/milan/manifest.json'));
+  for (const [name, text] of again.files) assert.equal(text, read(`cities/milan/${name}`), name);
+  assert.equal(manifest.license, 'ODbL-1.0'); assert.match(manifest.sourceDate, /^\d{4}-\d\d-\d\dT/);
+});
+
+test('ids are OpenStreetMap ids, unique, and do not depend on the tile size', () => {
+  const ids = tiles.flatMap(t => t.buildings.map(b => b.id));
+  for (const id of ids) assert.match(id, /^osm:[wr][0-9]+$/);
+  const small = bakeTiles(flat, { id: 'milan' }, { ...MILAN_TILES, size: 100 });
+  const smallIds = small.files.flatMap(([, text]) => JSON.parse(text).buildings.map(b => b.id));
+  assert.equal(small.manifest.tiles.length, 60);
+  assert.deepEqual([...smallIds].sort(), [...ids].sort());
+  const ring = [{ lat: .002, lon: .002 }, { lat: .002, lon: .003 }, { lat: .003, lon: .003 }, { lat: .002, lon: .002 }];
+  const { buildings } = bake([{ type: 'way', id: 7, tags: { building: 'yes' }, geometry: ring },
+    { type: 'relation', id: 9, tags: { building: 'yes' }, members: [{ type: 'way', ref: 1, role: 'outer', geometry: ring }] }], [0, 0]);
+  assert.deepEqual(buildings.map(b => b.id), ['osm:w7', 'osm:r9']);
+  // the city file keeps its old fields: ids live in the tiles only
+  assert.deepEqual(Object.keys(JSON.parse(read('cities/milan.json')).buildings[0]), ['h', 'heightSource', 'rings']);
+});
+
+// The city scripts and skyline-tiles.js in a sandbox with the real three.js, a fake fetch and a counted BufferGeometry.
+// seen: collects every footprint that milanFootprint builds, whichever path asks.
+function setup(seen = null) {
+  let live = 0;
+  const counted = Base => class extends Base { constructor(...a) { super(...a); live++; this.addEventListener('dispose', () => { live--; }); } };
+  const T = { ...THREE, BufferGeometry: counted(THREE.BufferGeometry), ExtrudeGeometry: counted(THREE.ExtrudeGeometry) };
+  const camera = new THREE.PerspectiveCamera(40, 800 / 600, .1, 9000), city = new THREE.Group(), skyline = new THREE.Group(), requests = [];
+  const context = vm.createContext({ THREE: T, Float32Array, GROUND_Y: -82.8, skyline, city, camera, cam: { target: new THREE.Vector3() },
+    renderer: { domElement: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, height: 600 }) } }, location: { search: '' },
+    setTimeout, requestAnimationFrame: f => setTimeout(f), AbortController,
+    cityMats: Array.from({ length: 6 }, () => new THREE.MeshLambertMaterial()),
+    canvasTex: () => ({ x: { fillRect() {} }, t: new THREE.Texture() }),
+    fetch: async (url, { signal } = {}) => {
+      requests.push(url); await new Promise(r => setTimeout(r));
+      if (signal?.aborted) throw new Error('aborted');
+      return { ok: true, json: async () => JSON.parse(read(url)) };
+    } });
+  vm.runInContext(source('function mergeCityGeometry', 'function batchGenericCity'), context);
+  vm.runInContext(source('const cityUV =', 'const CITIES ='), context);
+  if (seen) { const near = context.milanFootprint; context.milanFootprint = (b, o) => { seen.push(JSON.stringify(b.rings[0])); return near(b, o); }; }
+  vm.runInContext(read('js/skyline-tiles.js'), context);
+  const run = code => vm.runInContext(code, context);
+  return { context, camera, city, skyline, requests, run, live: () => live };
+}
+async function openMilan(env) {
+  const ok = await env.run('cityTiles.open("milan", new AbortController().signal)'); assert.ok(ok);
+  env.run('cityTiles.start()'); assert.equal(await env.run('cityTiles.whenReady()'), true); await env.run('cityTiles.loaded()');
+}
+
+test('tiles load nearest first, no footprint is built twice, landmarks replace theirs once, close frees everything', async () => {
+  const data = JSON.parse(read('cities/milan.json'));
+  // Plain path: which footprints the whole city builds.
+  const plainSeen = [], plain = setup(plainSeen); plain.context.data = data; plain.run('buildRealCity(data)');
+  const seen = [], env = setup(seen), start = env.live();
+  env.camera.position.set(0, 10, 30); env.camera.updateMatrixWorld();
+  await openMilan(env);
+  // nearest to the camera target (the office, at the origin) first: the office's own tile
+  assert.equal(env.requests[0], 'cities/milan/manifest.json'); assert.equal(env.requests[1], 'cities/milan/tile-0-3.json');
+  assert.equal(env.requests.length, 16);
+  const state = env.run('cityTiles.state()');
+  assert.ok(state.tiles.every(t => t.state === 'ready' && t.level === 'near'));
+  assert.equal(state.meshes, 3, 'the pilot is three merged meshes, one per facade material');
+  env.context.data = data; env.run('buildRealCity(data, cityTiles.skip(data))');
+  assert.equal(new Set(seen).size, seen.length, 'a footprint was built twice');
+  assert.deepEqual([...seen].sort(), [...plainSeen].sort(), 'tiles plus the rest must be exactly the whole city');
+  // Duomo, Galleria and Velasca stand in the pilot: their footprints are in the tiles but never drawn.
+  const ids = env.run('cityBuildings.ids()');
+  assert.equal(ids.length, state.tiles.reduce((n, t) => n + t.buildings, 0));
+  assert.ok(ids.length < manifest.buildings);
+
+  // Far away every tile turns into blocks; then close() releases every geometry the tiles made.
+  const tris = () => env.city.children[0].children.reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0), near = tris();
+  env.camera.position.set(4000, 500, 4000); env.camera.updateMatrixWorld(); env.run('cityTiles.tick()');
+  assert.ok(env.run('cityTiles.state()').tiles.every(t => t.level === 'far'));
+  assert.ok(tris() < near / 2, `far ${tris()} vs near ${near} triangles`);
+  env.camera.position.set(0, 10, 30); env.camera.updateMatrixWorld(); env.run('cityTiles.tick()');
+  assert.equal(tris(), near);
+  env.skyline.traverse(o => { if (o.geometry) o.geometry.dispose(); });
+  env.run('cityTiles.close()');
+  assert.equal(env.city.children[0].children.length, 0); assert.equal(env.live(), start, 'geometries left after close');
+  assert.equal(env.run('cityBuildings.ids().length'), 0);
+});
+
+test('cityBuildings: info, picking under a screen point and a highlight that outlives a level change', async () => {
+  const env = setup(); env.camera.position.set(0, 10, 30); env.camera.updateMatrixWorld();
+  await openMilan(env);
+  const inRing = (r, x, z) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) if ((r[i][1] > z) !== (r[j][1] > z) && x < (r[j][0] - r[i][0]) * (z - r[i][1]) / (r[j][1] - r[i][1]) + r[i][0]) c = !c; return c; };
+  const tile = tiles.find(t => t.tile === '1-1'), offset = env.run('cityPoint([45.4642, 9.19], MILAN_VIEW_CENTER)');
+  const known = tile.buildings.find(b => !b.more && b.rings.length === 1 && env.run('cityBuildings.ids()').includes(b.id) && inRing(b.rings[0], ...ringCentroid(b.rings[0])));
+  const info = env.run(`cityBuildings.info(${JSON.stringify(known.id)})`);
+  assert.equal(info.id, known.id); assert.equal(info.tile, '1-1'); assert.equal(info.heightSource, known.heightSource);
+  assert.ok(info.h > 0 && info.levels >= 1 && info.levels === Math.max(1, Math.round(info.h / 3.2)));
+  const [cx, cz] = ringCentroid(known.rings[0]);
+  assert.ok(Math.abs(info.center.x - cx - offset[0]) < 1e-6 && Math.abs(info.center.z - cz - offset[1]) < 1e-6);
+  assert.equal(env.run('cityBuildings.info("osm:w1")'), null);
+  // A camera above the building, looking down at its centroid: the screen centre picks it; the sky picks nothing.
+  env.camera.position.set(info.center.x, 400, info.center.z + 30); env.camera.lookAt(info.center.x, -82.8 + info.h, info.center.z); env.camera.updateMatrixWorld();
+  const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(0, 0), env.camera);
+  const t = (-82.8 + info.h / 2 - ray.ray.origin.y) / ray.ray.direction.y, p = ray.ray.at(t, new THREE.Vector3());
+  assert.ok(Math.hypot(p.x - info.center.x, p.z - info.center.z) < 15, 'the test camera looks at the building');
+  assert.equal(env.run('cityBuildings.at(400, 300)'), known.id);
+  env.camera.position.set(0, 10, 30); env.camera.lookAt(0, 200, -1000); env.camera.updateMatrixWorld();
+  assert.equal(env.run('cityBuildings.at(400, 10)'), null);
+  // The highlight is one extra mesh and stays when the tiles change level.
+  assert.equal(env.run(`cityBuildings.highlight(${JSON.stringify(known.id)})`), true);
+  assert.equal(env.city.children[0].children.length, 4);
+  env.camera.position.set(4000, 500, 4000); env.camera.updateMatrixWorld(); env.run('cityTiles.tick()');
+  assert.equal(env.city.children[0].children.length, 4);
+  assert.equal(env.run('cityBuildings.highlight(null)'), false); assert.equal(env.city.children[0].children.length, 3);
+  env.run('cityTiles.close()');
+});
