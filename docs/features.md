@@ -84,25 +84,30 @@ Il file ha questa forma:
 - `unitId`: l'unità;
 - `tenantName`: il nome da mostrare sull'insegna, da 2 a 40 caratteri, solo lettere, numeri, spazi e `. , ' & ( ) + -`. **Lo vedono tutti** nel catalogo pubblico. Il server non lo inventa mai: niente nome, niente affitto;
 - `robot`: il modello del robot inquilino (`round`, `tall`, `compact`, `orbita`, `prisma`, `modulo`);
-- `idempotencyKey`: una chiave scelta da chi chiama, da 8 a 80 caratteri tra lettere, numeri e `_ . : -`. Se la richiesta parte due volte con la stessa chiave, paga una volta sola e la seconda risposta è la stessa della prima. La stessa chiave con un'altra unità o un altro nome è rifiutata (409).
+- `rentKarma`: l'affitto in Karma che chi affitta ha visto nel catalogo. È obbligatorio. Se nel frattempo il prezzo è cambiato, la risposta è 409 con il prezzo nuovo in `price` e non si paga nulla: controlla e riprova;
+- `idempotencyKey`: una chiave scelta da chi chiama, da 8 a 80 caratteri tra lettere, numeri e `_ . : -`. Se la richiesta parte due volte con la stessa chiave, paga una volta sola. La seconda risposta mostra il contratto **com'è adesso** (per esempio già rinnovato o disdetto), non una copia della prima risposta. La stessa chiave con un'altra unità, un altro nome, un altro robot o un altro prezzo è rifiutata (409).
 
-In un solo passaggio il server controlla che l'unità sia libera e che i Karma bastino, paga il primo periodo alla tesoreria, segna l'unità come affittata con quel nome e quel robot e apre il contratto, pagato fino a «adesso + un periodo». Il prezzo resta quello del giorno della firma, anche se poi il catalogo cambia.
+In un solo passaggio il server prima paga i periodi già iniziati degli altri contratti dell'ufficio (vedi «Prima i conti in sospeso»), poi controlla che l'unità sia libera, che il prezzo sia quello visto e che i Karma rimasti bastino, paga il primo periodo alla tesoreria, segna l'unità come affittata con quel nome e quel robot e apre il contratto, pagato fino a «adesso + un periodo». Il prezzo resta quello del giorno della firma, anche se poi il catalogo cambia.
 
 - Due uffici vogliono la stessa unità nello stesso istante: ne vince uno solo. L'altro non paga nulla e riceve 409 «Questa unità non è più libera».
-- Karma insufficienti: 402, con `missing` (quanti ne mancano), `balance` e `price`.
+- Karma insufficienti: 402, con `missing` (quanti ne mancano), `balance` e `price`. I debiti vecchi vengono prima: se pagarli lascia troppo poco, la risposta è 402.
 - Un ufficio ha al massimo `KARMA_MAX_LEASES` contratti in corso (3 se non lo cambi). Anche un contratto disdetto conta, finché non finisce.
 
 **Rinnovo.** Il server controlla i contratti all'avvio e poi ogni `KARMA_RENEW_MINUTES` minuti (10 se non lo cambi). Quando un periodo pagato finisce, paga il periodo dopo dal portafoglio dell'ufficio. Se i Karma non bastano, il contratto finisce e l'unità torna libera.
 
-- Dopo un fermo del server, il rinnovo paga uno alla volta i periodi davvero iniziati (l'ufficio ha tenuto l'unità anche in quei giorni) e si ferma al primo che non può pagare. Il contratto finisce alla data in cui scadeva quel periodo.
+- Dopo un fermo del server, il rinnovo paga uno alla volta i periodi davvero iniziati (l'ufficio ha tenuto l'unità anche in quei giorni), sempre prima quello che scade prima, anche tra contratti diversi dello stesso ufficio. Un contratto che non può pagare il suo periodo finisce alla data in cui scadeva; gli altri vanno avanti.
+- Un giro del rinnovo continua finché non resta niente da pagare. Se un contratto dà un errore, il server scrive una riga nel log, lo salta per quel giro e continua con gli altri.
+- Se l'orologio del server torna indietro, un contratto non finisce mai prima di quando è iniziato o di un pagamento già scritto, e il rimborso non supera mai il tempo davvero non goduto.
 - Ogni periodo si paga una volta sola: anche se il server si ferma a metà o il controllo parte due volte, il database non accetta un secondo pagamento per lo stesso periodo.
 
-**Disdetta.** L'ufficio può disdire un suo contratto. Non c'è rimborso: l'unità resta sua fino alla fine del periodo già pagato, poi torna libera. Non ci sono più rinnovi. Disdire due volte non cambia nulla.
+**Prima i conti in sospeso.** Affitto, disdetta e chiusura da parte dell'amministratore fanno prima, nello stesso passaggio, quello che farebbe il rinnovo per quell'ufficio: pagano i periodi già iniziati, o chiudono i contratti che non possono pagarli. Così il risultato non dipende da quando è passato l'ultimo controllo.
+
+**Disdetta.** L'ufficio può disdire un suo contratto. Non c'è rimborso: l'unità resta sua fino alla fine del periodo già pagato, poi torna libera. Non ci sono più rinnovi. Disdire due volte non cambia nulla. Se il periodo pagato è già finito, la disdetta paga prima il periodo iniziato e il contratto finisce alla fine di quel periodo; senza Karma per pagarlo, il contratto finisce subito come non pagato e la risposta mostra il contratto chiuso.
 
 **Amministratore e contratti.**
 
 - Un'unità con un contratto in corso non cambia stato e non si elimina dalle route del catalogo (409). Nemmeno il suo edificio si elimina. L'amministratore può cambiarne descrizione e prezzo: il contratto tiene il suo prezzo.
-- L'amministratore può chiudere subito un contratto. L'unità torna libera e l'ufficio riceve il rimborso del tempo non goduto, arrotondato per difetto (riga `refund` dalla tesoreria). Così nessun tempo pagato sparisce senza una riga nel registro.
+- L'amministratore può chiudere subito un contratto. Prima si pagano i periodi già iniziati. Poi l'unità torna libera e l'ufficio riceve il rimborso del tempo non goduto dell'ultimo periodo, arrotondato per difetto (riga `refund` dalla tesoreria). Così nessun tempo pagato sparisce senza una riga nel registro.
 - Dopo la chiusura l'unità si può eliminare. Il contratto resta nello storico.
 - Le unità affittate dall'amministratore o dall'elenco di prova, senza contratto, restano valide: il rinnovo le ignora.
 
@@ -113,7 +118,7 @@ In un solo passaggio il server controlla che l'unità sia libera e che i Karma b
 | Metodo e percorso | Cosa fa |
 |---|---|
 | `GET /api/s/<id>/karma` | Saldo, ultimi 30 movimenti (`amount` negativo se escono), contratti dell'ufficio, durata del periodo, limite di contratti |
-| `POST /api/s/<id>/karma/rent` | Affitta: `{ "unitId", "tenantName", "robot", "idempotencyKey" }`. 201 nuovo, 200 ripetuto, 402, 404, 409 |
+| `POST /api/s/<id>/karma/rent` | Affitta: `{ "unitId", "tenantName", "robot", "rentKarma", "idempotencyKey" }`. 201 nuovo, 200 ripetuto, 402, 404, 409 (anche con `price` se il prezzo è cambiato) |
 | `POST /api/s/<id>/karma/leases/<contratto>/cancel` | Disdice: corpo `{}`. 404 se il contratto non è di questo ufficio |
 
 Ogni ufficio ha al massimo 60 letture e 20 scritture al minuto per indirizzo (poi 429).
@@ -122,7 +127,7 @@ Ogni ufficio ha al massimo 60 letture e 20 scritture al minuto per indirizzo (po
 
 | Metodo e percorso | Cosa fa |
 |---|---|
-| `POST /api/admin/karma/grant` | Ricarica dalla zecca: `{ "officeId", "amount", "idempotencyKey", "note" }` (da 1 a 1.000.000 Karma; `note` facoltativa) |
+| `POST /api/admin/karma/grant` | Ricarica dalla zecca: `{ "officeId", "amount", "idempotencyKey", "note" }` (da 1 a 1.000.000 Karma; `note` facoltativa). La stessa chiave con un altro importo, un altro ufficio o un'altra nota: 409 |
 | `GET /api/admin/karma/wallets` | Tutti i portafogli con il saldo |
 | `GET /api/admin/karma/ledger?wallet=&before=&limit=` | Righe del registro, dalla più recente (al massimo 500) |
 | `GET /api/admin/karma/leases?state=` | Contratti (`active`, `ending`, `ended` o tutti) |

@@ -27,7 +27,7 @@ function setup({ welcome = 2000, maxLeases = 3, file = ':memory:' } = {}) {
 }
 let keyN = 0;
 const key = () => `key-${String(++keyN).padStart(6, '0')}`;
-const rentArgs = (officeId, unitId, o = {}) => ({ officeId, unitId, tenantName: 'Bottega Uno', robot: 'orbita', idempotencyKey: key(), actor: 'orchestrator', ...o });
+const rentArgs = (officeId, unitId, o = {}) => ({ officeId, unitId, tenantName: 'Bottega Uno', robot: 'orbita', rentKarma: 480, idempotencyKey: key(), actor: 'orchestrator', ...o });
 const refuses = (fn, status, re) => assert.throws(fn, e => e instanceof KarmaError && e.status === status && (!re || re.test(e.message)), `expected ${status}`);
 const sqlFails = (db, sql, re) => assert.throws(() => db.raw.exec(sql), re);
 
@@ -70,6 +70,7 @@ test('I1-I5, I8, I9: the database refuses what the code would never do', () => {
     VALUES (1, ${from}, ${to}, ${amount}, '${kind}', 'raw-${Math.random()}', 'system'${extra})`;
   sqlFails(db, 'UPDATE ledger SET amount = 1 WHERE id = 1', /append only/);
   sqlFails(db, 'DELETE FROM ledger', /append only/);
+  sqlFails(db, `INSERT OR REPLACE INTO ledger (at, from_wallet, to_wallet, amount, kind, idem_key, actor) VALUES (1, ${mint}, ${w}, 1, 'grant', 'welcome:${a}', 'system')`, /append only/);   // H: REPLACE deletes first
   sqlFails(db, `UPDATE wallets SET balance = balance + 10 WHERE id = ${w}`, /equal the ledger/);
   sqlFails(db, `INSERT INTO wallets (owner_kind, owner_id, balance, created_at) VALUES ('office', 'x', 50, 1)`, /starts empty/);
   sqlFails(db, `UPDATE wallets SET owner_id = 'y' WHERE id = ${w}`, /keeps its owner/);
@@ -322,7 +323,7 @@ test('I9 I12: an admin cannot free, delete or re-rent a leased unit; ending the 
   s.ok();
   // A refund is rounded down and never more than one period.
   const t = setup(), o = t.office(), v = t.unit('V', { rentKarma: 7 });
-  const l2 = t.karma.rent(rentArgs(o, v)).lease;
+  const l2 = t.karma.rent(rentArgs(o, v, { rentKarma: 7 })).lease;
   t.clock.t = T0 + 1;
   assert.equal(t.karma.adminEnd(l2.id).refund, 6);                   // 7 * (PERIOD - 1) / PERIOD = 6.99.. -> 6
   t.ok();
@@ -348,4 +349,101 @@ test('I6: a write that waits too long for the lock moves nothing and says so pla
   other.raw.exec('ROLLBACK'); other.close();
   assert.equal(s.balance(a), 2000); assert.equal(s.unitRow(u).status, 'libero');
   s.ok(); s.db.close();
+});
+
+// ---- fix round: one test per defect the second review proved (B-E, G, I here; F in schema.test.js; A and J in karma-routes.test.js)
+
+test('B, I14: cancel, admin end and rent settle the office’s due periods first, as the job would', () => {
+  // Cancel of an overdue lease: the started period is charged, the lease ends at the end of that period.
+  let s = setup(), a = s.office(), u = s.unit('A');
+  let { lease } = s.karma.rent(rentArgs(a, u));
+  s.clock.t = T0 + PERIOD + 10;
+  const c = s.karma.cancel({ officeId: a, leaseId: lease.id });
+  assert.deepEqual([c.lease.state, c.lease.periodsPaid, c.events.map(e => e.type)], ['ending', 2, ['LeaseRenewed', 'LeaseEnding']]);
+  s.clock.t = T0 + 2 * PERIOD;
+  assert.deepEqual(s.karma.renewDue().map(e => e.reason), ['cancelled']);
+  assert.equal(s.karma.lease(lease.id).endedAt, T0 + 2 * PERIOD); assert.equal(s.balance(a), 2000 - 960); s.ok();
+  // The same without the Karma for the started period: the lease ends 'unpaid' and the cancel answers with it.
+  s = setup({ welcome: 500 }); a = s.office(); u = s.unit('A');
+  ({ lease } = s.karma.rent(rentArgs(a, u)));
+  s.clock.t = T0 + PERIOD + 10;
+  const c2 = s.karma.cancel({ officeId: a, leaseId: lease.id });
+  assert.deepEqual([c2.lease.state, c2.lease.endReason, c2.lease.endedAt, c2.event], ['ended', 'unpaid', T0 + PERIOD, null]); s.ok();
+  // Admin end of an overdue lease: the started period is charged, then the unused part of it is paid back.
+  s = setup(); a = s.office(); u = s.unit('A');
+  ({ lease } = s.karma.rent(rentArgs(a, u)));
+  s.clock.t = T0 + PERIOD + PERIOD / 4;
+  const r = s.karma.adminEnd(lease.id);
+  assert.deepEqual([r.refund, r.events.map(e => e.type), s.balance(a)], [360, ['LeaseRenewed', 'LeaseEnded'], 2000 - 960 + 360]); s.ok();
+  // Rent with money for one period only: the old lease's due period comes first, so the new rent gets a 402.
+  s = setup({ welcome: 1000 }); a = s.office(); u = s.unit('A'); const v = s.unit('B');
+  ({ lease } = s.karma.rent(rentArgs(a, u)));                         // 1000 -> 520
+  s.clock.t = T0 + PERIOD + 10;
+  assert.throws(() => s.karma.rent(rentArgs(a, v)), e => e.status === 402 && e.extra.balance === 40);
+  assert.deepEqual(s.karma.renewDue().map(e => e.type), ['LeaseRenewed']);   // the old lease keeps its space and pays
+  assert.equal(s.karma.lease(lease.id).state, 'active'); assert.equal(s.unitRow(v).status, 'libero'); s.ok();
+});
+
+test('C: catch-up goes one period at a time, earliest paid_until first, across the leases of a wallet', () => {
+  const s = setup({ welcome: 2000 }), a = s.office(), u = s.unit('A'), v = s.unit('B');
+  const A = s.karma.rent(rentArgs(a, u)).lease;                       // 2000 -> 1520, paid until T0 + P
+  s.clock.t = T0 + 1000;
+  const B = s.karma.rent(rentArgs(a, v)).lease;                       // 1520 -> 1040, paid until T0 + P + 1000
+  s.clock.t = T0 + 3 * PERIOD + 5000;                                 // two periods behind each
+  const ev = s.karma.renewDue().map(e => [e.lease.id, e.type]);
+  assert.deepEqual(ev, [[A.id, 'LeaseRenewed'], [B.id, 'LeaseRenewed'], [A.id, 'LeaseEnded'], [B.id, 'LeaseEnded']]);
+  assert.equal(s.balance(a), 80); s.ok();
+});
+
+test('D: one lease that fails does not block the others; the job logs one line and returns the committed work', () => {
+  const lines = [], db = openDb(':memory:'), clock = { t: T0 };
+  const karma = createKarma(db.raw, { periodMs: PERIOD, now: () => clock.t, log: { error: m => lines.push(m) } });
+  const cat = createCatalog(db.raw);
+  cat.createBuilding({ id: 'osm:w1', city: 'milan', name: 'P', address: 'V', floors: 2 });
+  const leases = ['A', 'B'].map(label => {
+    const o = db.createSession({ project: 'P', brief: {} }).id, u = cat.createUnit({ buildingId: 'osm:w1', floor: 0, label, kind: 'ufficio', areaM2: 120 }).id;
+    return karma.rent(rentArgs(o, u)).lease;
+  });
+  db.raw.exec(`CREATE TRIGGER boom BEFORE INSERT ON ledger WHEN NEW.lease_id = ${leases[0].id} BEGIN SELECT RAISE(ABORT, 'disk on fire'); END`);
+  clock.t = T0 + PERIOD;
+  assert.deepEqual(karma.renewDue().map(e => [e.lease.id, e.type]), [[leases[1].id, 'LeaseRenewed']]);
+  assert.equal(lines.length, 1); assert.match(lines[0], new RegExp(`contratto ${leases[0].id} .*disk on fire`));
+  db.raw.exec('DROP TRIGGER boom');
+  assert.deepEqual(karma.renewDue().map(e => e.lease.id), [leases[0].id]);   // the next tick catches up
+  assert.deepEqual(karma.audit(), []);
+});
+
+test('E: a tick settles more than 500 due leases', () => {
+  const s = setup({ welcome: 100_000, maxLeases: 600 }), a = s.office();
+  s.cat.updateBuilding('osm:w1', { floors: 200 });
+  for (let i = 0; i < 520; i++) s.karma.rent(rentArgs(a, s.unit('U' + i, { floor: i % 200, rentKarma: 10 }), { rentKarma: 10 }));
+  s.clock.t = T0 + PERIOD;
+  assert.equal(s.karma.renewDue().length, 520);
+  assert.equal(s.db.raw.prepare("SELECT COUNT(*) AS n FROM leases WHERE paid_until <= ?").get(s.clock.t).n, 0);
+  s.ok();
+});
+
+test('G, I15: a clock that steps back never ends a lease before it started nor pays back more than the unused time', () => {
+  const s = setup(), a = s.office(), u = s.unit('A'), v = s.unit('B');
+  const A = s.karma.rent(rentArgs(a, u)).lease;
+  s.clock.t = T0 - 60_000;                                            // the clock jumps back a minute
+  const r = s.karma.adminEnd(A.id);
+  assert.equal(r.lease.endedAt, T0); assert.equal(r.refund, 480);     // ended at its start, the whole period back
+  s.clock.t = T0;
+  const B = s.karma.rent(rentArgs(a, v)).lease;
+  s.clock.t = T0 + PERIOD + 5000; s.karma.renewDue();                 // period 2 written at T0 + P + 5000
+  s.clock.t = T0 + PERIOD + 1000;                                     // back again, before that write
+  const r2 = s.karma.adminEnd(B.id);
+  assert.equal(r2.lease.endedAt, T0 + PERIOD + 5000);
+  assert.equal(r2.refund, Math.floor(480 * (PERIOD - 5000) / PERIOD));
+  s.ok();
+});
+
+test('I: the tenant name counts characters as the database does', () => {
+  const astral = '\u{1D49C}';                                          // one letter outside the basic plane, two UTF-16 units
+  assert.throws(() => tenantName(astral), e => e instanceof KarmaError && e.status === 400 && /almeno 2/.test(e.message));
+  assert.equal(tenantName(astral.repeat(40)), astral.repeat(40));
+  assert.throws(() => tenantName(astral.repeat(41)), e => e.status === 400 && /massimo 40/.test(e.message));
+  const s = setup(), a = s.office(), u = s.unit('A');
+  assert.equal(s.karma.rent(rentArgs(a, u, { tenantName: astral.repeat(40) })).lease.tenantName, astral.repeat(40));
 });

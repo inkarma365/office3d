@@ -16,6 +16,7 @@ export function openDb(file) {
     PRAGMA journal_mode = WAL;
     PRAGMA busy_timeout = 3000;
     PRAGMA foreign_keys = ON;
+    PRAGMA recursive_triggers = ON;   -- so INSERT OR REPLACE on the ledger meets its no-delete trigger
   `);
   migrate(db);                                                       // tables, triggers and upgrades: server/schema.js
 

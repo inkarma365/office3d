@@ -260,7 +260,11 @@ function step2(db, now) {
                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   for (const u of db.prepare('SELECT * FROM units ORDER BY id').all())
     ins.run(u.id, u.building_id, u.floor, u.label, u.kind, u.area_m2, u.price_cents, rentKarmaFor(u.kind, u.area_m2), u.status, u.tenant_name, u.tenant_avatar, u.updated_at);
+  // Keep the AUTOINCREMENT high-water mark: the id of a unit deleted before the upgrade is never given out again.
+  const seq = db.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'units'").get()?.seq ?? 0;
   db.exec('DROP TABLE units; ALTER TABLE units_new RENAME TO units;');
+  db.prepare("DELETE FROM sqlite_sequence WHERE name IN ('units', 'units_new')").run();
+  db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('units', MAX(?, (SELECT COALESCE(MAX(id), 0) FROM units)))").run(seq);
   db.exec(STEP_2_TRIGGERS);
   const wallet = db.prepare("INSERT INTO wallets (owner_kind, owner_id, balance, created_at) VALUES ('system', ?, 0, ?)");
   wallet.run(MINT, now); wallet.run(TREASURY, now);

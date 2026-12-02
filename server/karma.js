@@ -18,8 +18,9 @@
 //   I4  Only the mint makes grants, and grants come only from the mint. Nothing is ever paid to the mint.
 //   I5  Amounts, balances, prices and periods are integers; an amount is at least 1.
 //   I6  A transfer is atomic: one BEGIN IMMEDIATE transaction, so two requests (two processes too) never interleave.
-//   I7  One idempotency key moves money at most once. The same key again returns the first result; the same key with
-//       other details is refused (409) and moves nothing.
+//   I7  One idempotency key moves money at most once. The same key with the same details moves nothing more: a grant
+//       answers with its first ledger row, a rent with its lease as it is now (not a stored copy of the first answer).
+//       The same key with any other detail (amount, note, unit, name, robot, price) is refused (409) and moves nothing.
 //   I8  A rent row pays exactly the next period of an active lease, from the lease's wallet to the treasury, at the
 //       lease's price; each (lease, period) is paid at most once. A lease's paid_until is always
 //       started_at + periods_paid * period, and periods_paid always equals its count of rent rows.
@@ -30,6 +31,14 @@
 //   I11 The public tenant name is chosen by the client or the agent; the server never fills it in.
 //   I12 Paid time is never lost silently: a tenant who cancels keeps the unit until paid_until; an admin who ends a
 //       lease early pays back the unused part (a 'refund' row from the treasury), rounded down to whole Karma.
+//   I13 A renter pays the price they saw: the rent request carries it, and a different price now is a 409 that moves
+//       nothing.
+//   I14 Due periods are settled before anything else touches the office: rent, cancel and admin end first run, in
+//       the same transaction, the same settlement the renewal job runs for that office. So the result never depends
+//       on whether the job ran first: a started period is charged before a cancel or an admin end, and old debts are
+//       paid before a new space is taken.
+//   I15 Time written for a lease never goes back: an end or a refund uses max(now, the latest time already written for
+//       that lease), so a clock that steps back cannot end a lease before it started or make a negative elapsed time.
 //
 // LEASE STATE MACHINE
 //                 rent (pays period 1)
@@ -42,9 +51,13 @@
 //   'ended' is final. Units rented by an admin or the demo listing have no lease: renewal never touches them.
 //
 // RENEWAL, CATCH-UP AND CRASHES
-//   The job charges each due period in its own transaction, oldest first. After downtime it charges every period
-//   that has really started (paid_until <= now), one by one, and ends the lease at the first one it cannot pay. Each
-//   period has one possible rent row (I8), so a crash or a double tick never charges a period twice.
+//   Settling means: take the due period (paid_until <= now) with the earliest paid_until (ties: lowest lease id) and
+//   pay it, or end that lease ('unpaid' at its paid_until; an 'ending' lease ends 'cancelled' at its paid_until);
+//   then the next one, until nothing is due. So after downtime every period that has really started is charged in
+//   time order across all leases of a wallet, and a lease that cannot pay ends while the others go on.
+//   The job does this for every office, one period per transaction, until nothing is due (no batch cap). A lease that
+//   fails is logged once, skipped for this tick, and does not stop the others. Each period has one possible rent row
+//   (I8), so a crash or a double tick never charges a period twice.
 import { ROBOT_MODELS } from './catalog.js';
 
 export const CURRENCY = 'Karma';
@@ -59,7 +72,6 @@ const DAY = 24 * 60 * 60 * 1000;
 const IDEM_KEY = /^[A-Za-z0-9_.:-]{8,80}$/;
 // A shop sign, not a sentence: letters, digits, spaces and a few marks. No @, slash or colon, so no address or link.
 const TENANT_NAME = /^[\p{L}\p{N}][\p{L}\p{N} .,'’&()+-]*$/u;
-const RENEW_BATCH = 500;
 
 export class KarmaError extends Error { constructor(status, message, extra = {}) { super(message); this.status = status; this.extra = extra; } }
 const bad = m => new KarmaError(400, m), conflict = (m, x) => new KarmaError(409, m, x), notFound = m => new KarmaError(404, m);
@@ -68,8 +80,9 @@ const bad = m => new KarmaError(400, m), conflict = (m, x) => new KarmaError(409
 export function tenantName(v) {
   if (typeof v !== 'string') throw bad('Scrivi il nome da mostrare sull’insegna.');
   const s = v.normalize('NFC').replace(/\s+/g, ' ').trim();
-  if (s.length < 2) throw bad('Il nome da mostrare deve avere almeno 2 caratteri.');
-  if (s.length > 40) throw bad('Il nome da mostrare può avere al massimo 40 caratteri.');
+  const n = [...s].length;                                         // characters as SQLite counts them (code points)
+  if (n < 2) throw bad('Il nome da mostrare deve avere almeno 2 caratteri.');
+  if (n > 40) throw bad('Il nome da mostrare può avere al massimo 40 caratteri.');
   if (!TENANT_NAME.test(s)) throw bad('Il nome da mostrare può contenere solo lettere, numeri, spazi e i segni . , \' & ( ) + -');
   return s;
 }
@@ -82,8 +95,9 @@ export const validIdemKey = v => typeof v === 'string' && IDEM_KEY.test(v);
  * @param {number} o.periodMs    length of a rent period
  * @param {number} o.maxLeases   live leases an office may hold at once
  * @param {() => number} o.now   the clock (tests move it)
+ * @param {{ error: Function }} o.log  where the renewal job reports a lease it could not settle
  */
-export function createKarma(raw, { welcome = 2000, periodMs = 30 * DAY, maxLeases = 3, now = () => Date.now() } = {}) {
+export function createKarma(raw, { welcome = 2000, periodMs = 30 * DAY, maxLeases = 3, now = () => Date.now(), log = console } = {}) {
   if (!Number.isSafeInteger(welcome) || welcome < 0 || welcome > MAX_GRANT) throw new Error('KARMA_WELCOME: serve un numero intero tra 0 e 1000000.');
   if (!Number.isSafeInteger(periodMs) || periodMs <= 0) throw new Error('KARMA_RENT_PERIOD_DAYS: serve un numero intero positivo.');
   if (!Number.isSafeInteger(maxLeases) || maxLeases < 1) throw new Error('KARMA_MAX_LEASES: serve un numero intero positivo.');
@@ -111,6 +125,9 @@ export function createKarma(raw, { welcome = 2000, periodMs = 30 * DAY, maxLease
                            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 'active', ?, ?)`),
     setState: raw.prepare('UPDATE leases SET state = ?, ended_at = ?, end_reason = ? WHERE id = ? AND state = ?'),
     due: raw.prepare("SELECT id FROM leases WHERE state <> 'ended' AND paid_until <= ? ORDER BY paid_until, id LIMIT ?"),
+    dueOfWallet: raw.prepare(`SELECT l.*, b.name AS building_name FROM leases l LEFT JOIN buildings b ON b.id = l.building_id
+                              WHERE l.wallet_id = ? AND l.state <> 'ended' AND l.paid_until <= ? ORDER BY l.paid_until, l.id LIMIT 1`),
+    lastWritten: raw.prepare('SELECT MAX(at) AS at FROM ledger WHERE lease_id = ?'),
   };
 
   // BEGIN IMMEDIATE takes the write lock first, so what is read inside cannot change before the commit (I6).
@@ -139,7 +156,7 @@ export function createKarma(raw, { welcome = 2000, periodMs = 30 * DAY, maxLease
     if (!Number.isSafeInteger(amount) || amount < 1 || amount > MAX_AMOUNT) throw bad('Importo non valido: serve un numero intero di Karma, almeno 1.');
     const seen = q.entry.get(idemKey);
     if (seen) {
-      if (seen.from_wallet === from && seen.to_wallet === to && seen.amount === amount && seen.kind === kind && seen.lease_id === leaseId && seen.period === period)
+      if (seen.from_wallet === from && seen.to_wallet === to && seen.amount === amount && seen.kind === kind && seen.lease_id === leaseId && seen.period === period && seen.note === note)
         return { entry: seen, replayed: true };
       throw conflict('Questa chiave è già stata usata per un’altra operazione. Usa una chiave nuova.');
     }
@@ -174,6 +191,24 @@ export function createKarma(raw, { welcome = 2000, periodMs = 30 * DAY, maxLease
   function end(l, reason, at) {
     if (q.setState.run('ended', at, reason, l.id, l.state).changes !== 1) throw conflict('Il contratto è appena cambiato: ricarica e riprova.');
   }
+  // "Now" for one lease: never before a time already written for it (I15).
+  const leaseNow = (l, t) => Math.max(t, l.started_at, q.lastWritten.get(l.id).at ?? 0);
+
+  // One due period of one lease: pay it from the wallet, or end the lease. The caller holds the transaction.
+  function settleOne(l) {
+    if (l.state === 'ending') { end(l, 'cancelled', l.paid_until); return event('LeaseEnded', l, { reason: 'cancelled' }); }
+    const w = q.walletById.get(l.wallet_id);
+    if (w.balance < l.rent_karma) { end(l, 'unpaid', l.paid_until); return event('LeaseEnded', l, { reason: 'unpaid', missing: l.rent_karma - w.balance }); }
+    const period = l.periods_paid + 1;
+    post({ from: l.wallet_id, to: system(TREASURY).id, amount: l.rent_karma, kind: 'rent', idemKey: `rent:${l.id}:${period}`, actor: 'system', leaseId: l.id, period, unitId: l.unit_id });
+    return event('LeaseRenewed', l, { period });
+  }
+  // Every due period of one wallet, earliest paid_until first, across its leases (I14). Inside the caller's transaction.
+  function settleWallet(walletId, t) {
+    const events = [];
+    for (let l; (l = q.dueOfWallet.get(walletId, t));) events.push(settleOne(l));
+    return events;
+  }
 
   const api = {
     currency: CURRENCY, periodMs, maxLeases, welcome,
@@ -201,9 +236,10 @@ export function createKarma(raw, { welcome = 2000, periodMs = 30 * DAY, maxLease
      * Rents a free unit for the office and pays the first period. Returns { lease, replayed, event }.
      * 402 when the Karma is not enough (extra: { missing, balance, price }); 409 when the unit is taken or the limit reached.
      */
-    rent({ officeId, unitId, tenantName: name, robot, idempotencyKey, actor }) {
+    rent({ officeId, unitId, tenantName: name, robot, rentKarma, idempotencyKey, actor }) {
       if (!['orchestrator', 'visitor'].includes(actor)) throw new KarmaError(403, 'Operazione non consentita.');
       if (!Number.isSafeInteger(unitId) || unitId < 1) throw bad('Scegli un’unità del catalogo.');
+      if (!Number.isSafeInteger(rentKarma) || rentKarma < 1) throw bad('Indica l’affitto in Karma che hai visto nel catalogo (un numero intero).');
       const tenant = tenantName(name);
       if (!ROBOT_MODELS.includes(robot)) throw bad(`Scegli il robot: ${ROBOT_MODELS.join(', ')}.`);
       if (!validIdemKey(idempotencyKey)) throw bad('Serve una chiave di idempotenza: da 8 a 80 tra lettere, numeri e _ . : -');
@@ -211,52 +247,67 @@ export function createKarma(raw, { welcome = 2000, periodMs = 30 * DAY, maxLease
       return tx(() => {
         const seen = q.leaseByKey.get(key);
         if (seen) {
-          if (seen.unit_id !== unitId || seen.tenant_name !== tenant || seen.robot !== robot) throw conflict('Questa chiave è già stata usata per un’altra richiesta. Usa una chiave nuova.');
-          return { lease: leaseView(q.lease.get(seen.id)), replayed: true, event: null };
+          if (seen.unit_id !== unitId || seen.tenant_name !== tenant || seen.robot !== robot || seen.rent_karma !== rentKarma)
+            throw conflict('Questa chiave è già stata usata per un’altra richiesta. Usa una chiave nuova.');
+          return { lease: leaseView(q.lease.get(seen.id)), replayed: true, event: null, events: [] };
         }
         const w = walletOf(officeId);
+        const events = settleWallet(w.id, now());                         // old debts first (I14)
         const u = q.unit.get(unitId);
         if (!u) throw notFound('Unità non trovata.');
         if (u.status !== 'libero' || u.lease_id !== null) throw conflict('Questa unità non è più libera. Scegline un’altra.');
+        if (u.rent_karma !== rentKarma) throw conflict(`Il prezzo è cambiato: ora l’affitto è di ${u.rent_karma} Karma. Controlla e riprova.`, { price: u.rent_karma });
         const live = q.liveOf.get(officeId).n;
         if (live >= maxLeases) throw conflict(`Il tuo ufficio ha già ${live} spazi in affitto: è il massimo. Disdici un contratto per prenderne un altro.`);
-        if (w.balance < u.rent_karma) {
-          const missing = u.rent_karma - w.balance;
-          throw new KarmaError(402, `Karma insufficienti: servono ${u.rent_karma} Karma, ne hai ${w.balance}. Ne mancano ${missing}.`, { missing, balance: w.balance, price: u.rent_karma });
+        const balance = q.walletById.get(w.id).balance;
+        if (balance < u.rent_karma) {
+          const missing = u.rent_karma - balance;
+          throw new KarmaError(402, `Karma insufficienti: servono ${u.rent_karma} Karma, ne hai ${balance}. Ne mancano ${missing}.`, { missing, balance, price: u.rent_karma });
         }
         const t = now();
         const r = q.insLease.run(u.id, u.building_id, u.label, officeId, w.id, tenant, robot, u.rent_karma, periodMs, t, t, key, actor);
         const id = Number(r.lastInsertRowid);
         post({ from: w.id, to: system(TREASURY).id, amount: u.rent_karma, kind: 'rent', idemKey: `rent:${id}:1`, actor, leaseId: id, period: 1, unitId: u.id });
-        const l = q.lease.get(id);
-        return { lease: leaseView(l), replayed: false, event: event('LeaseStarted', l) };
+        const l = q.lease.get(id), started = event('LeaseStarted', l);
+        return { lease: leaseView(l), replayed: false, event: started, events: [...events, started] };
       });
     },
 
-    /** The tenant gives notice: no refund, no more renewals, the unit stays theirs until paid_until. */
+    /**
+     * The tenant gives notice: no refund, no more renewals, the unit stays theirs until paid_until. Due periods are
+     * settled first (I14): a period already started is charged, or, without the Karma for it, the lease ends 'unpaid'
+     * and the answer is that ended lease.
+     */
     cancel({ officeId, leaseId }) {
       return tx(() => {
-        const l = Number.isSafeInteger(leaseId) ? q.lease.get(leaseId) : null;
-        if (!l || l.office_id !== officeId) throw notFound('Contratto non trovato.');
-        if (l.state === 'ended') throw conflict('Questo contratto è già chiuso.');
-        if (l.state === 'ending') return { lease: leaseView(l), replayed: true, event: null };
+        const first = Number.isSafeInteger(leaseId) ? q.lease.get(leaseId) : null;
+        if (!first || first.office_id !== officeId) throw notFound('Contratto non trovato.');
+        if (first.state === 'ended') throw conflict('Questo contratto è già chiuso.');
+        const events = settleWallet(first.wallet_id, now());
+        const l = q.lease.get(first.id);
+        if (l.state !== 'active') return { lease: leaseView(l), replayed: l.state === 'ending' && first.state === 'ending', event: null, events };
         if (q.setState.run('ending', null, null, l.id, 'active').changes !== 1) throw conflict('Il contratto è appena cambiato: ricarica e riprova.');
-        return { lease: leaseView(q.lease.get(l.id)), replayed: false, event: event('LeaseEnding', l) };
+        const ending = event('LeaseEnding', l);
+        return { lease: leaseView(q.lease.get(l.id)), replayed: false, event: ending, events: [...events, ending] };
       });
     },
 
     /** An admin ends a live lease at once. The unused paid time goes back to the office (I12). */
     adminEnd(leaseId) {
       return tx(() => {
-        const l = Number.isSafeInteger(leaseId) ? q.lease.get(leaseId) : null;
-        if (!l) throw notFound('Contratto non trovato.');
-        if (l.state === 'ended') throw conflict('Questo contratto è già chiuso.');
-        const t = now(), left = Math.max(0, Math.min(l.period_ms, l.paid_until - t));
+        const first = Number.isSafeInteger(leaseId) ? q.lease.get(leaseId) : null;
+        if (!first) throw notFound('Contratto non trovato.');
+        if (first.state === 'ended') throw conflict('Questo contratto è già chiuso.');
+        // Started periods are charged first (I14); if that ends the lease, there is nothing left to pay back.
+        const events = settleWallet(first.wallet_id, now()), l = q.lease.get(first.id);
+        if (l.state === 'ended') return { lease: adminLease(l), refund: 0, event: null, events };
+        const t = leaseNow(l, now()), left = Math.max(0, Math.min(l.period_ms, l.paid_until - t));
         const refund = Number(BigInt(l.rent_karma) * BigInt(left) / BigInt(l.period_ms));   // exact, rounded down
         if (refund > 0) post({ from: system(TREASURY).id, to: l.wallet_id, amount: refund, kind: 'refund', idemKey: `refund:${l.id}`, actor: 'admin',
           leaseId: l.id, unitId: l.unit_id, note: 'Tempo non goduto: contratto chiuso dall’amministrazione' });
         end(l, 'admin', t);
-        return { lease: adminLease(q.lease.get(l.id)), refund, event: event('LeaseEnded', l, { reason: 'admin', refund }) };
+        const ended = event('LeaseEnded', l, { reason: 'admin', refund });
+        return { lease: adminLease(q.lease.get(l.id)), refund, event: ended, events: [...events, ended] };
       });
     },
 
@@ -265,25 +316,19 @@ export function createKarma(raw, { welcome = 2000, periodMs = 30 * DAY, maxLease
      * Returns the events to send to the offices (LeaseRenewed, LeaseEnded).
      */
     renewDue() {
-      const events = [], t = now();
-      for (const { id } of q.due.all(t, RENEW_BATCH)) {
-        for (;;) {
-          const e = tx(() => {
-            const l = q.lease.get(id);
-            if (!l || l.state === 'ended' || l.paid_until > t) return null;
-            if (l.state === 'ending') { end(l, 'cancelled', l.paid_until); return event('LeaseEnded', l, { reason: 'cancelled' }); }
-            const w = q.walletById.get(l.wallet_id);
-            if (w.balance < l.rent_karma) { end(l, 'unpaid', l.paid_until); return event('LeaseEnded', l, { reason: 'unpaid', missing: l.rent_karma - w.balance }); }
-            const period = l.periods_paid + 1;
-            post({ from: l.wallet_id, to: system(TREASURY).id, amount: l.rent_karma, kind: 'rent', idemKey: `rent:${l.id}:${period}`, actor: 'system', leaseId: l.id, period, unitId: l.unit_id });
-            return event('LeaseRenewed', l, { period });
-          });
-          if (!e) break;
-          events.push(e);
-          if (e.type === 'LeaseEnded') break;
+      const events = [], t = now(), failed = new Set();
+      for (;;) {
+        // The earliest due period of all; asking for one more row than the failures skipped finds one not skipped.
+        const next = q.due.all(t, failed.size + 1).find(r => !failed.has(r.id));
+        if (!next) return events;
+        try {
+          const e = tx(() => { const l = q.lease.get(next.id); return l && l.state !== 'ended' && l.paid_until <= t ? settleOne(l) : null; });
+          if (e) events.push(e);
+        } catch (err) {
+          failed.add(next.id);
+          log.error(`[karma] rinnovo del contratto ${next.id} non riuscito, riprovo al prossimo giro: ${err.message}`);
         }
       }
-      return events;
     },
 
     leasesOf: officeId => q.leasesOf.all(officeId).map(leaseView),

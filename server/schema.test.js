@@ -54,7 +54,7 @@ test('a database from the old main schema upgrades in place, keeping sessions, c
   const cat = createCatalog(db.raw);
   assert.ok(cat.createUnit({ buildingId: 'osm:w1', floor: 0, label: 'N2', kind: 'negozio', areaM2: 10 }).id > 12);
   const karma = createKarma(db.raw);
-  const { lease } = karma.rent({ officeId: 'sessione-di-prova-0001', unitId: 5, tenantName: 'Caffè Luna', robot: 'orbita', idempotencyKey: 'first-rent-1', actor: 'visitor' });
+  const { lease } = karma.rent({ officeId: 'sessione-di-prova-0001', unitId: 5, tenantName: 'Caffè Luna', robot: 'orbita', rentKarma: 510, idempotencyKey: 'first-rent-1', actor: 'visitor' });
   assert.equal(lease.rentKarma, 510);
   assert.equal(karma.walletOf('sessione-di-prova-0001').balance, 2000 - 510);
   assert.deepEqual(karma.audit(), []);
@@ -87,4 +87,18 @@ test('a database newer than this server is refused, and a failed step leaves the
   assert.equal(old.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE name = 'units_new'").get().n, 0);
   assert.equal(old.prepare("SELECT COUNT(*) AS n FROM sqlite_schema WHERE name = 'units_floor_ins'").get().n, 1);   // old triggers back
   assert.equal(old.prepare('PRAGMA foreign_keys').get().foreign_keys, 1);
+});
+
+test('F: the upgrade keeps the id counter of units, so the id of a unit deleted before it is never given again', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'schema-')), 'seq.sqlite');
+  const old = new DatabaseSync(file);
+  old.exec(OLD);
+  old.exec(`INSERT INTO buildings (id, city, name, address, floors) VALUES ('osm:w1', 'milan', 'P', 'V', 2);
+    INSERT INTO units (id, building_id, floor, label, kind, area_m2, price_cents, status, updated_at) VALUES (3, 'osm:w1', 0, 'A', 'ufficio', 50, 1, 'libero', 1);
+    INSERT INTO units (id, building_id, floor, label, kind, area_m2, price_cents, status, updated_at) VALUES (20, 'osm:w1', 0, 'B', 'ufficio', 50, 1, 'libero', 1);
+    DELETE FROM units WHERE id = 20;`);
+  old.close();
+  const db = openDb(file);
+  assert.equal(createCatalog(db.raw).createUnit({ buildingId: 'osm:w1', floor: 1, label: 'C', kind: 'ufficio', areaM2: 10 }).id, 21);
+  db.close();
 });

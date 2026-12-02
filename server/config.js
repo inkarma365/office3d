@@ -20,7 +20,7 @@ export function config(env = process.env) {
   // Karma settings are whole numbers; a wrong value stops the start instead of turning into a surprise.
   const int = (k, d, min, max) => {
     if (env[k] === undefined || env[k] === '') return d;
-    const v = Number(env[k]);
+    const v = /^\d+$/.test(env[k]) ? Number(env[k]) : NaN;          // plain digits only: no spaces, signs, dots or exponents
     if (!Number.isSafeInteger(v) || v < min || v > max) throw new Error(`${k}: serve un numero intero tra ${min} e ${max}.`);
     return v;
   };
