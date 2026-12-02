@@ -144,6 +144,8 @@ function catRefreshAll() {
   if (catState.status === 'ready') catRefetch();
   if (catSession && catState.karma.status !== 'idle') catKarmaLoad();
 }
+// Several messages can come in a row (settling old debts, then the rent): one refresh after the last is enough.
+function catRefreshSoon() { clearTimeout(catState.soon); catState.soon = setTimeout(catRefreshAll, 150); }
 // Each toast is said once, even when our own answer and the Karma message both arrive.
 function catSay(key, text) { if (catState.said.has(key)) return; catState.said.add(key); toast(text); }
 const catWhere = l => `${l.unitLabel}${l.buildingName ? ' in ' + l.buildingName : ''}`;
@@ -160,7 +162,7 @@ function catKarmaMessage(ev) {
       : 'Il contratto è finito, come avevi chiesto.';
     catSay(id, `${catWhere(l)}: ${why}`);
   } else return;
-  catRefreshAll();
+  catRefreshSoon();
 }
 
 // ---- The rent dialog and the cancel question: one <dialog>, filled by catDialog* ----
@@ -183,7 +185,7 @@ function catRentOpen(buildingId, unitId) {
   const b = catState.data.buildings.find(x => x.id === buildingId), u = b && b.units.find(x => x.id === unitId);
   if (!u || u.status !== 'libero') return;
   // The key and the price are fixed now, once: every retry of this dialog sends the same ones.
-  const d = catState.rent = { mode: 'rent', unitId, price: u.rentKarma, key: crypto.randomUUID(), busy: false };
+  const d = catState.rent = { mode: 'rent', unitId, price: u.rentKarma, key: crypto.randomUUID(), sent: null, busy: false };
   const bal = catState.karma.data && catState.karma.data.balance, days = catState.data.rentPeriodDays;
   $('#rent-dlg').innerHTML = `<form class="rent-form" novalidate><h2>Affitta ${esc(u.label)}</h2>
     <p>${esc(b.name)} · ${catKind[u.kind] || esc(u.kind)} · ${u.areaM2} m²</p>
@@ -219,6 +221,9 @@ async function catRentSubmit() {
   const d = catState.rent; if (!d || d.busy || d.mode !== 'rent') return;
   const name = $('#rent-name').value.trim(), robot = ($('#rent-dlg input[name="rent-robot"]:checked') || {}).value;
   if (!catNameOk(name)) return;
+  // The key belongs to one set of details: an identical retry keeps it, a changed name or robot gets a new one.
+  if (d.sent && (d.sent.name !== name || d.sent.robot !== robot)) d.key = crypto.randomUUID();
+  d.sent = { name, robot };
   catBusy(d, true); catDialogError('');
   const r = await catPost('rent', { unitId: d.unitId, tenantName: name, robot, idempotencyKey: d.key, rentKarma: d.price });
   const mine = catState.rent === d;   // false if the visitor closed the dialog meanwhile
@@ -227,14 +232,18 @@ async function catRentSubmit() {
     if (mine) catDialogClose();
     catKarmaUse(b.lease, b.balance);
     if (b.lease) catSay('LeaseStarted:' + b.lease.id, `Hai affittato ${catWhere(b.lease)}.`);
-    catRefetch(); return;
+    catRefreshAll(); return;   // the answer may have settled older debts too: read both again
   }
   if (r.status === 402) {
     if (catState.karma.data && typeof b.balance === 'number') { catState.karma.data.balance = b.balance; catKarmaRender(); }
     if (mine) catDialogError(typeof b.missing === 'number' ? `Non hai abbastanza Karma: ne mancano ${catNum(b.missing)}.` : catFail(402, b));
   } else if (r.status === 409) {
-    const data = await catRefetch(), unit = data && data.buildings.flatMap(x => x.units).find(x => x.id === d.unitId);
-    // The price changed, or somebody else took the unit: the dialog would show something that is no longer true, so close it.
+    const [data] = await Promise.all([catRefetch(), catKarmaLoad()]);
+    const unit = data && data.buildings.flatMap(x => x.units).find(x => x.id === d.unitId), kd = catState.karma.data;
+    const own = kd && kd.leases.find(l => l.unitId === d.unitId && (l.state === 'active' || l.state === 'ending'));
+    // The price changed, or the unit is no longer free (maybe our own first request got through): the dialog would
+    // say something untrue, so close it. Only a still-free unit (the lease limit) keeps it open with the server's words.
+    if (mine && typeof b.price !== 'number' && own) { catDialogClose(); toast(`${catWhere(own)} è già tuo: l’affitto era già partito.`); return; }
     if (mine && (typeof b.price === 'number' || !unit || unit.status !== 'libero')) { catDialogClose(); toast(catFail(409, b)); return; }
     if (mine) catDialogError(catFail(409, b));
   } else if (mine) catDialogError(catFail(r.status, b));
@@ -248,8 +257,14 @@ async function catCancelSubmit() {
   if (r.status === 200) {
     if (mine) catDialogClose();
     catKarmaUse(b.lease, undefined);
-    if (b.lease) catSay('LeaseEnding:' + b.lease.id, `Disdetta registrata: ${catWhere(b.lease)} resta tuo fino al ${catDate(b.lease.paidUntil)}.`);
-    catRefetch(); return;
+    // The paid time may already be over: then the contract ends now and the space is free, not "kept until a date".
+    if (b.lease && b.lease.state === 'ended') catSay('LeaseEnded:' + b.lease.id, `${catWhere(b.lease)}: il contratto è finito e lo spazio è di nuovo libero.`);
+    else if (b.lease) catSay('LeaseEnding:' + b.lease.id, `Disdetta registrata: ${catWhere(b.lease)} resta tuo fino al ${catDate(b.lease.paidUntil)}.`);
+    catRefreshAll(); return;
+  }
+  if (r.status === 409) {   // the lease was already over: say what the server says and show the real state
+    if (mine) catDialogClose();
+    toast(catFail(409, b)); catRefreshAll(); return;
   }
   if (mine) { catDialogError(catFail(r.status, b)); catBusy(d, false); }
 }
