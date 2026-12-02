@@ -66,6 +66,18 @@ function onDelegatedEvent(e, s, boss, replay) {
   setModeLine();
 }
 
+// A note between two agents: the sender turns to the receiver for a moment and says the subject in the small chat bubble
+// (the one the café counter uses). It costs nothing per frame: one bubble, one timer. Never when replaying old events.
+const MAIL_TURN_MS = 2500;
+function sayMail(who, e) {
+  const to = e.toSession && live.byId.get(e.toSession);
+  say(who, 'chat', to ? to.name : '', e.subject || '');
+  if (!to || to.floor !== who.floor || !who.g || !to.g || who.path.length) return;
+  const yaw = Math.atan2(to.g.position.x - who.g.position.x, to.g.position.z - who.g.position.z);
+  who.chatYaw = yaw;
+  setTimeout(() => { if (who.chatYaw === yaw) who.chatYaw = null; }, MAIL_TURN_MS);
+}
+
 function onLiveEvent(e, replay) {
   if (!replay) logEvents([e]);
   if (e.replacesSessionId) evict(e.replacesSessionId);
@@ -148,6 +160,11 @@ function onLiveEvent(e, replay) {
       if (replay) { removeAgent(who); a.subs.delete(e.agentId); } else if (!who.awaitingReview && !who.exiting) queueReview(a, who); break;
     case 'PermissionResolved': emit(who, 'PermissionResolved', e.message, e.at); applyStatus(who, 'thinking', e.message);
       if (!replay) toast(`${e.message.startsWith('Allowed') ? 'Consentito' : 'Rifiutato'}: ${who.name} ${e.message.startsWith('Allowed') ? 'può andare avanti' : 'troverà un’altra strada'}`); break;
+    // Agents helping each other. The activity text comes from the server (names, file base name only); none of this waits for the
+    // client, so no toast, no chime, no "ti aspetta": a blocked agent just thinks at its desk until its next tool call.
+    case 'CoordinationMail': emit(who, 'CoordinationMail', e.message || 'Scrive a un collega', e.at); setState(who, who.state, e.activity || who.activity);
+      if (!replay) sayMail(who, e); break;
+    case 'CoordinationConflict': emit(who, 'CoordinationConflict', e.message || 'Aspetta un collega', e.at); applyStatus(who, 'thinking', e.activity || 'Aspetta un collega'); break;
     case 'PreCompact': emit(a, 'PreCompact', 'Riordina gli appunti', e.at); applyStatus(a, 'working', 'Riordina gli appunti'); place(a, spotOfType(a, ['coffee']) || a.ws, true); break;
   }
   setModeLine();

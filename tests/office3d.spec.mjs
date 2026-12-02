@@ -94,6 +94,31 @@ test('the orchestrator moves the team: a prompt, a tool, a helper, a finished jo
   await expect(page.locator('#d-sub')).toContainText('Marketing');
 });
 
+test('agents write to each other and wait for a file without asking the client for anything', async ({ page, office }) => {
+  const o = await office.newOffice('Gestionale Verdi');
+  await page.goto(o.url);
+  await expect.poll(() => robotNames(page), { timeout: 15_000 }).toEqual(TEAM);
+  const state = name => page.evaluate(n => { const a = window.agentOffice.agents.find(x => x.name === n && x.kind === 'main'); return a && [a.state, a.activity]; }, name);
+  await office.hook(o, { hook_event_name: 'UserPromptSubmit', session_id: 'sara', prompt: 'Analisi dei concorrenti' });
+  await office.hook(o, { hook_event_name: 'UserPromptSubmit', session_id: 'luca', prompt: 'Pagina dei prezzi' });
+  await expect.poll(() => state('Luca')).toEqual(['thinking', 'Pagina dei prezzi']);
+  // A note: the sender's activity names the receiver, its status stays, the feed says what it wrote. Markup stays text.
+  await office.hook(o, { hook_event_name: 'CoordinationMail', session_id: 'sara', to_session: 'luca', subject: '<b>Ti passo</b> i prezzi' });
+  await expect.poll(() => state('Sara')).toEqual(['thinking', 'Scrive a Luca']);
+  await expect(page.locator('#feed li').first().locator('.what')).toHaveText('Scrive a Luca: <b>Ti passo</b> i prezzi');
+  expect(await page.locator('#feed li b').count()).toBe(0);
+  // A file held by a colleague: Luca waits for Sara, shows only the file name, and nothing asks the client to come.
+  const toasts = await page.locator('#toasts .toast').count();
+  await office.hook(o, { hook_event_name: 'CoordinationConflict', session_id: 'luca', file: '/home/dev/segreto/prezzi.html', holder_session: 'sara' });
+  await expect.poll(() => state('Luca')).toEqual(['thinking', 'Aspetta: prezzi.html è occupato da Sara']);
+  await expect(page.locator('#feed li').first().locator('.what')).not.toContainText('segreto');
+  expect(await page.locator('#toasts .toast').count()).toBe(toasts);
+  await expect(page.locator('#wait-count')).toBeHidden();
+  // Its next tool call clears the wait, like any other state.
+  await office.hook(o, { hook_event_name: 'PreToolUse', session_id: 'luca', tool_name: 'Read', tool_input: { file_path: '/x/listino.md' } });
+  await expect.poll(() => state('Luca')).toEqual(['working', 'Legge /x/listino.md']);
+});
+
 test('an office without its key stays closed', async ({ page, office }) => {
   const o = await office.newOffice();
   await page.goto(`${office.url}/s/${o.id}`);

@@ -12,6 +12,8 @@ const ID = /^[A-Za-z0-9:._-]{1,120}$/;
 // What a tool call looks like to a client: "Scrive preventivo.pdf", not "Write preventivo.pdf" (same words as web/js/events.js).
 const TOOL_VERBS = { Read: 'Legge', Write: 'Scrive', Edit: 'Modifica', MultiEdit: 'Modifica', NotebookEdit: 'Modifica', Bash: 'Esegue', Grep: 'Cerca',
   Glob: 'Cerca file', WebSearch: 'Cerca sul web', WebFetch: 'Consulta', Task: 'Delega', Agent: 'Delega', TodoWrite: 'Aggiorna la lista', Skill: 'Usa' };
+const SUBJECT_CHARS = 80;
+const baseName = f => clip(String(f ?? '').split(/[\\/]/).filter(Boolean).pop() || '', 60);   // a client sees a file name, never a path
 const doing = (tool, summary) => `${TOOL_VERBS[tool] || tool || ''}${summary ? ' ' + summary : ''}`.trim();
 
 const cleanMessages = list => Array.isArray(list)
@@ -54,6 +56,12 @@ export class Store {
     const member = this.team.get(String(p.office_member || '')) || this.team.get(s.id);
     if (member) Object.assign(s, { member: member.id, name: member.name, role: member.role, color: member.color, look: member.look || null });
     else if (typeof p.office_name === 'string' && p.office_name.trim()) { s.name = clip(p.office_name, 28); if (typeof p.office_role === 'string') s.role = clip(p.office_role, 60); }
+  }
+
+  // A colleague named in a coordination event. Only this office's own sessions count: an id from anywhere else is no one.
+  peerName(id) {
+    const peer = typeof id === 'string' && ID.test(id) ? this.sessions.get(id) : null;
+    return peer ? { id: peer.id, name: peer.name || 'un collega' } : null;
   }
 
   sessionView(s) {
@@ -152,6 +160,16 @@ export class Store {
       case 'Stop': s.status = 'done'; s.activity = activity || (s.merged ? 'Finito · consegnato' : 'Finito'); s.tool = null; break;
       case 'SubagentStart': if (sub) { sub.status = 'thinking'; sub.activity = activity || 'Inizia'; } break;
       case 'SubagentStop': if (sub) { sub.status = 'done'; sub.activity = 'Ha riferito'; e.message = clip(p.last_assistant_message, 160); delete s.subagents[e.agentId]; this.stoppedSubs.set(`${sid}\n${e.agentId}`, now); } break;
+      case 'CoordinationMail': {          // a note between two agents: the sender's status stays as it is
+        const to = this.peerName(p.to_session);
+        e.toSession = to ? to.id : null; e.subject = clip(p.subject, SUBJECT_CHARS);
+        e.activity = activity || `Scrive a ${to ? to.name : 'un collega'}`; e.message = e.subject ? `${e.activity}: ${e.subject}` : e.activity;
+        target.activity = e.activity; break; }
+      case 'CoordinationConflict': {      // blocked by another agent's file claim: it waits for a colleague, not for the client
+        const holder = this.peerName(p.holder_session);
+        e.file = baseName(p.file); e.holderSession = holder ? holder.id : null;
+        e.activity = activity || `Aspetta: ${e.file || 'un file'} è occupato da ${holder ? holder.name : 'un collega'}`; e.message = e.activity;
+        target.status = 'thinking'; target.activity = e.activity; target.tool = null; break; }
       case 'PreCompact': s.status = 'working'; s.activity = 'Riordina gli appunti'; break;
       case 'SessionEnd': e.reason = clip(p.reason, 80); this.ended.add(sid); this.sessions.delete(sid); this.pendingTasks.delete(sid); break;
       default: return null;

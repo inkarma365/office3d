@@ -49,7 +49,7 @@ function reshape(p, name, extra = {}) {
 }
 
 const CLAUDE_EVENTS = new Set(['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse', 'PostToolUseFailure',
-  'PermissionRequest', 'Notification', 'Stop', 'SubagentStart', 'SubagentStop', 'PreCompact']);
+  'PermissionRequest', 'Notification', 'Stop', 'SubagentStart', 'SubagentStop', 'PreCompact', 'CoordinationMail', 'CoordinationConflict']);
 const claudeLike = (p, renames = {}) => {
   const n = p.hook_event_name;
   return reshape(p, n in renames ? renames[n] : CLAUDE_EVENTS.has(n) ? n : null);
@@ -161,6 +161,9 @@ function antigravity(p) {
 export function normalize(agent, payload, event) {
   const out = (ADAPTERS[agent] || claudeLike)(payload || {}, event);
   if (!out || !out.session_id) return null;
-  if (agent !== 'claude-code') out.session_id = `${agent}:${out.session_id}`;   // no collisions between tools
+  if (agent !== 'claude-code') {
+    out.session_id = `${agent}:${out.session_id}`;   // no collisions between tools
+    for (const k of ['to_session', 'holder_session']) if (typeof out[k] === 'string') out[k] = `${agent}:${out[k]}`;   // colleagues named by the same tool
+  }
   return out;
 }

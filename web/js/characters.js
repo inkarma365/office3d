@@ -463,7 +463,8 @@ const stamp = e => e.at ? wallClock(e.at) : clock(e.t);
 const HOOK_WORDS = { SessionStart: 'Arrivato', SessionFound: 'Arrivato', SessionEnd: 'Uscito', UserPromptSubmit: 'Nuovo compito', PreToolUse: 'Inizia',
   PostToolUse: 'Fatto', PostToolUseFailure: 'Intoppo', PermissionRequest: 'Chiede il permesso', PermissionResolved: 'Risposta', Notification: 'Ti aspetta',
   Stop: 'Finito', SubagentStart: 'Arriva un aiutante', SubagentStop: 'L’aiutante riferisce', PreCompact: 'Riordina', GoingInCircles: 'Gira a vuoto',
-  SameFile: 'Stesso file', Merged: 'Consegnato', Unstuck: 'Sbloccato', Passed: 'Riuscito' };
+  SameFile: 'Stesso file', Merged: 'Consegnato', Unstuck: 'Sbloccato', Passed: 'Riuscito',
+  CoordinationMail: 'Scrive a un collega', CoordinationConflict: 'Aspetta un collega' };
 const hookTag = (hook, warn) => `<code class="hook${warn ? ' warn' : ''}" title="${esc(HOOK_WORDS[hook] || hook)}">${esc(HOOK_WORDS[hook] || hook)}</code>`;
 function emit(a, hook, detail, at) {
   const e = { t: simTime, at, hook, detail, a };

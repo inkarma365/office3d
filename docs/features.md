@@ -202,6 +202,9 @@ X-Office-Token: <token orchestratore>
 
 - `session_id` uguale all'id di un membro (`giulio`, `sara`…) muove quel robot. Si può anche usare `office_member: "sara"`.
 - Eventi: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse` e `PostToolUseFailure`, `SubagentStart` e `SubagentStop`, `Notification` (con `notification_type: "client_input"` il robot aspetta il cliente), `Stop`, `SessionEnd`.
+- `CoordinationMail`: `session_id` scrive a `to_session` e dice l'oggetto in `subject` (80 caratteri al massimo). Il robot si gira verso il collega e mostra l'oggetto per un attimo. Il suo stato non cambia.
+- `CoordinationConflict`: `session_id` (e `agent_id` per un aiutante) non può usare il `file`, perché lo tiene `holder_session`. Il robot legge «Aspetta: file è occupato da Nome». Non avvisa il cliente e non suona. Il suo prossimo strumento toglie l'attesa.
+- `to_session` e `holder_session` valgono solo dentro lo stesso ufficio. Se l'id manca o non è di questo ufficio, l'evento è accettato senza destinatario. Si vede solo il nome del file, mai il percorso.
 - Campi in più: `office_activity`, `office_title`, `office_messages`, `office_context`, `t3_thread`, `delegated_by`, e `office_name` / `office_role` per chi è fuori dalla squadra.
 - Per provare: `node scripts/simulate.mjs <url dell'hook> <token>`.
 
