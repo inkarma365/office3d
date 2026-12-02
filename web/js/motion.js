@@ -267,7 +267,23 @@ function updateAgent(a, dt, sdt) {
   if (!a.path.length && a.spot && a.spot.chair && a.floor === curFloor) a.spot.chair.rotation.y = a.yaw;
   const targetAppear = a.leaving ? 0 : 1; a.appear += (targetAppear - a.appear) * (1 - Math.exp(-sdt * 6));
   g.scale.setScalar(a.scale * Math.max(.001, a.appear));
-  a.animT += sdt; const t = a.animT; const moving = a.path.length > 0;
+  a.animT += sdt; const moving = a.path.length > 0;
+  // What the office reads from a robot (coffee timer, nod timer, the desk screen it flashes, tag, approval) runs for every robot on every floor.
+  const now = performance.now();
+  if (!moving && a.spot && a.spot.type === 'coffee' && !a.onRoof) a.coffeeUntil = now + COFFEE_MS;
+  if (a.chat && a.chat !== 'talk' && !moving && !reduced && a.nodT != null && a.nodT < 1.2) a.nodT += sdt;
+  if (a.state === 'waiting' && a.spot && a.spot.screen && !a.gone && a.floor === curFloor) a.spot.screen.color.set(Math.sin(now / 200) > 0 ? STATUS.waiting.hex : sceneT.screenOff);
+  // On the roof, hide tags of people working below the deck. In VR the tags are the only way to read status, so show them.
+  a.label.visible = (showLabels || renderer.xr.isPresenting) && (a.onRoof || viewMode !== 'roof');
+  if (a.approval && !a.approval.live && simTime > a.approval.deadline) a.approval.resolve('auto');
+  // The look (pose, limbs, face, lights) is only worth its work while the robot is drawn. It restarts from where the pose should be, not from an old one.
+  if (!g.visible) { a.lookStale = true; return; }
+  const snap = !!a.lookStale; a.lookStale = false;
+  animateLook(a, dt, sdt, swivel, moving, snap);
+}
+// The pose and the small lights of a robot that is on screen. `snap` is true on the first frame after it was hidden: the smoothed values jump to where they would have settled.
+function animateLook(a, dt, sdt, swivel, moving, snap) {
+  const t = a.animT, now = performance.now();
   let bob = 0, l = 0, r = 0, rz = 0, lz = 0, ls = 1, rs = 1, le = ELBOW_REST, re = ELBOW_REST, tilt = 0, lean = 0;
   const pose = animationPose(a, moving), carrying = moving && !a.onRoof;
   const onLaptop = !moving && a.busy && !!a.spot && !!a.spot.laptop;
@@ -310,8 +326,6 @@ function updateAgent(a, dt, sdt) {
     if (!onLaptop) lean = LEAN;                             // at a desk: lean in over the keyboard
   }
   // Coffee: picked up at the coffee bar and held for a while after, sipped while idling or thinking; put down to type or read.
-  const now = performance.now();
-  if (!moving && a.spot && a.spot.type === 'coffee' && !a.onRoof) a.coffeeUntil = now + COFFEE_MS;
   const hasCoffee = !!a.coffee && !a.onRoof && now < (a.coffeeUntil || 0);
   const holdsCup = hasCoffee && !['type', 'read', 'raise', 'frazzled', 'pace', 'shoot', 'cheer', 'dance', 'arcade', 'play'].includes(pose);
   // Hands busy: set the cup down on the table (or the seat) and pick it up again after.
@@ -324,7 +338,7 @@ function updateAgent(a, dt, sdt) {
   if (holdsCup) { l = moving ? -.5 + Math.sin(t * 9) * .08 : -.45; le = -1.1; }   // forearm up, the cup in front
   if (a.chat && !moving && !reduced) {                         // chatting at the counter: the speaker talks with a hand, the others nod along
     if (a.chat === 'talk') { r = -1.3 + Math.sin(t * 5) * .3; rz = .2 + Math.sin(t * 2.5) * .25; re = -.9; tilt += Math.sin(t * 6) * .06; bob += Math.abs(Math.sin(t * 6)) * .012; }
-    else if (a.nodT != null && a.nodT < 1.2) { a.nodT += sdt; tilt += Math.sin(a.nodT * Math.PI * 2.5) * .14 * (1 - a.nodT / 1.2); }
+    else if (a.nodT != null && a.nodT < 1.2) { tilt += Math.sin(a.nodT * Math.PI * 2.5) * .14 * (1 - a.nodT / 1.2); }
   }
   if (swivel) {
     if (a.restSpot !== a.spot) { a.restSpot = a.spot; a.rest = armrestAt(a, a.spot); }
@@ -360,11 +374,11 @@ function updateAgent(a, dt, sdt) {
   if (pose === 'frazzled' || pose === 'pace') headYaw = Math.sin(t * 4.5) * .3;   // shaking its head
   // Pacing: the body walks back and forth behind its seat while the agent keeps its spot, so the office still knows where it sits.
   const pacing = pose === 'pace', u = t * PACE_RATE;
-  a.paceW = (a.paceW || 0) + ((pacing ? 1 : 0) - (a.paceW || 0)) * (1 - Math.exp(-sdt * 4));
+  a.paceW = (a.paceW || 0) + ((pacing ? 1 : 0) - (a.paceW || 0)) * (snap ? 1 : 1 - Math.exp(-sdt * 4));
   if (a.paceW > .002 || a.rig.position.z) {
     const w = a.paceW < .002 ? 0 : a.paceW;
     a.rig.position.set(Math.sin(u) * PACE_HALF * w, 0, PACE_BACK * w);
-    a.rig.rotation.y = w ? lerpAngle(a.rig.rotation.y, pacing ? (Math.cos(u) > 0 ? 1 : -1) * Math.PI / 2 : 0, 1 - Math.exp(-sdt * 6)) : 0;
+    a.rig.rotation.y = w ? lerpAngle(a.rig.rotation.y, pacing ? (Math.cos(u) > 0 ? 1 : -1) * Math.PI / 2 : 0, snap ? 1 : 1 - Math.exp(-sdt * 6)) : 0;
   }
   // legs swing when walking and point forward when sitting; the body rests on the seat
   const seated = !moving && !pacing && !!a.spot && a.spot.y > 0;
@@ -374,8 +388,8 @@ function updateAgent(a, dt, sdt) {
   else if (pacing) { legL = Math.sin(t * 9) * .5 * Math.abs(Math.cos(u)); legR = -legL; }
   else if (seated) legL = legR = -1.45;
   else if (pose === 'shoot') { const u = a.shootU || 0; if (u > .36 && u < .46) legL = legR = -.35; }
-  a.pelvisY += ((seated ? a.spot.y + .29 : LEG) - a.pelvisY) * (1 - Math.exp(-dt * 10));
-  const k = 1 - Math.exp(-dt * 12);
+  a.pelvisY += ((seated ? a.spot.y + .29 : LEG) - a.pelvisY) * (snap ? 1 : 1 - Math.exp(-dt * 10));
+  const k = snap ? 1 : 1 - Math.exp(-dt * 12);
   const A = a.arms; A.lz ??= 0; A.ls ??= 1; A.rs ??= 1; A.le ??= ELBOW_REST; A.re ??= ELBOW_REST;
   A.l += (l - A.l) * k; A.r += (r - A.r) * k; A.rz += (rz - A.rz) * k; A.lz += (lz - A.lz) * k; A.ls += (ls - A.ls) * k; A.rs += (rs - A.rs) * k;
   A.le += (le - A.le) * k; A.re += (re - A.re) * k;
@@ -400,17 +414,14 @@ function updateAgent(a, dt, sdt) {
   a.beacon.material.color.set(waiting ? STATUS.waiting.hex : LOST);
   if (lost) { a.beacon.rotation.y += dt * 2.5; a.beacon.position.y = a.beaconY + Math.sin(performance.now() / 300) * .05; }
   if (waiting) { const p = performance.now(); a.beacon.rotation.y += dt * 2.5; a.beacon.scale.setScalar(1 + Math.sin(p / 180) * .18); a.beacon.position.y = a.beaconY + Math.sin(p / 300) * .05;
-    const flash = Math.sin(p / 200) > 0 ? STATUS.waiting.hex : sceneT.screenOff; a.lapScreen.color.set(flash);
-    if (a.spot && a.spot.screen && !a.gone && a.floor === curFloor) a.spot.screen.color.set(flash); }
+    const flash = Math.sin(p / 200) > 0 ? STATUS.waiting.hex : sceneT.screenOff; a.lapScreen.color.set(flash); }
   a.lightMat.color.set(waiting && Math.sin(performance.now() / 140) < 0 ? '#5A4420' : STATUS[a.state].hex);
   if (a.antennaMat) a.antennaMat.color.set(STATUS[a.state].hex);
   a.blinkIn -= dt; if (a.blinkIn <= 0) { a.blink = .13; a.blinkIn = rand(2.2, 5); } a.blink = Math.max(0, a.blink - dt);
-  a.faceT += dt; if (g.visible && a.faceT > 1 / 12) { a.faceT = 0; drawFace(a); }   // 12 fps is plenty for a face and light on phones/VR
+  if (snap) { a.faceT = 1; if (a.labelDirty) drawLabel(a); }   // first frame after a hidden spell: a fresh face and tag, not the old ones
+  a.faceT += dt; if (a.faceT > 1 / 12) { a.faceT = 0; drawFace(a); }   // 12 fps is plenty for a face and light on phones/VR
   a.selRing.visible = a === selected;
   if (a === selected) a.selRing.material.color.set(sceneT.dark ? '#FFFFFF' : '#15212A');
-  // On the roof, hide tags of people working below the deck. In VR the tags are the only way to read status, so show them.
-  a.label.visible = (showLabels || renderer.xr.isPresenting) && (a.onRoof || viewMode !== 'roof');
-  if (a.approval && !a.approval.live && simTime > a.approval.deadline) a.approval.resolve('auto');
 }
 
 /* ---------- camera ---------- */

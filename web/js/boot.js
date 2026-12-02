@@ -80,7 +80,7 @@ function step(dt) {
     lift.l.position.z = -1.8 - .275 - lift.open * .5; lift.r.position.z = -1.8 + .275 + lift.open * .5;
     lift.lamp.color.set(want ? '#59CD90' : '#2A3238'); }
   screenT += dt; if (screensDirty || screenT > .5) { drawScreens(screensDirty); screensDirty = false; screenT = 0; }
-  let n = 0; for (const a of agents) if (a.labelDirty && n < 4) { drawLabel(a); n++; }
+  let n = 0; for (const a of agents) if (a.labelDirty && a.g.visible && n < 4) { drawLabel(a); n++; }   // a hidden robot redraws its tag when it comes back (see animateLook)
   if (!renderer.xr.isPresenting) { keyPan(dt); updateCam(dt); updateShell(); }
   else vrStep();
   uiT += dt;
