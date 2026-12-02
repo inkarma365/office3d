@@ -10,7 +10,8 @@
     "test:e2e": "playwright test",
     "simulate": "node scripts/simulate.mjs",
     "sessions": "node scripts/sessions.mjs",
-    "bake-city": "node scripts/bake-city.mjs"
+    "bake-city": "node scripts/bake-city.mjs",
+    "perf": "node scripts/perf-probe.mjs"
   },
   "engines": {
     "node": ">=22.13"
