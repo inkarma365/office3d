@@ -58,7 +58,7 @@ The pilot knows one complete street: Via Torino, from Piazza del Duomo toward th
 
 The office draws the street as one flat strip (asphalt between lighter pavement edges, vertex colours, one draw call) and `cityBuildings.info(id)` gives `address` and `street`; `cityBuildings.street('via-torino')` gives the line and the buildings in order. **Personalizza → Milano → Guarda Via Torino** looks down the street from above its Duomo end.
 
-`node scripts/demo-street.mjs` writes `server/demo-catalog.json`, a demo listing of the 18 buildings in street order. The addresses and floors come from the tiles; the units, tenants and robots are invented demo data.
+`node scripts/demo-street.mjs` writes `server/demo-catalog.json`, a demo listing of the 18 buildings in street order. The addresses and floors come from the tiles; the units, tenants and robots are invented demo data. A footprint under 40 m² (`osm:w166623702`, 16 m²) is listed as one shop with `floors: 1`, so the catalogue's `floors` can be lower than the levels the office draws (`cityBuildings.info(id).levels`). Two buildings carry the number 15: their names add "primo" or "secondo palazzo dal Duomo". The script fails on a duplicate name, and when fewer than 10 free units cost 2000 Karma or less.
 
 ## Gangnam landmark reconstructions
 
