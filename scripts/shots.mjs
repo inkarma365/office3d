@@ -41,7 +41,9 @@ async function take(out) {
       if (s.then) await page.evaluate(`(${s.then})()`);
       await page.evaluate(async () => { await window.agentOffice.advance(3); });
       await page.evaluate(() => { const { r, scene, camera } = window.__perf.pick(); r.render(scene, camera); });
-      await page.locator('canvas').first().screenshot({ path: path.join(out, s.id + '.png') });
+      // A clip, not an element screenshot: with the clock frozen, Playwright's wait for a still element can time out.
+      const clip = await page.locator('canvas').first().boundingBox();
+      await page.screenshot({ path: path.join(out, s.id + '.png'), clip });
       if (errors.length) console.log(s.id, 'page errors:', errors.join('; '));
       console.log('took', s.id);
       await ctx.close();
