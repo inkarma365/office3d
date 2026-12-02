@@ -84,8 +84,9 @@ button,input{font:inherit;color:inherit}
 .brief{list-style:none;margin:0 0 var(--sp-5);padding:0;display:grid;gap:var(--sp-2);max-width:38em}
 .brief li{position:relative;padding-left:22px;color:var(--ink-2)}
 .brief li::before{content:"";position:absolute;left:2px;top:.55em;width:9px;height:9px;border-radius:2px;background:var(--lit)}
-.figures{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-5);margin:0 0 var(--sp-5);padding:0}
-.figures div{display:flex;align-items:baseline;gap:var(--sp-2)}
+.figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-3) var(--sp-4);margin:0 0 var(--sp-5);padding:0;max-width:38em}
+.figures div{display:flex;flex-direction:column;gap:2px;padding-left:var(--sp-3);border-left:3px solid var(--lit)}
+.figures dt{line-height:1.3}
 .figures dt{order:2;color:var(--muted);font-size:var(--fs-body)}
 .figures dd{order:1;margin:0;font:700 24px/1 var(--font-d);font-variant-numeric:tabular-nums}
 .ways{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
@@ -95,7 +96,7 @@ button,input{font:inherit;color:inherit}
 .btn.primary:hover{background:color-mix(in srgb,var(--accent) 88%,var(--ink))}
 .btn kbd{font:500 12px/1 var(--font-m);padding:3px 6px;border-radius:var(--r-sm);border:1px solid color-mix(in srgb,currentColor 35%,transparent)}
 .shot{margin:0}
-.shot img{display:block;width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:var(--r-lg);background:var(--tower);box-shadow:var(--e-2)}
+.shot img{display:block;width:100%;height:auto;border-radius:var(--r-lg);background:var(--tower);box-shadow:var(--e-2)}
 .shot figcaption{margin-top:var(--sp-2);font-size:var(--fs-caption);color:var(--muted)}
 
 /* ---------- sticky search bar ---------- */
@@ -143,10 +144,11 @@ button,input{font:inherit;color:inherit}
 .block h2 a{color:inherit;text-decoration:none}
 .block h2 a:hover{text-decoration:underline;text-decoration-thickness:2px;text-underline-offset:4px}
 .block header p{margin:0;color:var(--ink-2);text-wrap:pretty}
-.lead{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:var(--sp-5);align-items:end;margin-bottom:var(--sp-4)}
+.lead{display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:var(--sp-5);align-items:start;margin-bottom:var(--sp-4)}
 .lead>header{margin:0}
-.block .pic{margin:0;border-radius:var(--r-md);overflow:hidden;background:var(--panel-3);aspect-ratio:16/9;box-shadow:var(--e-1)}
-.block .pic img{display:block;width:100%;height:100%;object-fit:cover}
+.block .pic{margin:0}
+.block .pic img{display:block;width:100%;height:auto;border-radius:var(--r-md);background:var(--panel-3);box-shadow:var(--e-1)}
+.block .pic figcaption{margin-top:var(--sp-1);font-size:12px;line-height:1.4;color:var(--muted)}
 .voci{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:var(--sp-2);background:transparent}
 .voce{background:var(--panel);border:1px solid var(--line);border-radius:var(--r-md);min-width:0;scroll-margin-top:calc(var(--bar-h) + var(--sp-4))}
 .voce.open{grid-column:1/-1;box-shadow:var(--e-1);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
@@ -167,6 +169,12 @@ button,input{font:inherit;color:inherit}
 .pill.prova{--c:var(--s-think)}
 .pill.nuovo{--c:var(--s-done)}
 .pill.plan{--c:var(--s-wait)}
+.pill.demo{--c:var(--s-work)}
+.legend{display:flex;flex-wrap:wrap;gap:var(--sp-2) var(--sp-5);margin:0 0 var(--sp-6);padding:var(--sp-3) var(--sp-4);border-radius:var(--r-md);background:var(--panel);border:1px solid var(--line);font-size:var(--fs-caption);color:var(--ink-2)}
+.legend div{display:flex;align-items:center;gap:var(--sp-2)}
+.legend dt{flex:none}
+.legend dd{margin:0}
+.more{margin-top:var(--sp-3)}
 .body{padding:0 var(--sp-4) var(--sp-4);display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--sp-4) var(--sp-6)}
 .body .main{max-width:44em}
 .body ul.det{margin:0 0 var(--sp-3);padding-left:1.1em;color:var(--ink-2)}
@@ -184,7 +192,9 @@ button,input{font:inherit;color:inherit}
 .scheda{margin:0;padding:var(--sp-3) var(--sp-4);border-radius:var(--r-md);background:var(--panel-2);border:1px solid var(--line);min-width:220px;max-width:340px;align-self:start}
 .scheda h4{margin:0 0 var(--sp-2);font:700 var(--fs-body)/1.3 var(--font-d)}
 .scheda .bot{display:block;width:140px;height:180px;margin:0 auto var(--sp-2)}
-.swatch{display:inline-block;width:12px;height:12px;border-radius:3px;border:1px solid var(--line);vertical-align:-1px;margin-right:4px}
+.swatch{display:inline-block;width:16px;height:16px;border-radius:4px;border:1px solid color-mix(in srgb,var(--ink) 18%,transparent);vertical-align:-3px;margin:0 4px 2px 0}
+.scheda ul{margin:0;padding-left:1.1em}
+.scheda li{margin-bottom:2px}
 .foot{display:flex;flex-wrap:wrap;gap:var(--sp-2);align-items:center;font-size:var(--fs-caption);color:var(--muted)}
 .linkbtn{border:0;background:transparent;color:var(--accent);cursor:pointer;padding:var(--sp-1) 0;font-size:var(--fs-caption);text-decoration:underline;text-underline-offset:3px}
 
@@ -194,6 +204,8 @@ button,input{font:inherit;color:inherit}
 .timeline li::before{content:"";position:absolute;left:-8px;top:6px;width:14px;height:14px;border-radius:4px;background:var(--panel);border:2px solid var(--s-done)}
 .timeline li:first-child::before{background:var(--s-done)}
 .timeline time{display:block;font-size:var(--fs-caption);color:var(--muted);font-weight:600}
+.timeline li.same{padding-top:0}
+.timeline li.same::before{width:10px;height:10px;left:-6px;top:8px;border-radius:3px}
 .timeline h3{margin:2px 0 var(--sp-1);font:700 var(--fs-title)/1.3 var(--font-d)}
 .timeline p{margin:0 0 var(--sp-2);color:var(--ink-2)}
 .timeline .refs{display:flex;flex-wrap:wrap;gap:var(--sp-1)}
@@ -203,7 +215,7 @@ button,input{font:inherit;color:inherit}
 /* ---------- in arrivo: a building site, not a floor ---------- */
 .plan-box{border:2px dashed color-mix(in srgb,var(--s-wait) 60%,var(--line));border-radius:var(--r-lg);padding:var(--sp-5);background:repeating-linear-gradient(-45deg,transparent 0 14px,color-mix(in srgb,var(--s-wait) 6%,transparent) 14px 28px)}
 .plan-box>header{margin-bottom:var(--sp-4)}
-.plan-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:var(--sp-3)}
+.plan-list{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:var(--sp-2)}
 .plan-list li{padding:var(--sp-3) var(--sp-4);border-radius:var(--r-md);background:var(--panel);border:1px dashed var(--line)}
 .plan-list h3{margin:var(--sp-2) 0 var(--sp-1);font:700 var(--fs-title)/1.3 var(--font-d)}
 .plan-list p{margin:0;color:var(--ink-2);font-size:var(--fs-body)}
@@ -233,7 +245,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   .body{grid-template-columns:minmax(0,1fr)}
   .scheda{max-width:none}
   .lead{grid-template-columns:minmax(0,1fr)}
-  .lead .pic{max-width:480px}
+  .lead .pic{max-width:420px}
 }
 @media (max-width:640px){
   .filter-toggle{display:inline-flex}
@@ -243,6 +255,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   .voci{grid-template-columns:minmax(0,1fr)}
   .theme button{padding:0 var(--sp-2)}
   .brand span{display:none}
+  .figures{grid-template-columns:repeat(2,minmax(0,1fr))}
   .plan-box{padding:var(--sp-4)}
 }
 @media (prefers-reduced-motion:reduce){
@@ -253,7 +266,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   .bar,.tower,.theme,.ways,.linkbtn,.toggle .chev,.skip,.shot,.pic,.filter-toggle{display:none!important}
   .layout{display:block;padding:0}
   .voce,.voce.open{break-inside:avoid;box-shadow:none;grid-column:1/-1}
-  .voce .body[hidden],.voce[hidden],.block[hidden],#novita li[hidden]{display:grid!important}
+  .voce .body[hidden],.voce[hidden],.block[hidden]{display:grid!important}
+  .more,.legend{display:none!important}
   #novita li[hidden]{display:list-item!important}
   .voci{grid-template-columns:minmax(0,1fr)}
   .plan-box{background:none}
@@ -315,13 +329,19 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   // Fixed labels of the frame. Everything else comes from the data block at the end of the page.
   var MESI = ['gennaio', 'febbraio', 'marzo', 'aprile', 'maggio', 'giugno', 'luglio', 'agosto', 'settembre', 'ottobre', 'novembre', 'dicembre'];
   var PER = { visitatore: 'Visitatore', cliente: 'Cliente', agente: 'Agente', amministratore: 'Amministratore' };
-  var STATI = { attivo: 'Attivo', prova: 'In prova' };
+  var STATI = { attivo: 'Attivo', prova: 'In prova', demo: 'Solo nella demo' };
   // Readable names for scheda keys that are not plain words.
-  var CHIAVI = { R: 'Raggio del corpo', h: 'Altezza del corpo', taper: 'Restringimento', crown: 'Altezza della testa', sides: 'Facce del corpo',
-    colore: 'Colore', finitura: 'Finiture', accento: 'Dettagli', faccia: 'Luce della faccia', colori: 'Colori', forma: 'Forma', piano: 'Piano', piani: 'Piani',
-    mq: 'Metri quadri', posti: 'Posti', citta: 'Città', fonte: 'Fonte' };
-  var TIPI = { robot: 'Robot', luogo: 'Luogo', oggetto: 'Oggetto', citta: 'Città', strumento: 'Strumento', edificio: 'Edificio' };
-  var NEW_DAYS = 30;     // a voce whose "dal" is this recent gets the "Nuovo" badge
+  var CHIAVI = { colore: 'Colore', finitura: 'Finiture', accento: 'Dettagli', faccia: 'Luce della faccia', colori: 'Colori', modello: 'Modello',
+    piano: 'Piano', piani: 'Piani', mq: 'Metri quadri', posti: 'Posti', fonte: 'Fonte', puntiCaffe: 'Punti caffè', latitudine: 'Latitudine', longitudine: 'Longitudine' };
+  // Scheda keys that only feed the drawing or the tests: never shown as text to the reader.
+  var NASCOSTE = { tipo: 1, R: 1, h: 1, taper: 1, crown: 1, sides: 1, forma: 1, citta: 1 };
+  var TIPI = { robot: 'Il robot', luogo: 'Il luogo', oggetto: "L'oggetto", citta: 'La città', strumento: 'Lo strumento', edificio: "L'edificio", catalogo: 'Il catalogo' };
+  var MODELLI = { round: 'Rotondo', tall: 'Alto', compact: 'Compatto', orbita: 'Orbita', prisma: 'Prisma', modulo: 'Modulo' };
+  // Default colours per body model, from the office palette (team colours and trims), so each model looks different.
+  var MODEL_COLORS = { round: ['#3FA7D6', '#15212A', '#FFB400'], tall: ['#F25F5C', '#F4F1EA', '#2B59C3'], compact: ['#59CD90', '#15212A', '#E4572E'],
+    orbita: ['#A78BFA', '#15212A', '#FFB400'], prisma: ['#FAC05E', '#15212A', '#2B59C3'], modulo: ['#2EC4B6', '#F4F1EA', '#E4572E'] };
+  var NEW_DAYS = 14;     // a voce linked from a news entry this recent gets the "Nuovo" badge
+  var FOLD_OVER = 12, FOLD_SHOW = 9;   // a section with more voci than FOLD_OVER first shows FOLD_SHOW of them
   var OLD_DAYS = 60;     // the date stamp turns amber when the guide is older than this
   var STORE = 'office3d-guida-tema';
 
@@ -376,13 +396,15 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   }
   function num(v, d) { v = parseFloat(v); return isFinite(v) && v > 0 ? v : d; }
   function botColors(s) {
-    var c = arr(s.colori);
-    return { body: s.colore || c[0] || '#3D63DD', trim: s.finitura || c[1] || '#15212A', acc: s.accento || c[2] || '#FFB400', face: s.faccia || '#8BE9F5' };
+    var c = arr(s.colori), m = MODEL_COLORS[s.modello] || [];
+    return { body: s.colore || c[0] || m[0] || '#3D63DD', trim: s.finitura || c[1] || m[1] || '#15212A', acc: s.accento || c[2] || m[2] || '#FFB400', face: s.faccia || '#8BE9F5' };
   }
+  // Only a robot scheda that names a body model (or gives its shape) is drawn.
+  function drawable(s) { return !!s && fold(s.tipo) === 'robot' && (MODELLI[s.modello] || isFinite(parseFloat(s.R))); }
   function robotSvg(s, cls, label) {
     var S = { R: Math.min(num(s.R, .4), .6), h: Math.min(num(s.h, .78), 1.2), taper: Math.min(num(s.taper, .75), 1) };
     var crown = parseFloat(s.crown), shell = isFinite(crown), sides = parseInt(s.sides, 10) || 0;
-    var forma = fold(s.forma || s.modello || '');
+    var forma = fold(s.modello || s.forma || '');
     var C = botColors(s), LEG = .3, Y0 = 2.05;            // world y is up; SVG y = Y0 - y, feet at y = -LEG
     var Y = function (y) { return (Y0 - (y + LEG)).toFixed(3); };
     var steps = sides ? Math.max(4, Math.min(sides, 12)) : 24, right = [], left = [];
@@ -470,7 +492,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
       });
     });
     d.novita = arr(d.novita).filter(Boolean).slice().sort(function (a, b) { return str(b.data).localeCompare(str(a.data)); });
-    d.novita.forEach(function (n) { n._text = fold([n.titolo, n.testo].join(' ')); });
+    d.novita.forEach(function (n) {
+      n._text = fold([n.titolo, n.testo].join(' '));
+      var age = daysSince(n.data);
+      if (age != null && age >= 0 && age <= NEW_DAYS) arr(n.voci).forEach(function (id) { all.forEach(function (v) { if (v.id === slug(id)) v._nuovo = true; }); });
+    });
     d.inArrivo = arr(d.inArrivo).filter(Boolean);
     d.inArrivo.forEach(function (n) { n._text = fold([n.titolo, n.testo].join(' ')); });
     d.intro = d.intro && typeof d.intro === 'object' ? d.intro : {};
@@ -528,6 +554,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   // ---------- sections ----------
   function renderSections() {
     var host = $('g-sezioni');
+    host.appendChild(renderLegend());
     if (D.novita.length) host.appendChild(renderNews());
     D.sezioni.forEach(function (s) {
       var sec = el('section', { class: 'block', id: s.id, 'aria-labelledby': s.id + '-t' });
@@ -538,6 +565,15 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
       var list = el('div', { class: 'voci' });
       s.voci.forEach(function (v) { list.appendChild(v._el = renderVoce(v)); });
       sec.appendChild(list);
+      if (s.voci.length > FOLD_OVER) {
+        // Long sections open folded, so the page stays easy to scan; search and links unfold them.
+        var more = s._more = el('button', { class: 'btn more', type: 'button', 'aria-expanded': 'false', 'aria-controls': s.id });
+        more.addEventListener('click', function () {
+          s._expanded = !s._expanded; apply();
+          if (!s._expanded) sec.scrollIntoView({ block: 'start' });
+        });
+        sec.appendChild(more);
+      }
       s._el = sec;
       host.appendChild(sec);
     });
@@ -547,14 +583,14 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     var art = el('article', { class: 'voce', id: v.id });
     var bodyId = v.id + '-dettagli';
     var sch = v.scheda && typeof v.scheda === 'object' ? v.scheda : null;
-    var isBot = sch && fold(sch.tipo) === 'robot';
+    var isBot = drawable(sch);
     var btn = el('button', { class: 'toggle', type: 'button', 'aria-expanded': 'false', 'aria-controls': bodyId });
     if (isBot) { art.classList.add('has-bot'); var mini = svgNode(robotSvg(sch, 'mini', '')); mini.setAttribute('aria-hidden', 'true'); mini.removeAttribute('role'); btn.appendChild(mini); }
     var t = el('span', { class: 't' }, [v._titleNode = el('span', { text: v.titolo || v.id })]);
     var badges = el('span', { class: 'badges' });
     if (v.stato === 'prova') badges.appendChild(el('span', { class: 'pill prova', text: 'In prova' }));
-    var age = daysSince(v.dal);
-    if (age != null && age <= NEW_DAYS && age >= 0) badges.appendChild(el('span', { class: 'pill nuovo', text: 'Nuovo' }));
+    if (v.stato === 'demo') badges.appendChild(el('span', { class: 'pill demo', text: 'Solo nella demo' }));
+    if (v._nuovo) badges.appendChild(el('span', { class: 'pill nuovo', text: 'Nuovo' }));
     if (badges.childNodes.length) t.appendChild(badges);
     btn.appendChild(t);
     btn.appendChild(svgNode('<svg class="chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>'));
@@ -583,7 +619,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     copy.addEventListener('click', function () { copyLink(v.id, copy); });
     main.appendChild(el('div', { class: 'foot' }, [copy]));
     body.appendChild(main);
-    if (sch) body.appendChild(renderScheda(sch, v));
+    var box = sch ? renderScheda(sch, v) : null;
+    if (box) body.appendChild(box);
     art.appendChild(body);
     v._body = body; v._btn = btn;
     return art;
@@ -591,28 +628,54 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   function renderScheda(s, v) {
     var tipo = fold(s.tipo);
     var box = el('aside', { class: 'scheda', 'aria-label': 'Scheda di ' + (v.titolo || v.id) });
-    box.appendChild(el('h4', { text: TIPI[tipo] || (s.tipo ? str(s.tipo) : 'Scheda') }));
-    if (tipo === 'robot') box.appendChild(svgNode(robotSvg(s, 'bot', 'Disegno del robot ' + (v.titolo || ''))));
+    box.appendChild(el('h4', { text: TIPI[tipo] || (s.tipo ? label(s.tipo) : 'In dettaglio') }));
+    if (drawable(s)) box.appendChild(svgNode(robotSvg(s, 'bot', 'Disegno del robot ' + (v.titolo || ''))));
     var rows = [];
     Object.keys(s).forEach(function (k) {
-      if (k === 'tipo') return;
-      var val = s[k], dd = el('dd');
+      if (NASCOSTE[k]) return;
+      var val = k === 'modello' && MODELLI[s[k]] ? MODELLI[s[k]] : s[k], dd = el('dd');
       fill(dd, val);
       rows.push(el('dt', { text: CHIAVI[k] || label(k) }), dd);
     });
     if (rows.length) box.appendChild(el('dl', { class: 'facts' }, rows));
-    return box;
+    return rows.length || drawable(s) ? box : null;
   }
-  // Any value shows as plain text; colours get a swatch; lists and objects become short readable lines.
+  // Any value shows as plain text. Colours show as swatches, never as codes, also inside a text
+  // ("Orso · pelo #A57A55"). A list of colours is a row of swatches; a list of texts is a short list.
   function fill(dd, val) {
-    if (Array.isArray(val)) { val.forEach(function (x, i) { if (i) dd.appendChild(document.createTextNode(isHex(x) ? ' ' : ', ')); fill(dd, x); }); return; }
+    if (Array.isArray(val)) {
+      if (val.every(isHex)) { val.forEach(function (x) { dd.appendChild(swatch(x)); }); return; }
+      if (val.length > 2 || val.some(function (x) { return str(x).length > 24; })) {
+        dd.appendChild(el('ul', null, val.map(function (x) { var li = el('li'); fill(li, x); return li; }))); return;
+      }
+      val.forEach(function (x, i) { if (i) dd.appendChild(document.createTextNode(', ')); fill(dd, x); }); return;
+    }
     if (val && typeof val === 'object') { dd.appendChild(document.createTextNode(Object.keys(val).map(function (k) { return label(k) + ': ' + str(val[k]); }).join('; '))); return; }
     if (typeof val === 'boolean') { dd.appendChild(document.createTextNode(val ? 'sì' : 'no')); return; }
-    if (isHex(val)) { var sw = el('span', { class: 'swatch' }); sw.style.background = val; dd.appendChild(sw); }
-    dd.appendChild(document.createTextNode(typeof val === 'number' ? val.toLocaleString('it-IT') : str(val)));
+    if (typeof val === 'number') { dd.appendChild(document.createTextNode(val.toLocaleString('it-IT', { maximumFractionDigits: 6 }))); return; }
+    // Swap each colour code in a text for a swatch, and drop the separator left dangling before it.
+    var parts = str(val).split(/(#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b)/);
+    parts.forEach(function (p) { if (isHex(p)) dd.appendChild(swatch(p)); else if (p) dd.appendChild(document.createTextNode(p.replace(/\s*·\s*$/, ' '))); });
   }
-  function label(k) { k = str(k).replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase(); return k.charAt(0).toUpperCase() + k.slice(1); }
+  function swatch(c) { var sw = el('span', { class: 'swatch', role: 'img', 'aria-label': 'colore', title: 'colore' }); sw.style.background = c; return sw; }
+  // A camelCase key becomes words; a key that already has spaces keeps its own capitals ("Torre UniCredit (m)").
+  function label(k) {
+    k = str(k).replace(/[_]+/g, ' ');
+    if (!/\s/.test(k)) k = k.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+    return k.charAt(0).toUpperCase() + k.slice(1);
+  }
 
+  function renderLegend() {
+    var used = {};
+    state.all.forEach(function (v) { used[v.stato] = 1; if (v._nuovo) used.nuovo = 1; });
+    var rows = [['prova', 'In prova', 'funziona online, ma può ancora cambiare.'], ['demo', 'Solo nella demo', 'si vede solo nella demo, non in un ufficio vero.'],
+      ['nuovo', 'Nuovo', 'citato nelle novità degli ultimi ' + NEW_DAYS + ' giorni.']].filter(function (r) { return used[r[0]]; });
+    var dl = el('dl', { class: 'legend', 'aria-label': 'Come leggere i segni' }, rows.map(function (r) {
+      return el('div', null, [el('dt', null, [el('span', { class: 'pill ' + r[0], text: r[1] })]), el('dd', { text: r[2] })]);
+    }));
+    dl.hidden = !rows.length;
+    return dl;
+  }
   function renderNews() {
     var sec = el('section', { class: 'block', id: 'novita', 'aria-labelledby': 'novita-t' });
     sec.appendChild(el('header', null, [el('h2', { id: 'novita-t' }, [el('a', { href: '#novita', text: 'Novità' })]),
@@ -620,7 +683,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     var ol = el('ol', { class: 'timeline' }), SHOW = 4;
     D.novita.forEach(function (n, i) {
       var li = el('li', { hidden: i >= SHOW });
-      li.appendChild(el('time', { datetime: str(n.data), text: longDate(n.data) }));
+      li.appendChild(n._time = el('time', { datetime: str(n.data), text: longDate(n.data) }));
       li.appendChild(el('h3', { text: n.titolo || '' }));
       if (n.testo) li.appendChild(el('p', { text: n.testo }));
       var refs = arr(n.voci).map(function (id) { var v = byId(slug(id)); return v ? el('a', { class: 'ref', href: '#' + v.id, text: v.titolo || v.id }) : null; }).filter(Boolean);
@@ -680,7 +743,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   function chips(host, opts, key) {
     opts.forEach(function (o) {
       var b = el('button', { type: 'button', 'aria-pressed': String(state[key] === o[0]), 'data-v': o[0], text: o[1] });
-      b.addEventListener('click', function () { state[key] = o[0]; sync(); apply(); });
+      b.addEventListener('click', function () { state[key] = o[0]; sync(); apply(); toResults(); });
       host.appendChild(b);
     });
   }
@@ -711,10 +774,18 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     state.all.forEach(function (v) {
       var ok = match(v._text) && (!state.per || v.per.indexOf(state.per) > -1) && (!state.stato || v.stato === state.stato);
       v._el.hidden = !ok; if (v._win) v._win.className = ok ? 'on' : '';
+      v._match = ok;
       if (ok) shown++;
       highlight(v._titleNode, v.titolo || v.id, words); highlight(v._briefNode, v.inBreve || '', words);
     });
-    D.sezioni.forEach(function (s) { s._el.hidden = filtering && !s.voci.some(function (v) { return !v._el.hidden; }); });
+    D.sezioni.forEach(function (s) {
+      s._el.hidden = filtering && !s.voci.some(function (v) { return !v._el.hidden; });
+      if (!s._more) return;
+      s._more.hidden = !!filtering;
+      if (!filtering && !s._expanded) s.voci.forEach(function (v, i) { if (i >= FOLD_SHOW && !v._el.classList.contains('open')) v._el.hidden = true; });
+      s._more.setAttribute('aria-expanded', String(!!s._expanded));
+      s._more.textContent = s._expanded ? 'Mostra meno' : 'Mostra tutte le ' + s.voci.length + ' voci di «' + (s.titolo || s.id) + '»';
+    });
     var news = 0, plans = 0;
     if (D._news) {
       D.novita.forEach(function (n, i) {
@@ -723,11 +794,18 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         if (ok) news++;
       });
       D._news.hidden = !news;
+      // Visible entries of the same day share one date line.
+      var last = null;
+      D.novita.forEach(function (n) {
+        if (n._el.hidden) return;
+        var same = str(n.data) === last; last = str(n.data);
+        n._el.classList.toggle('same', same); n._time.classList.toggle('vh', same);
+      });
       if (state.moreNews) state.moreNews.hidden = !!words.length;
     }
     if (D._plans) { D.inArrivo.forEach(function (p) { var ok = !onlyVoci && match(p._text); p._el.hidden = !ok; if (ok) plans++; }); D._plans.hidden = !plans; }
     state.menu.forEach(function (it) {
-      var n = it.sez ? it.sez.voci.filter(function (v) { return !v._el.hidden; }).length : it.id === 'novita' ? news : plans;
+      var n = it.sez ? it.sez.voci.filter(function (v) { return v._match; }).length : it.id === 'novita' ? news : plans;
       it._n.textContent = String(n);
       it._li.classList.toggle('zero', n === 0);
     });
@@ -738,7 +816,12 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     if (none) $('g-empty-text').textContent = state.q ? 'Nessuna voce parla di «' + state.q + '». Prova con un\'altra parola o togli i filtri.' : 'Nessuna voce con questi filtri. Togli un filtro per vedere di più.';
     spy();
   }
-  function setQuery(q) { $('g-q').value = q; state.q = q; sync(); apply(); window.scrollTo(0, Math.min(window.scrollY, $('g-bar').offsetTop)); $('g-q').focus(); }
+  // Bring the results into view: from the first screen, scroll so the bar sits at the top; further down, go back up to it.
+  function toResults() {
+    var lay = document.querySelector('.layout'), y = lay.getBoundingClientRect().top + window.scrollY - $('g-bar').offsetHeight;
+    if (Math.abs(window.scrollY - y) > 2) window.scrollTo(0, Math.max(0, y));
+  }
+  function setQuery(q) { $('g-q').value = q; state.q = q; sync(); apply(); toResults(); $('g-q').focus(); }
   function resetAll() { state.q = ''; state.per = ''; state.stato = ''; $('g-q').value = ''; sync(); apply(); }
 
   // ---------- open, deep links ----------
@@ -753,6 +836,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     if (!id) return;
     var v = byId(id), target = v ? v._el : document.getElementById(id);
     if (!target) return;
+    if (v && v._el.hidden && v.sezione._more && !v.sezione._expanded) { v.sezione._expanded = true; apply(); }
     if (target.hidden || (v && v.sezione._el.hidden) || (target.closest && target.closest('[hidden]'))) resetAll();
     if (v) { toggle(v, true, false); v._el.classList.remove('flash'); void v._el.offsetWidth; v._el.classList.add('flash'); }
     target.scrollIntoView({ block: 'start' });
@@ -806,7 +890,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     renderHero(); renderSections(); renderMenu(); renderFilters(); sync();
     $('g-end').appendChild(el('p', { text: (D.aggiornato ? 'Guida aggiornata il ' + longDate(D.aggiornato) + '. ' : '') + 'Le immagini della città: edifici © contributori OpenStreetMap.' }));
     var q = $('g-q');
-    q.addEventListener('input', function () { state.q = q.value; sync(); apply(); });
+    q.addEventListener('input', function () { state.q = q.value; sync(); apply(); if (state.q) toResults(); });
     q.addEventListener('keydown', function (e) { if (e.key === 'Escape') { if (q.value) { e.preventDefault(); setQuery(''); } else q.blur(); } });
     $('g-clear').addEventListener('click', function () { setQuery(''); });
     $('g-reset').addEventListener('click', function () { resetAll(); q.focus(); });
@@ -820,9 +904,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     });
     // Print opens every voce and shows everything; the view comes back afterwards.
     var before = null;
-    window.addEventListener('beforeprint', function () { before = { q: state.q, per: state.per, stato: state.stato, news: state.allNews }; state.allNews = true; resetAll(); state.all.forEach(function (v) { v._body.hidden = false; }); });
+    window.addEventListener('beforeprint', function () { before = { q: state.q, per: state.per, stato: state.stato, news: state.allNews }; state.allNews = true; D.sezioni.forEach(function (s) { s._wasExpanded = s._expanded; s._expanded = true; }); resetAll(); state.all.forEach(function (v) { v._body.hidden = false; }); });
     window.addEventListener('afterprint', function () {
       state.all.forEach(function (v) { v._body.hidden = !v._el.classList.contains('open'); });
+      D.sezioni.forEach(function (s) { s._expanded = s._wasExpanded; });
       if (before) { state.allNews = before.news; state.q = before.q; state.per = before.per; state.stato = before.stato; q.value = before.q; sync(); apply(); }
     });
     window.addEventListener('hashchange', goToHash);
@@ -841,6 +926,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   - A new voce: copy an existing voce inside the "voci" list of the right section, give it a new unique "id"
     (lower case, words joined by "-"), and set "dal" to the day it became available. Optional fields can be left out.
   - A news entry: add it at the TOP of "novita" with "data", "titolo", "testo" and the ids of its voci in "voci".
+  - "stato" is "attivo", "prova" (a trial, shown as "In prova") or "demo" (works only in the demo, shown as "Solo nella demo").
   - Planned work that does not exist yet goes in "inArrivo", never in "sezioni".
   - Keep it valid JSON: double quotes, commas between items, no comma after the last item. Never write "</script>".
     If the JSON is broken, the page shows the line of the mistake.

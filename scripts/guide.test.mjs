@@ -24,15 +24,15 @@ const realDate = s => {
 // global scope and cannot be imported, and running them needs a browser. The tests of characters.js do the same
 // kind of cut-out; here only the key names matter.
 function bodyKeys() {
-  const src = read('web/js/characters.js');
-  const keys = [];
-  for (const name of ['CLASSIC_BODIES', 'ROBOT_BODIES']) {
-    const m = new RegExp('const ' + name + ' = \\{([\\s\\S]*?)\\n?\\};?\\s*\\n').exec(src) || new RegExp('const ' + name + ' = \\{([^;]*)\\};').exec(src);
-    assert.ok(m, 'Cannot find ' + name + ' in web/js/characters.js: update scripts/guide.test.mjs.');
-    for (const k of m[1].matchAll(/(?:^|[\s,{])(\w+):\s*\{\s*label:/g)) keys.push(k[1]);
+  const src = read('web/js/characters.js'), keys = new Set();
+  // Every top-level list whose name ends in BODIES, so a model added in a new list is found too.
+  for (const m of src.matchAll(/^const (\w*BODIES) = \{/gm)) {
+    let depth = 0, i = m.index + m[0].length - 1, end = i;
+    for (; end < src.length; end++) { if (src[end] === '{') depth++; else if (src[end] === '}' && --depth === 0) break; }
+    for (const k of src.slice(i, end).matchAll(/(?:^|[\s,{])(\w+):\s*\{\s*label:/g)) keys.add(k[1]);
   }
-  assert.ok(keys.length >= 6, 'Found too few body models in web/js/characters.js: update the reader in scripts/guide.test.mjs.');
-  return keys;
+  assert.ok(keys.size >= 6, 'Found too few body models in web/js/characters.js: update the reader in scripts/guide.test.mjs.');
+  return [...keys];
 }
 function cityKeys() {
   const m = /const CITIES = \{([^}]*)\}/.exec(read('web/js/skyline-cities.js'));
