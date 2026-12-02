@@ -17,6 +17,7 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 | `tests/` | Browser tests (Playwright) |
 | `scripts/`, `server/*.test.js` | Unit tests and tools (`sessions.mjs`, `simulate.mjs`, `deploy.sh`, `bake-city.mjs`; `streets-milan.json`: the Via Torino snapshot that the bake reads; `demo-street.mjs`: writes `server/demo-catalog.json`) |
 | `docs/` | Deploy notes |
+| `docs/piattaforma.html` | The platform guide: one page that explains what Office3D does today. Its data is the `guida-dati` block in the page. See "The platform guide". |
 
 ## Rules for code
 
@@ -80,6 +81,18 @@ Treat browser performance as a requirement for every change. Optimize furniture,
 - The hook never blocks because of its own failure. If the database is busy or broken, or the file is outside the repository, the edit is allowed.
 - The hook does not see Bash. A `sed` or a redirect in Bash is not claimed.
 - Tools: `node .claude/hooks/claims.mjs list`, `release <owner|session|--all>` and `check [--owner <owner>]`. `check` compares `git status` with the claims and shows the drift.
+
+## The platform guide
+
+`docs/piattaforma.html` is one page that explains, at a high level, everything the platform does today. The owner and Italian clients read it. They are not developers.
+
+- The data is the `<script type="application/json" id="guida-dati">` block in the page. The rest of the page is only the frame: do not edit its style or script when you change content.
+- Each thing a person can see or do is one `voce` in a section. Its `stato` is `attivo` (works online), `prova` (a trial that works online) or `demo` (works only at the `?demo` address).
+- Every change that adds, removes or changes something a person can see or do must, in the same pull request: (1) add or edit the voce, (2) add an entry at the top of `novita` with the date of the change, (3) set `aggiornato` to that date.
+- A plan lives in `inArrivo`. When it is done, move it out of `inArrivo` and into a voce and a `novita` entry.
+- Write in Italian, in plain words, for a person. Do not write file names, function names, routes or error codes in the text. A `scheda` may hold technical keys.
+- A new robot body model (`BODIES`) or a new city (`CITIES`) needs its own voce. The test fails until it has one.
+- `npm test` runs `scripts/guide.test.mjs`. It checks that the block parses, that ids are unique, that every `novita` voce exists, that `stato` and the dates are valid, that `aggiornato` is the date of the first `novita` entry and the newest date, that each body model and each city has exactly one voce, and that the page stays one self-contained file (no outside script, style or address).
 
 ## Check your work
 

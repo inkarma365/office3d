@@ -78,6 +78,7 @@ If the skill folder is not inside the repository, call the script by its full pa
 2. A demo listing change: `node scripts/demo-street.mjs` prints the totals; put them in the commit message.
 3. Catalogue or Karma work: the steps on a local server (`verify.md` 3), then `GET /api/admin/karma/audit` gives `{"problems":[]}`.
 4. A new or changed test for the change: server logic in `server/*.test.js`, scene and scripts in `scripts/*.test.mjs`, the page in `tests/*.spec.mjs`.
-5. Commit in the AGENTS.md style. Push your one named branch with `bash /c/Users/echo/Desktop/projects/gh-push.sh "<worktree dir>" <branch>` (a plain `git push` answers 403).
-6. `gh run watch <run id> --repo inkarma365/office3d --exit-status`: the unit and the browser jobs are green, including `tests/perf.spec.mjs`.
-7. Report what you ran, what passed, and what you did not test. Deploy (`scripts/deploy.sh`) only when the owner asks.
+5. If a person can now see or do something new, update the platform guide as AGENTS.md says (`docs/piattaforma.html`: the voce, a `novita` entry at the top, `aggiornato`). `npm test` checks it.
+6. Commit in the AGENTS.md style. Push your one named branch with `bash /c/Users/echo/Desktop/projects/gh-push.sh "<worktree dir>" <branch>` (a plain `git push` answers 403).
+7. `gh run watch <run id> --repo inkarma365/office3d --exit-status`: the unit and the browser jobs are green, including `tests/perf.spec.mjs`.
+8. Report what you ran, what passed, and what you did not test. Deploy (`scripts/deploy.sh`) only when the owner asks.
