@@ -11,7 +11,7 @@ node scripts/bake-city.mjs          # every city
 node scripts/bake-city.mjs milan    # one city
 ```
 
-Set `OVERPASS_URL` to use another public Overpass interpreter if the default endpoint is unavailable. The bake logs building counts, byte sizes, explicit height coverage, level-derived heights, and 15 m defaults. Commit the regenerated JSON files.
+`--save-raw <file>` keeps the Overpass answer, and `node scripts/bake-city.mjs milan --raw <file>` bakes it again offline: the same answer gives the same bytes. Set `OVERPASS_URL` to use another public Overpass interpreter if the default endpoint is unavailable. The bake logs building counts, byte sizes, explicit height coverage, level-derived heights, and 15 m defaults. Commit the regenerated JSON files.
 
 Coordinates are meters east (+x) and south (+z), rounded to 0.1 m. Each building has `h` (meters) and `rings` (outer footprint, followed by courtyard holes). The query covers 4.4 km square for SF and 1.2 km square for Gangnam, configured by `CITY_RADIUS_M` in the bake script; complete footprints crossing its edge are retained. Footprints within 25 m of the origin are excluded to leave room for the office tower.
 
@@ -37,6 +37,14 @@ Context towers use the OSM height tags as plain glass volumes: Torre Diamante (1
 The palazzi use original canvas facades (ochre, giallo Milano, terracotta, salmon and cream stucco with green or brown louvred shutters, wrought-iron balconies and roller-blind 1950s–60s blocks) and terracotta or grey roofs through vertex colours. The facade texture is aligned to each roof line, so every building gets its cornice. At night windows light up and the Duomo is floodlit. Milan does not place red aviation dots: the only tall roofs near the office are the Madonnina and Velasca. Fog spans 900–6,500 m with a 7,500 m far plane.
 
 Draw calls: three stucco batches (mapped city plus the scenic ring), Duomo marble, the tower atlas and one trim/ground batch. That makes six city meshes plus the office tower (SF: eight, Gangnam: eleven). Geometry is about 248k triangles / 31 MiB (SF: 480k / 44.6 MiB). Screenshots: `docs/images/milan-*.png`.
+
+## Milan tiles (pilot)
+
+The part of Milan between the Duomo and the office is also baked as tiles in `milan/`: `manifest.json` and one `tile-<col>-<row>.json` per tile. The pilot is the rectangle x −300…300 m, z −400…600 m in the snapshot's frame (metres east and south of Piazza del Duomo), cut into 3 × 5 tiles of 200 m. It holds the Duomo, the piazza, the Galleria, Torre Velasca and the office with a margin. A building belongs to the one tile that holds the area centroid of its outer ring (the largest ring for a relation with several). The pilot holds 377 buildings in 117,681 bytes of tiles; the manifest is 1,962 bytes.
+
+Each tile building has `id` (`osm:w<way id>` or `osm:r<relation id>`, the OpenStreetMap identity: it does not depend on the tile size or the file order), `h`, `heightSource`, `c` (centroid) and `rings`; a relation with several outer rings keeps the others in `more`. The manifest records the source, the licence (ODbL-1.0), `sourceDate`, the pilot bounds, the tile size, the level-of-detail distances and, per tile, its bounds, building count, file name and bytes. `milan.json` keeps its fields and still holds every building: the office leaves out of it the footprints whose centroid falls in a tile it shows.
+
+`web/js/skyline-tiles.js` loads the manifest, then the tile around the camera target, and shows it before the rest of the city is fetched; the other tiles follow, nearest first, four requests at a time. A tile shows its buildings as the whole city draws them when the camera is less than 700 m away, and as one plain block per building beyond 800 m (in between it keeps what it has). The pilot adds three draw calls (one merged mesh per facade material). Other code reads the buildings through `cityBuildings` (see the comment in that file). `?tiles=0` draws the whole city the old way.
 
 ## Gangnam landmark reconstructions
 
@@ -78,7 +86,7 @@ The bridge, coastline, water and hills share the structural-trim batch through v
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | San Francisco | 11,054 | 2,282,586 | 7,594 (68.7%) | 431 | 3,029 | 2026-09-28 13:44:36 |
 | Gangnam | 1,643 | 147,090 | 235 (14.3%) | 18 | 1,390 | 2026-09-28 12:01:57 |
-| Milan | 4,176 | 976,909 | 121 (2.9%) | 1,901 | 2,154 | 2026-12-01 03:32:18 |
+| Milan | 4,176 | 976,909 | 121 (2.9%) | 1,901 | 2,154 | 2026-12-02 03:11:50 |
 
 Gangnam is missing useful height data for 84.6% of its footprints, so most buildings use 15 m. VWorld or another height source could improve this later. San Francisco was refreshed from Overpass for the expanded area; timestamps above are the source data dates.
 

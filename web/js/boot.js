@@ -83,6 +83,7 @@ function step(dt) {
   let n = 0; for (const a of agents) if (a.labelDirty && a.g.visible && n < 4) { drawLabel(a); n++; }   // a hidden robot redraws its tag when it comes back (see animateLook)
   if (!renderer.xr.isPresenting) { keyPan(dt); updateCam(dt); updateShell(); }
   else vrStep();
+  cityTiles.tick();   // only reads the camera; the level of detail changes after it moved TILE_RECHECK_M
   uiT += dt;
   if (uiT > .15) { uiT = 0; if (uiDirty) renderUI(); if (detailDirty) renderDetail(); }
   if (selected && selected.approval) { const ap = selected.approval, tEl = $('#d-perm-timer');

@@ -113,6 +113,46 @@ function milanPaint(g, wall, roof) {
   for (let i = 0; i < c.count; i++) if (n.getY(i) > .5) c.setXYZ(i, top.r, top.g, top.b);
   return g;
 }
+// Footprints that the office clearance, the hand-built landmarks and the monument replace. The whole city and the
+// tiles (skyline-tiles.js) both ask here, so each footprint is replaced exactly once, whichever path draws it.
+function milanReplaced(ring, center, offset) {
+  return footprintNear(ring, offset.map(v => -v), 25) || MILAN_LANDMARKS.some(l => footprintNear(ring, cityPoint(l.center, center), 0))
+    || footprintNear(ring, MILAN_MONUMENT, 0);
+}
+// One mapped footprint as the city shows it near: the extruded outline with its facade, roof colour and height.
+function milanFootprint(b, offset) {
+  const profile = milanProfile(b), paths = b.rings.map(r => r.map(([x, z]) => new THREE.Vector2(x + offset[0], -z - offset[1])));
+  const shape = new THREE.Shape(paths[0]); shape.holes = paths.slice(1).map(p => new THREE.Path(p));
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: profile.height, bevelEnabled: false, steps: 1, UVGenerator: milanUV(profile.height) });
+  geo.rotateX(-Math.PI / 2); geo.translate(0, GROUND_Y, 0);
+  return { style: profile.style, geo: milanPaint(geo, profile.wall, profile.roof), height: profile.height };
+}
+// The same footprint far away: one plain block (10 triangles) along its longest wall, same height and colours, no
+// courtyards. Every face samples the plain stucco texel, so it shares the near material and adds no draw call.
+function milanBlock(b, offset) {
+  const profile = milanProfile(b), r = b.rings[0];
+  let ax = 1, az = 0, best = -1;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const dx = r[i][0] - r[j][0], dz = r[i][1] - r[j][1], l = Math.hypot(dx, dz); if (l > best) { best = l; ax = dx / (l || 1); az = dz / (l || 1); }
+  }
+  let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+  for (const [x, z] of r) { const u = x * ax + z * az, v = -x * az + z * ax; u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v); }
+  const corner = (u, v) => [u * ax - v * az + offset[0], u * az + v * ax + offset[1]];
+  const c = [corner(u0, v0), corner(u1, v0), corner(u1, v1), corner(u0, v1)], y0 = GROUND_Y, y1 = GROUND_Y + profile.height;
+  const faces = [[[...c[0]], [...c[1]], [...c[2]], [...c[3]]].map(([x, z]) => [x, y1, z])];
+  for (let i = 0; i < 4; i++) { const [a, b2] = [c[i], c[(i + 1) % 4]]; faces.push([[a[0], y0, a[1]], [b2[0], y0, b2[1]], [b2[0], y1, b2[1]], [a[0], y1, a[1]]]); }
+  const cx = (c[0][0] + c[2][0]) / 2, cz = (c[0][1] + c[2][1]) / 2, pos = [], nor = [];
+  for (const f of faces) {
+    const fx = f.reduce((s, p) => s + p[0], 0) / 4 - cx, fy = f.reduce((s, p) => s + p[1], 0) / 4 - (y0 + y1) / 2, fz = f.reduce((s, p) => s + p[2], 0) / 4 - cz;
+    const p = f.map(q => new THREE.Vector3(...q)), n = p[1].clone().sub(p[0]).cross(p[2].clone().sub(p[0])).normalize();
+    const list = n.x * fx + n.y * fy + n.z * fz < 0 ? (n.negate(), [...f].reverse()) : f;
+    for (const k of [0, 1, 2, 0, 2, 3]) { pos.push(...list[k]); nor.push(n.x, n.y, n.z); }
+  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(Array.from({ length: pos.length / 3 }, () => [.004, .6]).flat(), 2));
+  return { style: profile.style, geo: milanPaint(geo, profile.wall, profile.roof), height: profile.height };
+}
 
 // Candoglia marble: one nave bay per tile, a tall lancet window between buttress pilasters with statue niches.
 const duomoTex = canvasTex(256, 256);

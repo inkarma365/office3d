@@ -8,7 +8,8 @@ function setCityAtmosphere(id) {
     : milan ? 'Monumenti stilizzati · altezze stimate · © contributori OpenStreetMap' : '© contributori OpenStreetMap';
 }
 
-function buildRealCity(data) {
+// skip(b): footprints that another path draws (the Milan tiles), left out here so no building is built twice.
+function buildRealCity(data, skip = null) {
   if (!data.buildings?.length) throw new Error('Empty city');
   const milan = data.id === 'milan', materials = data.id === 'gangnam' ? gangnamMats : milan ? milanMats : cityMats, batches = materials.map(() => []);
   const offset = data.id === 'sf' ? cityPoint(data.center, SF_VIEW_CENTER) : data.id === 'gangnam' ? cityPoint(data.center, GANGNAM_VIEW_CENTER)
@@ -20,20 +21,21 @@ function buildRealCity(data) {
         SF_LANDMARKS.some(l => footprintNear(b.rings[0], cityPoint(l.center, data.center), 0)))) return;
       if (data.id === 'gangnam' && (footprintNear(b.rings[0], offset.map(v => -v), 25) ||
         GANGNAM_LANDMARKS.some(l => footprintNear(b.rings[0], cityPoint(l.center, data.center), 0)))) return;
-      if (milan && (footprintNear(b.rings[0], offset.map(v => -v), 25) ||
-        MILAN_LANDMARKS.some(l => footprintNear(b.rings[0], cityPoint(l.center, data.center), 0)) || footprintNear(b.rings[0], MILAN_MONUMENT, 0))) return;
-      const profile = data.id === 'gangnam' ? gangnamProfile(b,data.center) : milan ? milanProfile(b) : {height:b.h};
+      if (milan) {
+        if (!(skip && skip(b)) && !milanReplaced(b.rings[0], data.center, offset)) { const { style, geo } = milanFootprint(b, offset); batches[style].push(geo); }
+        return;
+      }
+      const profile = data.id === 'gangnam' ? gangnamProfile(b,data.center) : {height:b.h};
       const tiers = profile.estimated && profile.height>80 && profile.seed>.35 ? (profile.seed>.72 ? [[0,.78,1],[.78,.94,.86],[.94,1,.7]] : [[0,.88,1],[.88,1,.8]]) : [[0,1,1]];
-      const materialIndex = milan ? profile.style : data.id === 'gangnam' && profile.height>75 ? [0,3,4][i%3] : i%materials.length;
+      const materialIndex = data.id === 'gangnam' && profile.height>75 ? [0,3,4][i%3] : i%materials.length;
       for(const [bottom,top,scale] of tiers) {
         const paths = b.rings.map(r => r.map(([x,z]) => {
           if(scale!==1) { x=profile.point[0]+(x-profile.point[0])*scale; z=profile.point[1]+(z-profile.point[1])*scale; }
           return new THREE.Vector2(x+offset[0],-z-offset[1]);
         }));
         const shape = new THREE.Shape(paths[0]); shape.holes = paths.slice(1).map(p => new THREE.Path(p));
-        const geo = new THREE.ExtrudeGeometry(shape, { depth:profile.height*(top-bottom), bevelEnabled:false, steps:1, UVGenerator:milan ? milanUV(profile.height*(top-bottom)) : cityUV });
+        const geo = new THREE.ExtrudeGeometry(shape, { depth:profile.height*(top-bottom), bevelEnabled:false, steps:1, UVGenerator:cityUV });
         geo.rotateX(-Math.PI/2); geo.translate(0,GROUND_Y+profile.height*bottom,0);
-        if (milan) milanPaint(geo, profile.wall, profile.roof);
         if(data.id==='gangnam') {
           const tint = profile.height>75 ? ['#B1C9CE','#C5D1D1','#94B3BE'][i%3] : ['#EBE1CC','#CFD7CE','#E3CFBD'][i%3];
           gangnamColor(geo,tint);
@@ -74,20 +76,29 @@ async function setCity(id) {
   document.querySelectorAll('[data-city]').forEach(b => b.setAttribute('aria-busy', b.dataset.city === id && id !== cityKey));
   const controller = cityController = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 20000);
+  const whole = () => fetch(`cities/${id}.json`, { signal: controller.signal }).then(async response => {
+    if (!response.ok) throw new Error('City unavailable'); const data = await response.json();
+    if (data.id !== id) throw new Error('Wrong city'); return data;
+  });
   try {
-    let data;
-    if (id !== 'generic') {
-      const response = await fetch(`cities/${id}.json`, { signal: controller.signal });
-      if (!response.ok) throw new Error('City unavailable'); data = await response.json();
-      if (data.id !== id) throw new Error('Wrong city');
-    }
+    let data, tiled = false;
+    // Tiled cities show the tiles near the office first: the old city gives way as soon as the manifest is in, the
+    // nearest tile follows, and once it is on screen the rest of the city is fetched while the other tiles load.
+    if (cityTiles.covers(id) && await cityTiles.open(id, controller.signal)) {
+      if (request !== cityRequest) return false;
+      clearCity(); setCityGround(id); setCityAtmosphere(id); cityTiles.start(); tiled = true;
+      await cityTiles.whenReady(); if (request !== cityRequest) return false;
+      await cityTiles.frames(1); data = await whole();
+    } else if (id !== 'generic') data = await whole();
     if (request !== cityRequest) return false;
-    clearCity(); setCityGround(id); if (data) buildRealCity(data); else { buildGenericCity(); batchGenericCity(); }
+    if (!tiled) { clearCity(); cityTiles.close(); setCityGround(id); }
+    if (data) buildRealCity(data, tiled ? cityTiles.skip(data) : null); else { buildGenericCity(); batchGenericCity(); }
+    if (tiled) { await cityTiles.loaded(); if (request !== cityRequest) return false; }   // the city counts as shown when its tiles are in
     setCityAtmosphere(id); refreshSkyLife(id); cityKey = id; uiPrefs.city = id; saveUi(); $('#city-credit').hidden = id === 'generic';
     $('#city-picker').close(); $('#city-status').hidden = true; buildCityChoices(); return true;
   } catch (err) {
     if (request !== cityRequest) return false;
-    clearCity(); setCityGround('generic'); buildGenericCity(); batchGenericCity(); cityKey = 'generic'; setCityAtmosphere('generic'); refreshSkyLife('generic'); $('#city-credit').hidden = true; buildCityChoices();
+    clearCity(); cityTiles.close(); setCityGround('generic'); buildGenericCity(); batchGenericCity(); cityKey = 'generic'; setCityAtmosphere('generic'); refreshSkyLife('generic'); $('#city-credit').hidden = true; buildCityChoices();
     const message = location.protocol === 'file:' ? 'Apri l’ufficio dal suo server per vedere le città vere.' : 'Non riesco a caricare questa città: mostro una città generica.'; toast(message);
     $('#city-status').textContent = message; $('#city-status').hidden = false; return false;
   } finally { clearTimeout(timeout); }

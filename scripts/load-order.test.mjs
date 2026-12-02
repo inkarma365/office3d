@@ -71,9 +71,11 @@ test('the order check catches scripts moved too early', () => {
   assert.ok(loadErrors(moveBefore('js/office3d.js', 'js/ui.js')).length, 'office3d.js before ui.js went unnoticed');
 });
 
-test('office3d.js comes after ui.js and watchdogs.js, boot.js is last, auth.js and core.js come first', () => {
+test('office3d.js comes after ui.js and watchdogs.js, skyline-tiles.js after the skyline files, boot.js is last, auth.js and core.js come first', () => {
   const at = f => { const i = pageOrder.indexOf(f); assert.ok(i >= 0, `${f} is not loaded by index.html`); return i; };
   assert.ok(at('js/office3d.js') > at('js/ui.js'), 'office3d.js replaces toast from ui.js: load it after');
+  const skylines = pageOrder.filter(f => /^js\/skyline-(?!tiles)/.test(f));
+  assert.ok(skylines.every(f => at('js/skyline-tiles.js') > at(f)), 'skyline-tiles.js uses the Milan and city helpers: load it after every skyline-*.js');
   assert.ok(at('js/office3d.js') > at('js/watchdogs.js'), 'office3d.js replaces chime from watchdogs.js: load it after');
   assert.equal(pageOrder.at(-1), 'js/boot.js', 'boot.js starts the app and must be the last script');
   const others = pageOrder.filter(f => f !== 'js/auth.js' && f !== 'js/core.js');
