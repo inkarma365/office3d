@@ -47,7 +47,7 @@ export const INIT = () => {
     const caller = new Error().stack.split('\n')[2] || ''; Error.stackTraceLimit = limit;
     return caller.includes('/vendor/') ? library() : seeded();
   };
-  const P = window.__perf = { renderers: new Map(), t0: null, tRobots: null, tCity: null, probe: null, pick() {
+  const P = window.__perf = { renderers: new Map(), t0: null, tRobots: null, tCity: null, tCityFirst: null, probe: null, pick() {
     for (const [r, v] of P.renderers) if (r.domElement.isConnected) return { r, ...v }; return null; } };
   let agentOffice; Object.defineProperty(window, 'agentOffice', { configurable: true, get: () => agentOffice, set(v) { agentOffice = v; if (v && typeof v === 'object') v.held = true; } });
   let T; Object.defineProperty(window, 'THREE', { configurable: true, get: () => T, set(v) {
@@ -64,7 +64,7 @@ export const INIT = () => {
             if (P.t0 === null) P.t0 = performance.now();
             P.renderers.set(this, { scene, camera });
             const probe = P.probe;
-            if (probe) { const now = performance.now(); try { if (P.tRobots === null && probe.robots()) P.tRobots = now; if (P.tCity === null && probe.city()) P.tCity = now; } catch (_) {} }
+            if (probe) { const now = performance.now(); try { if (P.tRobots === null && probe.robots()) P.tRobots = now; if (P.tCity === null && probe.city()) P.tCity = now; if (P.tCityFirst === null && probe.cityFirst()) P.tCityFirst = now; } catch (_) {} }
           }
           return out;
         };
@@ -181,13 +181,21 @@ export const SCENES = [
 export async function openScene(page, base, sc) {
   await page.goto(base + sc.path, { waitUntil: 'commit' });
   if (sc.agents) {
+    // The probe is set at once, so the first city frame is timed even if it comes before the robots. Until the
+    // office's globals exist its checks throw, and the render hook ignores that.
+    await page.waitForFunction(() => window.__perf, null, { timeout: 60_000, polling: 50 });
+    await page.evaluate(n => { window.__perf.probe = { robots: () => agents.filter(a => a.kind === 'main' && !a.gone && a.g.visible).length >= n, city: () => cityKey === O3D_CITY || (MODE === 'demo' && cityKey === uiPrefs.city),
+      // the first frame with any of the chosen city on screen: its nearest tiles where the city is tiled, else the whole city
+      cityFirst: () => window.__perf.probe.city() || (typeof cityTiles !== 'undefined' && cityTiles.firstShown(MODE === 'demo' ? uiPrefs.city : O3D_CITY)) }; }, sc.robots);
     await page.waitForFunction(n => window.agentOffice && window.agentOffice.agents.filter(a => a.kind === 'main' && !a.gone).length >= n, sc.robots, { timeout: 120_000, polling: 250 });
-    await page.evaluate(n => { window.__perf.probe = { robots: () => agents.filter(a => a.kind === 'main' && !a.gone && a.g.visible).length >= n, city: () => cityKey === O3D_CITY || (MODE === 'demo' && cityKey === uiPrefs.city) }; }, sc.robots);
     await page.waitForFunction(() => window.__perf.tRobots !== null && window.__perf.tCity !== null, null, { timeout: 180_000, polling: 250 });
   } else {
     await page.waitForFunction(() => window.__perf.t0 !== null, null, { timeout: 60_000, polling: 250 });
   }
-  return await page.evaluate(() => ({ first: window.__perf.t0, robots: window.__perf.tRobots, city: window.__perf.tCity }));
+  // Bytes of city data (cities/…) received before the first city frame.
+  return await page.evaluate(() => ({ first: window.__perf.t0, robots: window.__perf.tRobots, city: window.__perf.tCity, cityFirst: window.__perf.tCityFirst,
+    cityBytesFirst: performance.getEntriesByType('resource').filter(e => /\/cities\//.test(e.name) && e.responseEnd <= (window.__perf.tCityFirst ?? Infinity))
+      .reduce((n, e) => n + (e.transferSize || e.encodedBodySize || 0), 0) }));
 }
 
 async function run(browser, base, sc, extra) {
@@ -201,7 +209,7 @@ async function run(browser, base, sc, extra) {
     const res = await page.evaluate(MEASURE, { withAgents: sc.agents, extra, FRAMES });
     if (errors.length) throw new Error('Page errors in ' + sc.id + ': ' + errors.join('; '));
     const ms = v => v === null ? null : Math.round(v);
-    return { ...res, timeToFirstRenderMs: ms(t.first), timeToRobotsMs: ms(t.robots), timeToCityMs: ms(t.city) };
+    return { ...res, timeToFirstRenderMs: ms(t.first), timeToRobotsMs: ms(t.robots), timeToCityMs: ms(t.city), timeToFirstCityMs: ms(t.cityFirst), cityBytesBeforeFirstCity: t.cityBytesFirst };
   } catch (e) {
     const state = await page.evaluate(() => ({ agents: window.agentOffice && window.agentOffice.agents.length, perf: !!window.__perf && [window.__perf.t0, window.__perf.tRobots, window.__perf.tCity] })).catch(x => String(x));
     throw new Error(`${sc.id}: ${e.message.split('\n')[0]}; page state ${JSON.stringify(state)}; page errors ${JSON.stringify(errors)}`);
@@ -239,7 +247,7 @@ async function main() {
   const rows = [];
   for (const [id, runs] of Object.entries(result.scenes)) for (const [name, m] of Object.entries(runs)) {
     rows.push({ scene: id + (name === 'default' ? '' : ' ' + name.replace('avatars', 'x')), agents: m.agents, calls: m.mainPass.calls, tris: m.mainPass.triangles, geos: m.memory.geometries, texs: m.memory.textures,
-      'shadow calls': m.shadowPass.calls, 'shadow tris': m.shadowPass.triangles, casters: m.shadowCasters, 'step ms': m.cpuMs.step, 'render ms': m.cpuMs.render, 'robots ms': m.timeToRobotsMs });
+      'shadow calls': m.shadowPass.calls, 'shadow tris': m.shadowPass.triangles, casters: m.shadowCasters, 'step ms': m.cpuMs.step, 'render ms': m.cpuMs.render, 'robots ms': m.timeToRobotsMs, 'city first ms': m.timeToFirstCityMs, 'city ms': m.timeToCityMs, 'city KB first': m.cityBytesBeforeFirstCity == null ? null : Math.round(m.cityBytesBeforeFirstCity / 1024) });
   }
   console.log(`\nGPU: ${result.gpu} (${result.softwareRendering ? 'software rendering' : 'hardware'})\n`);
   console.table(rows);
