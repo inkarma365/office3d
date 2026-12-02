@@ -6,7 +6,8 @@
 //                                                  and the share of pixels that differ by more than 16
 //
 // The office is built with seeded random numbers and the simulation is held (see INIT in perf-probe.mjs). The clock
-// is frozen too, so the party lights and the screens look the same in every run. PERF_NO_SANDBOX=1 on a root VM.
+// is frozen too, so the party lights and the screens look the same in every run. PERF_NO_SANDBOX=1 on a root VM,
+// SHOTS_ONLY=demo,roof-party takes only those.
 import { chromium } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -29,7 +30,7 @@ async function take(out) {
   fs.mkdirSync(out, { recursive: true });
   const server = await startServer(), browser = await chromium.launch({ args: launchArgs() });
   try {
-    for (const s of SHOTS) {
+    for (const s of SHOTS.filter(x => !process.env.SHOTS_ONLY || process.env.SHOTS_ONLY.split(',').includes(x.id))) {
       const sc = SCENES.find(x => x.id === s.scene);
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
       await ctx.addInitScript(INIT); await ctx.addInitScript(FREEZE);

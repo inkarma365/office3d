@@ -7,7 +7,8 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 | Path | What it is |
 |---|---|
 | `web/` | The office page: `index.html`, `office.css` and the scripts in `web/js/` (`office3d.js`: lobby, Nina's chat, client project) |
-| `web/js/` | Scripts in load order: `three-global.js` (a module: it sets the global `THREE`), `auth.js`, `core.js`, `world.js`, `party.js`, `skyline*.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`, `ui.js`, `layout.js`, `vr.js`, `live.js`, `watchdogs.js`, `outcomes.js`, `changes.js`, `events.js`, `recap.js`, `tour.js`, `office3d.js`, `connection.js`, `boot.js` |
+| `web/js/` | Scripts in load order: `three-global.js` (a module: it sets the global `THREE`), `auth.js`, `core.js`, `batch.js`, `world.js`, `party.js`, `skyline*.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`, `ui.js`, `layout.js`, `vr.js`, `live.js`, `watchdogs.js`, `outcomes.js`, `changes.js`, `events.js`, `recap.js`, `tour.js`, `office3d.js`, `connection.js`, `boot.js` |
+| `web/js/batch.js` | The `interior` group and `bakeStatic`: at start, the static meshes of the building are joined, one mesh per material, to keep the draw calls low. Mark with `keepLive()` each object that code moves, hides, re-materials or raycasts. |
 | `web/js/skyline*.js` | `skyline.js`: shared city helpers. `skyline-milan.js`: Milan and its landmarks. `skyline-cities.js`: atmosphere, `buildRealCity`, `CITIES`, `setCity`. `skyline-life.js`: clouds, helicopter, roof lights. The floor grid is at the end of `world.js`. |
 | `web/atelier.html`, `web/js/atelier.js` | The atelier page at `/atelier.html`: a small 3D table with two colleagues. A visitor can wave, sit down and turn the view. The office does not link to it |
 | `/vendor/` | three.js 0.187.0 (ES modules), served by the server from `node_modules/three/build`: only `three.module.js` and `three.core.js` |
@@ -32,7 +33,7 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 
 1. `three-global.js` loads first. It is a module (`<script type="module">`): it imports three.js 0.187.0 from `/vendor/three-<version>/three.module.js` (the version is in the path so cached files never mix; change it when you upgrade three, a test checks it) and sets `window.THREE` to a plain copy of the library. It also turns off the colour management of three.js, so the colours stay as they were with three.js r128.
 2. Every other script tag has `defer`: `<script defer src="js/name.js"></script>`. A module runs after the page is parsed, and `defer` makes a classic script do the same, in page order. A script without `defer`, or an inline script, runs before `THREE` exists. Do not add one. Do not use `document.write`.
-3. `auth.js` and `core.js` load next. `auth.js` sets `STATIC_WEB`, `O3D_SESSION` and `HOSTED_OFFICE`. `core.js` sets `$`, `scene` and the shared materials. Every other script needs them.
+3. `auth.js` and `core.js` load next. `auth.js` sets `STATIC_WEB`, `O3D_SESSION` and `HOSTED_OFFICE`. `core.js` sets `$`, `scene` and the shared materials. Every other script needs them. `batch.js` comes right after `core.js`: the scene files put their meshes in its `interior` group, and `boot.js` joins the static ones (`bakeStatic`) before the first frame.
 4. The scene files come next: `world.js`, `party.js`, `skyline.js`, `skyline-milan.js`, `skyline-cities.js`, `skyline-life.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`. Each `skyline-*.js` file loads after `skyline.js`.
 5. `ui.js` and `watchdogs.js` define `toast` and `chime`. `office3d.js` replaces both for the lobby, so it must load after them.
 6. `live.js` needs `auth.js`. `events.js` needs `live.js`, `watchdogs.js` and `outcomes.js`.

@@ -44,6 +44,8 @@ document.addEventListener('visibilitychange', () => {
 });
 /* ---------- boot ---------- */
 window.agentOffice = { agents, SPOTS, DOOR, camera };   // for debugging from the console
+// Join the static furniture, walls and roof into few meshes before the first frame and before any floor or robot exists.
+window.agentOffice.baked = [interior, shell, building].map(bakeStatic);
 curFloor = makeFloor('lobby', O3D_MODE === 'lobby' ? 'Office3D' : 'Il tuo progetto', true); rebuildTower();
 if (MODE !== 'demo') { uiPrefs.crew = 'robots'; uiPrefs.guideDone = true; if (!Object.hasOwn(CITIES, uiPrefs.city) || uiPrefs.city !== O3D_CITY) uiPrefs.city = O3D_CITY; }
 setLiftOpen(uiPrefs.lift !== false); if (uiPrefs.panel === false) setPanelOpen(false);

@@ -5,10 +5,10 @@ function pendant(x, z, y = 2.45, big = false, light = false) {
   cyl(.008, .008, 3.4 - y, mats.black, 0, y + (3.4 - y) / 2 + .1, 0, g, 6);
   const shade = new THREE.Mesh(new THREE.CylinderGeometry(.05, r, r * 1.1, 24, 1, true), mats.black); shade.position.y = y; g.add(shade);
   const b = new THREE.Mesh(new THREE.SphereGeometry(r * .45, 14, 10), mats.bulb); b.position.y = y - r * .35; g.add(b);
-  if (light) { const L = new THREE.PointLight('#FFD9A0', .3 * LIGHT_UNITS, 10, 1.6); L.position.set(x, y - .4, z); scene.add(L); lamps.push(L); }
+  if (light) { const L = new THREE.PointLight('#FFD9A0', .3 * LIGHT_UNITS, 10, 1.6); L.position.set(x, y - .4, z); interior.add(L); lamps.push(L); }
   slot('pendant', g);
 }
-function plantBig(x, z, s = 1, parent = scene) {
+function plantBig(x, z, s = 1, parent = interior) {
   const g = grp(x, z, rand(0, 6), parent); g.scale.setScalar(s);
   cyl(.3, .24, .55, mats.pot, 0, .275, 0, g);
   cyl(.03, .04, 1.1, mats.oak, 0, 1.0, 0, g, 6);
@@ -16,23 +16,23 @@ function plantBig(x, z, s = 1, parent = scene) {
     const l = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(.2, .32), 0), k % 2 ? mats.leaf : mats.leaf3);
     l.position.set(Math.cos(a) * r, h, Math.sin(a) * r); l.scale.y = .7; l.castShadow = true; g.add(l); }
   slot('plantBig', g);
-  if (parent === scene) block(x, z, .6 * s, .6 * s, .2);
+  if (parent === interior) block(x, z, .6 * s, .6 * s, .2);
 }
-function plantBush(x, z, s = 1, parent = scene) {
+function plantBush(x, z, s = 1, parent = interior) {
   const g = grp(x, z, 0, parent); g.scale.setScalar(s);
   cyl(.24, .2, .42, mats.pot2, 0, .21, 0, g);
   [[0, .66, 0, .34], [.16, .82, .06, .24], [-.14, .78, -.08, .26]].forEach(([a, b, c, r], i) => { const l = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 0), i % 2 ? mats.leaf2 : mats.leaf); l.position.set(a, b, c); l.castShadow = true; g.add(l); });
   slot('plantBush', g);
-  if (parent === scene) block(x, z, .5 * s, .5 * s, .2);
+  if (parent === interior) block(x, z, .5 * s, .5 * s, .2);
 }
-function snakePlant(x, y, z, parent = scene) {
+function snakePlant(x, y, z, parent = interior) {
   const g = grp(x, z, 0, parent); g.position.y = y; cyl(.09, .07, .16, mats.pot, 0, .08, 0, g, 12);
   for (let k = 0; k < 5; k++) { const l = box(.04, rand(.22, .36), .015, k % 2 ? mats.leaf3 : mats.leaf, rand(-.05, .05), .3, rand(-.04, .04), g); l.rotation.z = rand(-.25, .25); l.rotation.y = rand(0, 3); }
 }
 // Swivel chairs' armrests: how far out each one is, its top's height, and where along it a resting hand goes.
 const ARMREST = { x: .42, y: .71, z: .1 };
 function taskChair(x, z, f, mat) {
-  const g = grp(x, z, yawOf(f));
+  const g = keepLive(grp(x, z, yawOf(f)));   // turns with whoever sits on it (see motion.js)
   for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; const s = box(.04, .03, .28, mats.black, Math.sin(a) * .12, .05, Math.cos(a) * .12, g); s.rotation.y = a; }
   cyl(.025, .025, .34, mats.black, 0, .24, 0, g, 8);
   box(.5, .08, .48, mat, 0, .46, 0, g); box(.48, .55, .06, mat, 0, .82, -.3, g);
@@ -57,8 +57,8 @@ function workbench(cx, cz, seatXs, homeChairs) {
     const sp = new THREE.Mesh(new THREE.PlaneGeometry(.66, .37), screen); sp.position.set(0, 1.12, .017); mon.add(sp);
     box(.44, .02, .14, mats.bezel, x + f[0] * .45, .78, z + f[1] * .45);
     if (Math.random() > .5) {   // a mug: round, with a handle
-      cyl(.045, .04, .1, mats.mug, x + .45, .84, z + f[1] * .5, scene, 14);
-      part(new THREE.TorusGeometry(.028, .009, 6, 12), mats.mug, scene, x + .5, .845, z + f[1] * .5);   // the handle stands on its side
+      cyl(.045, .04, .1, mats.mug, x + .45, .84, z + f[1] * .5, interior, 14);
+      part(new THREE.TorusGeometry(.028, .009, 6, 12), mats.mug, interior, x + .5, .845, z + f[1] * .5);   // the handle stands on its side
     }
     const chairMat = M('#3a4146', { roughness:.8 });
     const s = spot('desk', x, z, f, { screen, y: .16, chairMat, laptop: false, table: { y: .77, d: .3 }, keys: { y: .79, d: .45 } });
@@ -118,13 +118,13 @@ function booth(cx, cz, felt) {
 /* ---------- zone: workbenches ---------- */
 const benchX = [-10.3, -8.1, -5.9, -3.7].map(x => x + 7);
 const deskSeats = [...workbench(-7, -2.6, benchX), ...workbench(-7, 2.2, benchX)];
-const deskShelves = deskSeats.map(s => grp(s.x, s.z));             // what each desk remembers (see drawDesks); the meshes are shared across floors
+const deskShelves = deskSeats.map(s => keepLive(grp(s.x, s.z)));             // what each desk remembers (see drawDesks); the meshes are shared across floors
 let deskDirty = true;
 function linearLamp(x, z, len, light) {
   const g = grp(x, z);
   [-len / 2 + .3, len / 2 - .3].forEach(dx => cyl(.006, .006, .9, mats.black, dx, 2.95, 0, g, 4));
   box(len, .06, .13, mats.black, 0, 2.48, 0, g); box(len - .06, .012, .09, mats.bulb, 0, 2.445, 0, g, false);
-  if (light) { const L = new THREE.PointLight('#FFE2B8', .3 * LIGHT_UNITS, 11, 1.5); L.position.set(x, 2.2, z); scene.add(L); lamps.push(L); }
+  if (light) { const L = new THREE.PointLight('#FFE2B8', .3 * LIGHT_UNITS, 11, 1.5); L.position.set(x, 2.2, z); interior.add(L); lamps.push(L); }
 }
 [-2.6, 2.2].forEach(z => { linearLamp(-9.2, z, 3.6, true); linearLamp(-4.8, z, 3.6, false); });
 plantBig(-13.1, -0.2, 1.1); plantBig(-13.1, 4.6, .95); plantBush(-13.1, -2.4, .9);
@@ -151,7 +151,7 @@ const term = canvasTex(2048, 768), board = canvasTex(1536, 560);
 let screensDirty = true;
 { const gh = 2.6;
   const glassWall = (x, z, len, alongX) => {
-    const gl = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : .03, gh, alongX ? .03 : len), mats.glass); gl.position.set(x, gh / 2, z); scene.add(gl);
+    const gl = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : .03, gh, alongX ? .03 : len), mats.glass); gl.position.set(x, gh / 2, z); interior.add(gl);
     box(alongX ? len : .06, .06, alongX ? .06 : len, mats.black, x, gh, z); box(alongX ? len : .06, .04, alongX ? .06 : len, mats.black, x, .02, z);
     const n = Math.round(len / 1.1); for (let k = 0; k <= n; k++) { const t = -len / 2 + k * len / n; box(.05, gh, .05, mats.black, alongX ? x + t : x, gh / 2, alongX ? z : z + t); }
     block(x, z, alongX ? len : .06, alongX ? .06 : len, .22);
@@ -166,17 +166,17 @@ let screensDirty = true;
   // freestanding displays in front of the glass
   const st = grp(.8, -8.55); [-1.75, 1.75].forEach(x => { box(.06, 2.3, .06, mats.black, x, 1.15, 0, st); box(.5, .04, .5, mats.black, x, .02, 0, st); });
   box(3.6, 1.4, .06, mats.bezel, 0, 1.6, 0, st);
-  const ts = new THREE.Mesh(new THREE.PlaneGeometry(3.46, 1.3), new THREE.MeshBasicMaterial({ map: term.t })); ts.position.set(0, 1.6, .035); st.add(ts); term.mesh = ts;
+  const ts = new THREE.Mesh(new THREE.PlaneGeometry(3.46, 1.3), new THREE.MeshBasicMaterial({ map: term.t })); ts.position.set(0, 1.6, .035); st.add(ts); term.mesh = keepLive(ts);   // clicked (see ui.js)
   const sb = grp(3.95, -8.55); [-.95, .95].forEach(x => { box(.05, 2.0, .05, mats.black, x, 1.0, 0, sb); box(.4, .04, .4, mats.black, x, .02, 0, sb); });
   box(1.96, .76, .05, mats.steel, 0, 1.6, 0, sb);
-  const bs = new THREE.Mesh(new THREE.PlaneGeometry(1.86, .68), new THREE.MeshBasicMaterial({ map: board.t })); bs.position.set(0, 1.6, .03); sb.add(bs); board.mesh = bs;
+  const bs = new THREE.Mesh(new THREE.PlaneGeometry(1.86, .68), new THREE.MeshBasicMaterial({ map: board.t })); bs.position.set(0, 1.6, .03); sb.add(bs); board.mesh = keepLive(bs);
 }
 
 /* ---------- zone: café ---------- */
 const neon = canvasTex(512, 128);
-{ const kf = box(7.7, .012, 5.3, mats.tile, 9.85, .006, -6.35, scene, false); kf.castShadow = false;
+{ const kf = box(7.7, .012, 5.3, mats.tile, 9.85, .006, -6.35, interior, false); kf.castShadow = false;
   box(5.8, .88, .66, mats.cabinet, 9.3, .44, -8.62); box(5.9, .05, .7, mats.marble, 9.3, .905, -8.6);
-  [9.9, 10.5, 11.1].forEach((x, k) => cyl(.06, .06, rand(.16, .26), k % 2 ? mats.mug : mats.pot2, x, 1.03, -8.62, scene, 10));
+  [9.9, 10.5, 11.1].forEach((x, k) => cyl(.06, .06, rand(.16, .26), k % 2 ? mats.mug : mats.pot2, x, 1.03, -8.62, interior, 10));
   snakePlant(11.7, .93, -8.6);
   const em = grp(7.2, -8.6); box(.55, .5, .45, mats.steel, 0, 1.18, 0, em); box(.55, .06, .45, mats.black, 0, 1.46, 0, em); cyl(.03, .03, .1, mats.black, -.1, 1.0, .18, em, 8); cyl(.03, .03, .1, mats.black, .1, 1.0, .18, em, 8);
   box(.1, .12, .1, mats.mug, 8.1, .99, -8.5); box(.1, .12, .1, mats.mug, 8.3, .99, -8.45);
@@ -187,8 +187,8 @@ const neon = canvasTex(512, 128);
   [8.3, 9.6, 10.9].forEach(x => { stoolHigh(x, -4.5); spot('stool', x, -4.5, [0, -1], { y: .46, laptop: true, table: { y: .98, d: .3 } }); pendant(x, -5.4, 2.3, false, x === 9.6); });
   [7.6, 8.9].forEach(x => spot('coffee', x, -7.75, [0, -1]));
   // two back-to-back faces so the sign reads correctly from either side
-  [0, Math.PI].forEach(r => { const nm = new THREE.Mesh(new THREE.PlaneGeometry(2.8, .7), new THREE.MeshBasicMaterial({ map: neon.t, transparent: true })); nm.position.set(9.6, 2.75, -5.4); nm.rotation.y = r; scene.add(nm); });
-  [-1.2, 1.2].forEach(dx => cyl(.005, .005, .4, mats.black, 9.6 + dx, 3.25, -5.4, scene, 4));
+  [0, Math.PI].forEach(r => { const nm = new THREE.Mesh(new THREE.PlaneGeometry(2.8, .7), new THREE.MeshBasicMaterial({ map: neon.t, transparent: true })); nm.position.set(9.6, 2.75, -5.4); nm.rotation.y = r; interior.add(nm); });
+  [-1.2, 1.2].forEach(dx => cyl(.005, .005, .4, mats.black, 9.6 + dx, 3.25, -5.4, interior, 4));
   plantBig(6.3, -8.3, .9);
 }
 function drawNeon() {
@@ -207,19 +207,19 @@ const lift = { open: 0 };
   box(.1, 3.4, .65, mats.cabinet, 12.4, 1.7, Z - .875); box(.1, 3.4, .65, mats.cabinet, 12.4, 1.7, Z + .875);  // front, either side of the opening
   box(.1, 1.1, 1.1, mats.cabinet, 12.4, 2.85, Z);                                  // lintel
   box(.04, 2.34, .06, mats.steel, 12.34, 1.17, Z - .56); box(.04, 2.34, .06, mats.steel, 12.34, 1.17, Z + .56); box(.04, .06, 1.18, mats.steel, 12.34, 2.33, Z);
-  lift.l = box(.04, 2.3, .56, mats.steel, 12.5, 1.15, Z - .275); lift.r = box(.04, 2.3, .56, mats.steel, 12.5, 1.15, Z + .275);
+  lift.l = keepLive(box(.04, 2.3, .56, mats.steel, 12.5, 1.15, Z - .275)); lift.r = keepLive(box(.04, 2.3, .56, mats.steel, 12.5, 1.15, Z + .275));   // the doors slide (see boot.js)
   lift.lamp = new THREE.MeshBasicMaterial({ color:'#2A3238' });
-  const lp = new THREE.Mesh(new THREE.PlaneGeometry(.3, .08), lift.lamp); lp.position.set(12.34, 2.55, Z); lp.rotation.y = -Math.PI / 2; scene.add(lp);
-  const inner = new THREE.PointLight('#FFF1D6', .5 * LIGHT_UNITS, 3, 2); inner.position.set(13.3, 2.8, Z); scene.add(inner);
+  const lp = new THREE.Mesh(new THREE.PlaneGeometry(.3, .08), lift.lamp); lp.position.set(12.34, 2.55, Z); lp.rotation.y = -Math.PI / 2; interior.add(lp);
+  const inner = new THREE.PointLight('#FFF1D6', .5 * LIGHT_UNITS, 3, 2); inner.position.set(13.3, 2.8, Z); interior.add(inner);
   block(X, Z, 1.6, 2.4, .2);
-  const mat = box(1.4, .015, 1.8, mats.rug2, 11.7, .008, Z, scene, false); mat.castShadow = false;
+  const mat = box(1.4, .015, 1.8, mats.rug2, 11.7, .008, Z, interior, false); mat.castShadow = false;
   plantBig(13.25, -3.6, .9); plantBush(13.3, -0.1, .85); }
 
 /* ---------- zone: focus booths ---------- */
 booth(0.1, 2.4, mats.felt1); booth(1.75, 2.4, mats.felt2);
 
 /* ---------- zone: lounge ---------- */
-{ const rg = box(8.2, .015, 6.2, mats.rug, 9.3, .008, 5.3, scene, false); rg.castShadow = false;
+{ const rg = box(8.2, .015, 6.2, mats.rug, 9.3, .008, 5.3, interior, false); rg.castShadow = false;
   sofa(12.95, 5.2, 5.2, [-1, 0]); block(12.95, 5.2, .95, 5.2, .15);
   sofa(11.78, 8.3, 3.3, [0, -1], .34); block(11.78, 8.3, 3.3, .95, .15);
   const cushion = { y: .47, x: -.55 };   // a cup goes on the cushion beside the hip
@@ -228,21 +228,21 @@ booth(0.1, 2.4, mats.felt1); booth(1.75, 2.4, mats.felt2);
   // cushions
   [[13.2, 3.0, '#E9D8BE'], [13.2, 7.3, '#3E5C6B']].forEach(([x, z, c]) => { const p = box(.16, .34, .34, M(c, { roughness: 1 }), x, .62, z); p.rotation.z = -.15; });
   // coffee table
-  cyl(.72, .72, .05, mats.oak, 10.4, .42, 5.2, scene, 40); cyl(.05, .05, .4, mats.black, 10.4, .2, 5.2, scene, 8); cyl(.3, .3, .03, mats.black, 10.4, .02, 5.2, scene, 20);
+  cyl(.72, .72, .05, mats.oak, 10.4, .42, 5.2, interior, 40); cyl(.05, .05, .4, mats.black, 10.4, .2, 5.2, interior, 8); cyl(.3, .3, .03, mats.black, 10.4, .02, 5.2, interior, 20);
   box(.36, .06, .26, mats.bookB, 10.2, .48, 5.0); box(.32, .05, .22, mats.bookG, 10.22, .53, 5.02); snakePlant(10.75, .445, 5.4);
   block(10.4, 5.2, 1.44, 1.44, .15);
   armchair(7.6, 3.9, [1, 0]); armchair(7.6, 6.4, [1, 0]);
   const armrest = { y: .62, x: -.42 };   // a cup goes on the left armrest
   spot('armchair', 7.62, 3.9, [1, 0], { y: .2, from: 'front', laptop: true, rest: armrest }); spot('armchair', 7.62, 6.4, [1, 0], { y: .2, from: 'front', laptop: true, rest: armrest });
-  cyl(.25, .25, .5, mats.oak, 7.6, .25, 5.15, scene, 20); block(7.6, 5.15, .5, .5, .12);
-  [[9.7, 3.0], [11.1, 3.0]].forEach(([x, z]) => { cyl(.32, .32, .4, mats.fabric2, x, .2, z, scene, 24); spot('pouf', x, z, [0, 1], { y: .1 }); block(x, z, .5, .5, .1); });
+  cyl(.25, .25, .5, mats.oak, 7.6, .25, 5.15, interior, 20); block(7.6, 5.15, .5, .5, .12);
+  [[9.7, 3.0], [11.1, 3.0]].forEach(([x, z]) => { cyl(.32, .32, .4, mats.fabric2, x, .2, z, interior, 24); spot('pouf', x, z, [0, 1], { y: .1 }); block(x, z, .5, .5, .1); });
   // arc lamp
-  { cyl(.22, .22, .05, mats.black, 13.35, .03, 1.7, scene, 20);
+  { cyl(.22, .22, .05, mats.black, 13.35, .03, 1.7, interior, 20);
     const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(13.35, .05, 1.7), new THREE.Vector3(13.2, 4.2, 2.6), new THREE.Vector3(11.1, 2.35, 4.6));
-    const arc = new THREE.Mesh(new THREE.TubeGeometry(curve, 30, .022, 6, false), mats.brass); arc.castShadow = true; scene.add(arc);
-    const sh = new THREE.Mesh(new THREE.SphereGeometry(.3, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), mats.brass); sh.material.side = THREE.DoubleSide; sh.position.set(11.1, 2.25, 4.6); scene.add(sh);
-    const b = new THREE.Mesh(new THREE.SphereGeometry(.1, 10, 8), mats.bulb); b.position.set(11.1, 2.18, 4.6); scene.add(b);
-    const L = new THREE.PointLight('#FFD9A0', .3 * LIGHT_UNITS, 8, 1.6); L.position.set(11.1, 2.0, 4.6); scene.add(L); lamps.push(L); block(13.35, 1.7, .4, .4, .1); }
+    const arc = new THREE.Mesh(new THREE.TubeGeometry(curve, 30, .022, 6, false), mats.brass); arc.castShadow = true; interior.add(arc);
+    const sh = new THREE.Mesh(new THREE.SphereGeometry(.3, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), mats.brass); sh.material.side = THREE.DoubleSide; sh.position.set(11.1, 2.25, 4.6); interior.add(sh);
+    const b = new THREE.Mesh(new THREE.SphereGeometry(.1, 10, 8), mats.bulb); b.position.set(11.1, 2.18, 4.6); interior.add(b);
+    const L = new THREE.PointLight('#FFD9A0', .3 * LIGHT_UNITS, 8, 1.6); L.position.set(11.1, 2.0, 4.6); interior.add(L); lamps.push(L); block(13.35, 1.7, .4, .4, .1); }
   // room divider shelf
   { const g = grp(4.3, 6.4); [-2.2, -1.1, 0, 1.1, 2.2].forEach(z => box(.4, 1.4, .04, mats.oak, 0, .7, z, g)); [.02, .7, 1.4].forEach(y => box(.4, .04, 4.44, mats.oak, 0, y, 0, g));
     [-1.65, .55].forEach(z => snakePlant(0, 1.42, z, g)); [-.55, 1.65].forEach(z => { for (let k = 0; k < 5; k++) box(.26, rand(.3, .5), .07, pick(BOOKS), 0, .9, z - .2 + k * .09, g); });
@@ -278,22 +278,22 @@ function hoopMachine(x, z, body) {
   [-.17, .17].forEach(bx => box(.025, .3, .01, hoopMats.rim, bx, 2.3, -1.135, g, false));
   const rim = new THREE.Mesh(new THREE.TorusGeometry(.19, .016, 8, 28), hoopMats.rim); rim.position.set(0, 2.12, -.88); rim.rotation.x = Math.PI / 2; g.add(rim);
   box(.05, .03, .12, hoopMats.rim, 0, 2.12, -1.1, g);
-  const net = new THREE.Mesh(new THREE.CylinderGeometry(.19, .12, .3, 12, 3, true), hoopMats.net); net.position.set(0, 1.96, -.88); g.add(net);
+  const net = new THREE.Mesh(new THREE.CylinderGeometry(.19, .12, .3, 12, 3, true), hoopMats.net); net.position.set(0, 1.96, -.88); g.add(keepLive(net));
   box(1.2, .42, .08, mats.bezel, 0, 3.1, -1.2, g);
   const scoreTex = canvasTex(256, 96);
   const board = new THREE.Mesh(new THREE.PlaneGeometry(1.08, .38), new THREE.MeshBasicMaterial({ map: scoreTex.t })); board.position.set(0, 3.1, -1.155); g.add(board);
   box(1.2, .22, .3, body, 0, 3.42, -1.12, g);
   box(1.2, .12, .12, mats.black, 0, 1.08, 1.06, g);
   [-.32, .32].forEach(bx => { const b = new THREE.Mesh(new THREE.SphereGeometry(.12, 16, 12), hoopMats.ball); b.position.set(bx, rampY(.8), .8); b.castShadow = true; g.add(b); });
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(.12, 16, 12), hoopMats.ball); ball.castShadow = true; ball.position.set(0, rampY(.85), .85); g.add(ball);
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(.12, 16, 12), hoopMats.ball); ball.castShadow = true; ball.position.set(0, rampY(.85), .85); g.add(keepLive(ball));
   block(x - .1, z, 2.3, 1.2, .15);
   hoops.push({ g, ball, net, scoreTex, t: 0, make: true, side: 1, swish: 0, player: null, floor: null });
   spot('hoops', x + 1.55, z, [-1, 0]);
 }
 hoopMachine(-12.0, 6.2, M('#C23B32', { roughness: .5 }));
 hoopMachine(-12.0, 7.7, M('#2D5DA8', { roughness: .5 }));
-{ const rg = box(3.0, .015, 2.8, mats.rug2, -6.7, .008, 7.1, scene, false); rg.castShadow = false;
-  [[-7.4, 6.4, mats.beanA], [-6.0, 7.9, mats.beanB]].forEach(([x, z, m]) => { const b = new THREE.Mesh(beanbagGeo(), m); b.position.set(x, .175, z); b.rotation.y = yawOf([-1, 0]); b.castShadow = true; b.receiveShadow = true; scene.add(b); block(x, z, .95, .95, .05);
+{ const rg = box(3.0, .015, 2.8, mats.rug2, -6.7, .008, 7.1, interior, false); rg.castShadow = false;
+  [[-7.4, 6.4, mats.beanA], [-6.0, 7.9, mats.beanB]].forEach(([x, z, m]) => { const b = new THREE.Mesh(beanbagGeo(), m); b.position.set(x, .175, z); b.rotation.y = yawOf([-1, 0]); b.castShadow = true; b.receiveShadow = true; interior.add(b); block(x, z, .95, .95, .05);
     spot('beanbag', x - .12, z, [-1, 0], { y: .14, from: 'front' }); });
   plantBig(-13.1, -6.7, 1.0); plantBush(-5.0, 8.4, .8);
 }
@@ -303,7 +303,7 @@ const arcade = (() => {
   const x = -3.4, z = 7.9, g = grp(x, z, yawOf([-ARCADE_FACE[0], -ARCADE_FACE[1]]));   // local -z is the front
   box(.8, 1.8, .7, mats.cabinet, 0, .9, 0, g); box(.66, .5, .02, mats.bezel, 0, 1.35, -.36, g);
   box(.7, .08, .3, mats.black, 0, 1.02, -.42, g);
-  const stick = cyl(.012, .012, .1, mats.black, -.16, 1.11, -.45, g, 6);
+  const stick = keepLive(cyl(.012, .012, .1, mats.black, -.16, 1.11, -.45, g, 6));
   const knob = new THREE.Mesh(new THREE.SphereGeometry(.035, 10, 8), hoopMats.rim); knob.position.y = .06; stick.add(knob);
   [.06, .16, .26].forEach((bx, k) => cyl(.028, .028, .02, k === 1 ? hoopMats.ball : hoopMats.rim, bx, 1.07, -.44, g, 12));
   const tex = canvasTex(160, 120); tex.t.magFilter = THREE.NearestFilter;
