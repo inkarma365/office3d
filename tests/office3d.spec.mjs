@@ -129,9 +129,11 @@ test('an office without its key stays closed', async ({ page, office }) => {
 test('a client sees only their own office', async ({ page, office }) => {
   const a = await office.newOffice('Progetto A'), b = await office.newOffice('Progetto B');
   await page.goto(a.url);
-  await expect(page.locator('#o3d-project .o3d-title')).toHaveText('Progetto A');
+  // Milan takes 9 to 18 s to show in software WebGL on the test machine (measured, three.js 0.128 and 0.187 alike), so the
+  // default 5 s, and even 15 s, is too short. Same budget as the other tests that wait for the office.
+  await expect(page.locator('#o3d-project .o3d-title')).toHaveText('Progetto A', { timeout: 60_000 });
   await office.hook(b, { hook_event_name: 'SessionStart', session_id: 'thread:extra', office_name: 'Esterno B' });
   await office.hook(a, { hook_event_name: 'SessionStart', session_id: 'thread:extra', office_name: 'Esterno A' });
-  await expect.poll(() => robotNames(page)).toContain('Esterno A');
+  await expect.poll(() => robotNames(page), { timeout: 15_000 }).toContain('Esterno A');
   expect(await robotNames(page)).not.toContain('Esterno B');
 });
