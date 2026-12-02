@@ -7,7 +7,7 @@
 //
 // The office is built with seeded random numbers and the simulation is held (see INIT in perf-probe.mjs). The clock
 // is frozen too, so the party lights and the screens look the same in every run. PERF_NO_SANDBOX=1 on a root VM,
-// SHOTS_ONLY=demo,roof-party takes only those.
+// SHOTS_ONLY=demo,roof-party takes only those. SHOTS_QUERY=tiles=0 adds that to every page address.
 import { chromium } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -20,6 +20,9 @@ const SHOTS = [
   { id: 'demo', scene: 'demo', theme: 'loft' },
   { id: 'demo-golden-floor2', scene: 'demo', theme: 'golden', then: () => goToFloor(1) },
   { id: 'roof-party', scene: 'demo', theme: 'night', then: () => goRoofView() },
+  { id: 'duomo', scene: 'lobby', theme: 'loft', then: () => viewMilanDuomo() },
+  // 1.6 km out: the Milan pilot tiles show their far blocks (web/js/skyline-tiles.js)
+  { id: 'far-night', scene: 'lobby', theme: 'night', then: () => { viewMilanDuomo(); goal.radius = 1600; } },
 ];
 
 const launchArgs = () => ['--use-gl=swiftshader', '--enable-unsafe-swiftshader', ...(process.env.PERF_NO_SANDBOX ? ['--no-sandbox', '--disable-setuid-sandbox'] : [])];
@@ -37,7 +40,8 @@ async function take(out) {
       await ctx.addInitScript(ui => { try { localStorage.setItem('agent-office:ui', JSON.stringify(ui)); } catch (_) {} }, { ...sc.ui, theme: s.theme, panel: false });
       const page = await ctx.newPage(), errors = [];
       page.on('pageerror', e => errors.push(e.message));
-      await openScene(page, server.url, sc);
+      const query = process.env.SHOTS_QUERY ? (sc.path.includes('?') ? '&' : '?') + process.env.SHOTS_QUERY : '';
+      await openScene(page, server.url, { ...sc, path: sc.path + query });
       if (s.then) await page.evaluate(`(${s.then})()`);
       await page.evaluate(async () => { await window.agentOffice.advance(3); });
       await page.evaluate(() => { const { r, scene, camera } = window.__perf.pick(); r.render(scene, camera); });
