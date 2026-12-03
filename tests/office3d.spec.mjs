@@ -137,3 +137,134 @@ test('a client sees only their own office', async ({ page, office }) => {
   await expect.poll(() => robotNames(page), { timeout: 15_000 }).toContain('Esterno A');
   expect(await robotNames(page)).not.toContain('Esterno B');
 });
+
+/* ---------- the project tab: meeting, quote, questions, documents, payment (the routes are answered here) ---------- */
+const PJ_WAIT = { timeout: 60_000 };   // Milan takes a while to build in software WebGL
+const pjQuote = (extra = {}) => ({ version: 1, status: 'sent', voci: [{ descrizione: 'Sito e-commerce', importo_cents: 123456 }, { descrizione: 'Foto prodotti', importo_cents: 30000 }],
+  net_cents: 153456, vat_percent: 22, vat_cents: 33760, total_cents: 187216, deposit_cents: 93608, balance_cents: 93608, tempi: '6 settimane', note: 'Hosting escluso.', valid_until: Date.UTC(2027, 0, 31, 12), ...extra });
+const pjData = (extra = {}) => ({ stage: 'quote', meeting: null, quote: pjQuote(), questions: [], questionsLeft: 3, documents: [], payments: { deposit: 'none', balance: 'none' },
+  canPay: { deposit: true, balance: false, online: true }, ...extra });
+// Answers the project routes of one office with `s` (change s.project, s.ask, s.pay, s.docs between steps) and returns the calls it saw.
+async function pjRoutes(page, id, s) {
+  const calls = [], json = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+  await page.route(new RegExp(`/api/s/${id}/(project|quote/questions|pay|documents/\\d+)$`), async route => {
+    const req = route.request(), url = new URL(req.url()), what = url.pathname.split(`/s/${id}/`)[1], body = req.postData() ? JSON.parse(req.postData()) : null;
+    calls.push({ what, body });
+    if (what === 'project') return json(route, 200, s.project);
+    if (what === 'pay') return json(route, ...s.pay(body));
+    if (what === 'quote/questions') return json(route, ...(await s.ask(body)));
+    return json(route, ...s.doc(what.split('/')[1]));
+  });
+  return calls;
+}
+const pjReload = page => page.evaluate(() => { o3d.pj.last = 0; o3dProjectLoad(); });
+
+test('the project tab: Italian stage names, the meeting with its team, agenda and procedure', async ({ page, office }) => {
+  const o = await office.newOffice('Gestionale Neri'), id = o.url.match(/\/s\/([\w-]+)/)[1];
+  const s = { project: pjData({ stage: 'meeting', quote: null, canPay: { deposit: false, balance: false, online: true }, meeting: { status: 'running',
+    attendees: [{ id: 'paolo', name: 'Paolo', role: 'Project manager' }, { id: 'marta', name: 'Marta', role: 'Design' }], agenda: ['Capire il catalogo', 'Scegliere i tempi'], procedure: null } }) };
+  await pjRoutes(page, id, s);
+  await page.goto(o.url);
+  await expect(page.locator('#o3d-project .o3d-stage')).toHaveText('La squadra è in riunione', PJ_WAIT);
+  await expect(page.locator('#o3d-project .o3d-people li')).toHaveText([/Paolo\s*Project manager/, /Marta\s*Design/]);
+  await expect(page.locator('#o3d-project .o3d-list li')).toHaveText(['Capire il catalogo', 'Scegliere i tempi']);
+  await expect(page.locator('#o3d-project')).toContainText('è in riunione');
+  s.project = pjData({ stage: 'quote_draft', quote: null, meeting: { status: 'done', attendees: [{ id: 'paolo', name: 'Paolo', role: 'PM' }], agenda: [],
+    procedure: { tempi: '6 settimane', fasi: [{ titolo: 'Design', responsabile: { id: 'marta', name: 'Marta' }, attivita: ['Moodboard', 'Mockup'], consegna: 'Le schermate' }] } } });
+  await pjReload(page);
+  await expect(page.locator('#o3d-project .o3d-phases li')).toContainText(['Design']);
+  await expect(page.locator('#o3d-project .o3d-phases li')).toContainText(['Marta']);
+  await expect(page.locator('#o3d-project .o3d-phases li')).toContainText(['Tu ricevi: Le schermate']);
+  expect(await page.evaluate(() => Object.values(O3D_STAGES))).toEqual(['Richiesta ricevuta', 'La squadra è in riunione', 'Preventivo in preparazione', 'Preventivo pronto',
+    'Preventivo accettato', 'Acconto ricevuto', 'Lavori in corso', 'In revisione', 'Consegnato', 'Saldo ricevuto · grazie!']);
+});
+
+test('the quote shows amounts in euro and pays the deposit; without Stripe it says we will write', async ({ page, office }) => {
+  const o = await office.newOffice('Sito Gialli'), id = o.url.match(/\/s\/([\w-]+)/)[1];
+  const s = { project: pjData(), pay: () => [200, { url: office.url + '/pagamento-finto' }] };
+  const calls = await pjRoutes(page, id, s);
+  await page.route('**/pagamento-finto', r => r.fulfill({ status: 200, contentType: 'text/html', body: '<p>Stripe</p>' }));
+  await page.goto(o.url);
+  const quote = page.locator('#o3d-project .o3d-block', { hasText: 'Preventivo' }).first();
+  await expect(quote).toContainText('1.234,56', PJ_WAIT);
+  await expect(quote).toContainText(/Totale\s*1\.872,16/);
+  await expect(quote).toContainText(/Acconto \(50%\)\s*936,08/);
+  await expect(quote).toContainText('IVA 22%');
+  await expect(quote).toContainText('6 settimane');
+  await expect(quote).toContainText('Valido fino al 31 gennaio 2027');
+  await page.getByRole('button', { name: /Accetta e paga l'acconto/ }).click();
+  await expect(page).toHaveURL(/pagamento-finto$/);
+  expect(calls.find(c => c.what === 'pay').body).toEqual({ kind: 'deposit' });
+  // Without Stripe: no button, one calm sentence.
+  s.project = pjData({ canPay: { deposit: true, balance: false, online: false } });
+  await page.goto(o.url);
+  await expect(page.locator('#o3d-project')).toContainText('ti scriviamo noi', PJ_WAIT);
+  await expect(page.getByRole('button', { name: /paga/i })).toHaveCount(0);
+});
+
+test('a client asks Giulio a question: waiting state, the answer, the server error as it is', async ({ page, office }) => {
+  const o = await office.newOffice('Sito Verdi'), id = o.url.match(/\/s\/([\w-]+)/)[1];
+  let release; const gate = new Promise(r => { release = r; });
+  let n = 0;
+  const s = { project: pjData({ questionsLeft: 2 }), ask: async body => {
+    if (++n === 1) return [429, { error: 'Hai fatto troppe domande: aspetta un minuto.' }];
+    await gate; return [201, { question: body.text, answer: 'Il prezzo non cambia.', at: Date.now(), questionsLeft: 1 }];
+  } };
+  const calls = await pjRoutes(page, id, s);
+  await page.goto(o.url);
+  const box = page.locator('#o3d-qtext');
+  await expect(page.locator('#o3d-project')).toContainText('Ti restano 2 domande', PJ_WAIT);
+  await box.fill('Posso pagare in due volte?');
+  await page.getByRole('button', { name: 'Chiedi a Giulio' }).click();
+  await expect(page.locator('#o3d-project .o3d-err')).toHaveText('Hai fatto troppe domande: aspetta un minuto.');
+  await expect(box).toHaveValue('Posso pagare in due volte?');   // what they typed is kept
+  await page.getByRole('button', { name: 'Chiedi a Giulio' }).click();
+  await expect(page.locator('#o3d-project .o3d-wait')).toContainText('Giulio sta scrivendo');
+  await expect(box).toBeDisabled();
+  release();
+  await expect(page.locator('#o3d-project .o3d-qa')).toContainText('Il prezzo non cambia.');
+  await expect(page.locator('#o3d-project')).toContainText('Ti resta 1 domanda');
+  await expect(box).toHaveValue('');
+  expect(calls.filter(c => c.what === 'quote/questions').map(c => c.body)).toEqual([{ text: 'Posso pagare in due volte?' }, { text: 'Posso pagare in due volte?' }]);
+});
+
+test('a document opens as plain text with its line breaks and closes with Esc', async ({ page, office }) => {
+  const o = await office.newOffice('Sito Blu'), id = o.url.match(/\/s\/([\w-]+)/)[1];
+  const s = { project: pjData({ stage: 'working', payments: { deposit: 'paid', balance: 'none' }, documents: [{ n: 1, title: 'Piano grafico', member: { id: 'marta', name: 'Marta' }, at: 1 }] }),
+    doc: n => n === '1' ? [200, { n: 1, title: 'Piano grafico', body: 'Prima riga\nSeconda <b>riga</b>', member: { id: 'marta', name: 'Marta' }, at: 1 }] : [404, { error: 'Documento non trovato.' }] };
+  await pjRoutes(page, id, s);
+  await page.goto(o.url);
+  await page.getByRole('button', { name: /Piano grafico/ }).click({ timeout: 60_000 });
+  const body = page.locator('#o3d-doc .o3d-doc-body');
+  await expect(body).toHaveText('Prima riga\nSeconda <b>riga</b>');
+  expect(await body.evaluate(el => getComputedStyle(el).whiteSpace)).toBe('pre-wrap');
+  expect(await page.locator('#o3d-doc b').count()).toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#o3d-doc')).toBeHidden();
+});
+
+test('text written by a model is shown as text, never as markup', async ({ page, office }) => {
+  const o = await office.newOffice('Sito Rossi'), id = o.url.match(/\/s\/([\w-]+)/)[1], evil = '<img src=x onerror="window.pwned=1">';
+  const s = { project: pjData({ quote: pjQuote({ note: evil, tempi: evil, voci: [{ descrizione: evil, importo_cents: 10000 }] }), questions: [{ question: evil, answer: evil, at: 1 }],
+    meeting: { status: 'done', attendees: [], agenda: [evil], procedure: null } }) };
+  await pjRoutes(page, id, s);
+  await page.goto(o.url);
+  await expect(page.locator('#o3d-project .o3d-qa')).toContainText(evil, PJ_WAIT);
+  await expect(page.locator('#o3d-project .o3d-list li')).toHaveText(evil);
+  expect(await page.locator('#o3d-project img').count()).toBe(0);
+  expect(await page.evaluate(() => window.pwned)).toBeUndefined();
+});
+
+test('back from Stripe: a thank-you or a neutral toast, the address is cleaned, the project is read again', async ({ page, office }) => {
+  const o = await office.newOffice('Sito Oro'), id = o.url.match(/\/s\/([\w-]+)/)[1];
+  const s = { project: pjData() };
+  const calls = await pjRoutes(page, id, s);
+  const back = v => { const u = new URL(o.url); u.searchParams.set('pagato', v); return u.toString(); };
+  await page.goto(back('1'));
+  await expect(page.locator('#toasts .toast')).toContainText('Pagamento ricevuto: la squadra si mette al lavoro', PJ_WAIT);
+  expect(page.url()).not.toContain('pagato');
+  await expect.poll(() => calls.filter(c => c.what === 'project').length).toBeGreaterThan(0);
+  await page.goto(back('0'));
+  await expect(page.locator('#toasts .toast')).toContainText('Pagamento non completato: puoi riprovare quando vuoi', PJ_WAIT);
+  expect(page.url()).not.toContain('pagato');
+});

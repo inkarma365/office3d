@@ -3,9 +3,11 @@
 // has what the squad needs, the server opens the client's own office (/s/<id>) and mails them its link.
 // In a client's office the side panel's first tab shows their project, and the war-room whiteboard shows the brief.
 const O3D_CITY = Object.hasOwn(CITIES, 'milan') ? 'milan' : 'generic';
-const o3d = { team: null, brief: null, chatId: null, busy: false, done: false, muted: false, lobbySeq: 0 };
-const O3D_STAGES = { brief: 'Preventivo in preparazione', quote: 'Preventivo inviato', accepted: 'Preventivo accettato', paid: 'Pagamento ricevuto · lavori in corso',
-  working: 'Lavori in corso', review: 'In revisione', done: 'Consegnato' };
+const o3d = { team: null, brief: null, chatId: null, busy: false, done: false, muted: false, lobbySeq: 0,
+  // The client's project (see /api/s/<id>/project) and the small states of its page.
+  pj: { init: false, data: null, raw: '', last: 0, timer: 0, loading: false, again: false, q: { text: '', busy: false, error: '', asked: '' }, pay: { busy: '', error: '' } } };
+const O3D_STAGES = { brief: 'Richiesta ricevuta', meeting: 'La squadra è in riunione', quote_draft: 'Preventivo in preparazione', quote: 'Preventivo pronto',
+  accepted: 'Preventivo accettato', paid: 'Acconto ricevuto', working: 'Lavori in corso', review: 'In revisione', done: 'Consegnato', settled: 'Saldo ricevuto · grazie!' };
 
 // The lobby's ambient work shouldn't ring or pop toasts: only Nina and the visitor matter there.
 { const realToast = toast, realChime = chime;
@@ -150,25 +152,196 @@ async function o3dSend() {
 }
 
 /* ---------- a client's office ---------- */
+// The brief on top (it comes with every {type:'office'} message), then the project: meeting, quote, documents.
+// The project is read from /api/s/<id>/project at start and after each office message, never on a timer. An older
+// server answers 404: then the tab shows only the brief, as before.
 function o3dOffice(office) {
   if (!office || !office.brief) return;
   o3d.brief = office.brief;
-  const b = office.brief, pane = $('#o3d-project'); if (!pane) return;
+  const pane = $('#o3d-project'); if (!pane) return;
+  if (!o3d.pj.init) o3dProjectInit(pane);
+  if (!pane.querySelector('.o3d-head')) pane.innerHTML = '<div class="o3d-head"></div><div class="o3d-pj"></div>';   // also after the "private" notice
+  o3dHead();
+  floors.forEach(f => { if (f.placeholder || f.name === 'Il tuo progetto') f.name = office.brief.progetto; });
+  screensDirty = true; setModeLine();
+  o3dProjectLoad();
+}
+function o3dHead() {
+  const b = o3d.brief, el = $('#o3d-project .o3d-head'); if (!b || !el) return;
   document.title = `${b.progetto} · Office3D`;
   const row = (k, v) => v ? `<dt>${k}</dt><dd>${o3dEsc(v).replace(/\n/g, '<br>')}</dd>` : '';
-  pane.innerHTML = `<p class="o3d-stage"><span class="dot"></span>${o3dEsc(O3D_STAGES[b.stage] || b.stage)}</p>
+  el.innerHTML = `<p class="o3d-stage"><span class="dot"></span>${o3dEsc(O3D_STAGES[b.stage] || b.stage)}</p>
     <h3 class="o3d-title">${o3dEsc(b.progetto)}</h3>${b.cliente ? `<p class="o3d-client">${o3dEsc(b.cliente)}</p>` : ''}
     ${b.servizi && b.servizi.length ? `<p class="o3d-tags">${b.servizi.map(s => `<span>${o3dEsc(s)}</span>`).join('')}</p>` : ''}
     <dl class="o3d-brief">${row('Richiesta', b.descrizione)}${row('Obiettivi', b.obiettivi)}${row('Tempi', b.tempi)}</dl>
-    <p class="note">Qui vedi la squadra al lavoro sul tuo progetto. Clicca un robot per sapere cosa sta facendo. Giulio ti scriverà via email con il preventivo.</p>`;
-  floors.forEach(f => { if (f.placeholder || f.name === 'Il tuo progetto') f.name = b.progetto; });
-  screensDirty = true; setModeLine();
+    ${o3d.pj.data ? '' : '<p class="note">Qui vedi la squadra al lavoro sul tuo progetto. Clicca un robot per sapere cosa sta facendo. Giulio ti scriverà via email con il preventivo.</p>'}`;
 }
 function o3dLocked() {
   o3d.locked = true;
   const pane = $('#o3d-project'); if (!pane) return;
   pane.innerHTML = '<h3 class="o3d-title">Questo ufficio è privato</h3><p class="note">Aprilo con il link personale che ti abbiamo mandato via email. Se l’hai perso, scrivici a info@inkarma.it.</p>';
   $('#mode-line').textContent = 'Serve il link personale';
+}
+
+/* ---------- the project: data ---------- */
+// Money is in whole cents; the server computes every amount.
+const o3dEur = c => new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' }).format((Number(c) || 0) / 100);
+const o3dDate = t => { const d = new Date(t); return t && !isNaN(d) ? d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : ''; };
+// A line of text from a model: a string, or an object with a title. Always shown as text.
+const o3dTxt = x => typeof x === 'string' ? x : x && typeof x === 'object' ? String(x.titolo ?? x.descrizione ?? x.name ?? '') : String(x ?? '');
+const o3dLines = v => (Array.isArray(v) ? v : v ? [v] : []).map(o3dTxt).filter(Boolean);
+const o3dPJ = path => `/api/s/${O3D_SESSION}/${path}`;
+async function o3dProjectFetch() {
+  try {
+    const r = await officeAuth.fetch(o3dPJ('project')); if (!r.ok) return null;
+    const raw = await r.text(), data = JSON.parse(raw);
+    return data && typeof data === 'object' && data.stage ? { raw, data } : null;
+  } catch (_) { return null; }
+}
+// At most one read at a time and one every 2 s: a burst of office messages gives one more read, later.
+function o3dProjectLoad() {
+  const p = o3d.pj; if (!O3D_SESSION) return;
+  if (p.loading) { p.again = true; return; }
+  const wait = p.last + 2000 - Date.now();
+  if (wait > 0) { if (!p.timer) p.timer = setTimeout(() => { p.timer = 0; o3dProjectLoad(); }, wait); return; }
+  p.loading = true; p.last = Date.now();
+  o3dProjectFetch().then(res => { p.loading = false; if (res) o3dProjectApply(res); if (p.again) { p.again = false; o3dProjectLoad(); } });
+}
+function o3dProjectApply({ raw, data }) {
+  const p = o3d.pj; if (raw === p.raw) return;
+  p.raw = raw; p.data = data;
+  if (o3d.brief && data.stage !== o3d.brief.stage) { o3d.brief.stage = data.stage; screensDirty = true; }
+  o3dHead(); o3dProjectRender();
+}
+async function o3dPost(path, body) {
+  try {
+    const r = await officeAuth.fetch(o3dPJ(path), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  } catch (_) { return { status: 0, body: null }; }
+}
+// The server's own text is shown as it is; we add one only when it said nothing.
+const o3dFail = (res, said) => res.body && res.body.error || (res.status ? said : 'Non riesco a raggiungere l’ufficio. Controlla la connessione e riprova.');
+
+async function o3dAsk(text) {
+  const q = o3d.pj.q; if (q.busy || !text.trim()) return;
+  q.busy = true; q.error = ''; q.text = text; q.asked = text; o3dProjectRender();
+  const res = await o3dPost('quote/questions', { text }), d = o3d.pj.data;
+  q.busy = false;
+  if (res.status === 201 && res.body && d) {
+    d.questions = [...(d.questions || []), { question: res.body.question || text, answer: res.body.answer, at: res.body.at }];
+    if (typeof res.body.questionsLeft === 'number') d.questionsLeft = res.body.questionsLeft;
+    q.text = '';
+  } else q.error = o3dFail(res, 'Non sono riuscito a mandare la domanda. Riprova tra poco.');
+  o3dProjectRender();
+}
+async function o3dPay(kind) {
+  const p = o3d.pj.pay; if (p.busy) return;
+  p.busy = kind; p.error = ''; o3dProjectRender();
+  const res = await o3dPost('pay', { kind });
+  if (res.status === 200 && res.body && /^https?:\/\//i.test(res.body.url || '')) { location.href = res.body.url; return; }   // the button stays busy while the page leaves
+  p.busy = ''; p.error = o3dFail(res, 'Non riesco ad aprire il pagamento. Riprova tra poco.'); o3dProjectRender();
+}
+
+/* ---------- the project: page ---------- */
+function o3dMeetingHtml(m) {
+  if (!m) return '';
+  const names = (m.attendees || []).map(a => `<li><b>${o3dEsc(a.name)}</b><span>${o3dEsc(a.role)}</span></li>`).join('');
+  const agenda = o3dLines(m.agenda).map(x => `<li>${o3dEsc(x)}</li>`).join('');
+  const pr = m.procedure && Array.isArray(m.procedure.fasi) ? m.procedure : null;
+  const fasi = pr ? pr.fasi.map(f => {
+    const who = f.responsabile && (f.responsabile.name || f.responsabile), acts = o3dLines(f.attivita);
+    return `<li><b>${o3dEsc(o3dTxt(f.titolo))}</b>${who ? `<span>Chi se ne occupa: ${o3dEsc(o3dTxt(who))}</span>` : ''}
+      ${acts.length ? `<span>${acts.map(o3dEsc).join(' · ')}</span>` : ''}${f.consegna ? `<span>Tu ricevi: ${o3dEsc(o3dTxt(f.consegna))}</span>` : ''}</li>`;
+  }).join('') : '';
+  return `<section class="o3d-block"><h3 class="o3d-sec">Riunione</h3>
+    ${m.status === 'running' ? '<p class="o3d-calm">La squadra è in riunione: sta preparando il tuo preventivo. Non devi fare nulla.</p>' : m.status === 'pending' ? '<p class="o3d-calm">La riunione sta per cominciare.</p>' : ''}
+    ${names ? `<p class="o3d-sub">Chi partecipa</p><ul class="o3d-people">${names}</ul>` : ''}
+    ${agenda ? `<p class="o3d-sub">Di cosa si parla</p><ul class="o3d-list">${agenda}</ul>` : ''}
+    ${fasi ? `<p class="o3d-sub">Come lavoreremo</p><ol class="o3d-phases">${fasi}</ol>${pr.tempi ? `<p class="o3d-calm">Tempi: ${o3dEsc(o3dTxt(pr.tempi))}</p>` : ''}` : ''}</section>`;
+}
+function o3dQuoteHtml(d) {
+  const q = d.quote; if (!q) return '';
+  const pj = o3d.pj, c = d.canPay || {}, paid = d.payments || {};
+  const sum = (k, v, cls = '') => `<div class="${cls}"><dt>${k}</dt><dd>${o3dEsc(o3dEur(v))}</dd></div>`;
+  const open = q.status === 'sent' && d.stage === 'quote';
+  let pay = '';
+  if (open && c.deposit && c.online) pay = `<button type="button" class="btn primary o3d-pay" data-pay="deposit"${pj.pay.busy ? ' disabled' : ''}>${pj.pay.busy === 'deposit' ? 'Ti porto al pagamento…' : `Accetta e paga l'acconto (${o3dEsc(o3dEur(q.deposit_cents))})`}</button>`;
+  else if (open && !c.online && paid.deposit !== 'paid') pay = '<p class="o3d-calm">Per il pagamento dell’acconto ti scriviamo noi, per metterci d’accordo.</p>';
+  else if (q.status === 'accepted' || paid.deposit === 'paid') pay = '<p class="o3d-calm">Hai accettato il preventivo e l’acconto è stato ricevuto. Grazie!</p>';
+  const qs = (d.questions || []).map(x => `<li><p class="o3d-q">${o3dEsc(x.question)}</p>${x.answer ? `<p class="o3d-a"><b>Giulio:</b> ${o3dEsc(x.answer)}</p>` : ''}</li>`).join('');
+  const waiting = pj.q.busy ? `<li><p class="o3d-q">${o3dEsc(pj.q.asked)}</p><p class="o3d-a o3d-wait" role="status">Giulio sta scrivendo la risposta. Può volerci anche un minuto.</p></li>` : '';
+  const left = typeof d.questionsLeft === 'number' ? d.questionsLeft : null;
+  const ask = open ? (left === 0 ? '<p class="o3d-calm">Hai usato tutte le domande. Per altro scrivici via email.</p>'
+    : `<form class="o3d-ask" novalidate><label class="o3d-sub" for="o3d-qtext">Hai una domanda sul preventivo?</label>
+      <textarea id="o3d-qtext" rows="3" maxlength="1000"${pj.q.busy ? ' disabled' : ''}></textarea>
+      ${pj.q.error ? `<p class="o3d-err" role="alert">${o3dEsc(pj.q.error)}</p>` : ''}
+      <div class="o3d-ask-row">${left !== null ? `<span class="o3d-calm">${left === 1 ? 'Ti resta 1 domanda' : `Ti restano ${left} domande`}</span>` : '<span></span>'}<button type="submit" class="btn sm"${pj.q.busy ? ' disabled' : ''}>${pj.q.busy ? 'Invio…' : 'Chiedi a Giulio'}</button></div></form>`) : '';
+  return `<section class="o3d-block"><h3 class="o3d-sec">Preventivo${q.version > 1 ? ` · versione ${o3dEsc(q.version)}` : ''}</h3>
+    <ul class="o3d-lines">${(q.voci || []).map(v => `<li><span>${o3dEsc(v.descrizione)}</span><b>${o3dEsc(o3dEur(v.importo_cents))}</b></li>`).join('')}</ul>
+    <dl class="o3d-sums">${sum('Imponibile', q.net_cents)}${sum(`IVA ${q.vat_percent}%`, q.vat_cents)}${sum('Totale', q.total_cents, 'o3d-total')}${sum('Acconto (50%)', q.deposit_cents)}${sum('Saldo alla consegna', q.balance_cents)}</dl>
+    ${q.tempi ? `<p class="o3d-calm"><b>Tempi:</b> ${o3dEsc(o3dTxt(q.tempi))}</p>` : ''}${q.note ? `<p class="o3d-calm o3d-notes">${o3dEsc(o3dTxt(q.note))}</p>` : ''}
+    ${q.valid_until ? `<p class="o3d-calm">Valido fino al ${o3dEsc(o3dDate(q.valid_until))}</p>` : ''}
+    ${pay}${pj.pay.error ? `<p class="o3d-err" role="alert">${o3dEsc(pj.pay.error)}</p>` : ''}
+    ${qs || waiting ? `<p class="o3d-sub">Le tue domande</p><ul class="o3d-qa">${qs}${waiting}</ul>` : ''}${ask}</section>`;
+}
+function o3dRestHtml(d) {
+  const c = d.canPay || {}, pj = o3d.pj;
+  const docs = (d.documents || []).map(x => `<li><button type="button" class="o3d-docbtn" data-doc="${o3dEsc(x.n)}"><b>${o3dEsc(x.title)}</b><span>${o3dEsc(x.member && x.member.name)}</span></button></li>`).join('');
+  let end = '';
+  if (d.stage === 'done' && c.balance) end = c.online ? `<button type="button" class="btn primary o3d-pay" data-pay="balance"${pj.pay.busy ? ' disabled' : ''}>${pj.pay.busy === 'balance' ? 'Ti porto al pagamento…' : 'Paga il saldo'}</button>`
+    : '<p class="o3d-calm">Per il saldo ti scriviamo noi, per metterci d’accordo.</p>';
+  else if (d.stage === 'settled') end = '<p class="o3d-thanks">Grazie! Il progetto è saldato.</p>';
+  return `${docs ? `<section class="o3d-block"><h3 class="o3d-sec">Documenti</h3><ul class="o3d-docs">${docs}</ul></section>` : ''}
+    ${end ? `<section class="o3d-block">${end}${d.stage === 'done' && pj.pay.error ? `<p class="o3d-err" role="alert">${o3dEsc(pj.pay.error)}</p>` : ''}</section>` : ''}`;
+}
+// Built only when the data or a local state changes. The question being typed survives it.
+function o3dProjectRender() {
+  const pj = o3d.pj, el = $('#o3d-project .o3d-pj'), d = pj.data; if (!el) return;
+  const old = el.querySelector('.o3d-ask textarea'), had = old && document.activeElement === old;
+  if (old && !old.disabled) pj.q.text = old.value;
+  el.innerHTML = d ? o3dMeetingHtml(d.meeting) + o3dQuoteHtml(d) + o3dRestHtml(d) : '';
+  const ta = el.querySelector('.o3d-ask textarea');
+  if (ta) { ta.value = pj.q.text; if (had && !ta.disabled) ta.focus(); }
+}
+function o3dProjectInit(pane) {
+  o3d.pj.init = true;
+  pane.addEventListener('click', e => {
+    const pay = e.target.closest('[data-pay]'), doc = e.target.closest('[data-doc]');
+    if (pay) o3dPay(pay.dataset.pay); else if (doc) o3dDocOpen(doc.dataset.doc);
+  });
+  pane.addEventListener('submit', e => { e.preventDefault(); const ta = e.target.querySelector('textarea'); if (ta) o3dAsk(ta.value); });
+  pane.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && e.target.matches('.o3d-ask textarea')) { e.preventDefault(); e.target.form.requestSubmit(); } });
+  addEventListener('pageshow', e => { if (e.persisted && o3d.pj.pay.busy) { o3d.pj.pay.busy = ''; o3dProjectRender(); } });   // back from the payment page
+  o3dReturnFromStripe();
+}
+// Stripe sends the client back with ?pagato=1 or 0. It only picks the toast: the server confirms the payment itself.
+function o3dReturnFromStripe() {
+  const u = new URL(location.href), v = u.searchParams.get('pagato'); if (v === null) return;
+  u.searchParams.delete('pagato'); history.replaceState(null, '', u.pathname + u.search + u.hash);
+  if (v === '1') toast({ title: 'Pagamento ricevuto: la squadra si mette al lavoro' });
+  else if (v === '0') toast({ title: 'Pagamento non completato: puoi riprovare quando vuoi' });
+}
+
+/* ---------- a document, in a dialog ---------- */
+function o3dDocDialog() {
+  let dlg = $('#o3d-doc'); if (dlg) return dlg;
+  dlg = document.createElement('dialog'); dlg.id = 'o3d-doc'; dlg.className = 'o3d-doc';
+  dlg.innerHTML = '<div class="o3d-doc-head"><h2></h2><button type="button" class="btn sm" data-close>Chiudi</button></div><p class="o3d-doc-by"></p><pre class="o3d-doc-body"></pre>';
+  dlg.addEventListener('click', e => { if (e.target === dlg || e.target.closest('[data-close]')) dlg.close(); });   // Esc closes it too
+  document.body.appendChild(dlg); return dlg;
+}
+async function o3dDocOpen(n) {
+  const dlg = o3dDocDialog(), seq = o3d.pj.docSeq = (o3d.pj.docSeq || 0) + 1;
+  const meta = ((o3d.pj.data && o3d.pj.data.documents) || []).find(x => String(x.n) === String(n)) || {};
+  const set = (title, by, body) => { dlg.querySelector('h2').textContent = title; dlg.querySelector('.o3d-doc-by').textContent = by; dlg.querySelector('.o3d-doc-body').textContent = body; };
+  set(meta.title || 'Documento', meta.member ? `Scritto da ${meta.member.name}` : '', 'Carico il documento…');
+  if (!dlg.open) dlg.showModal();
+  let res = { status: 0, body: null };
+  try { const r = await officeAuth.fetch(o3dPJ('documents/' + encodeURIComponent(n))); res = { status: r.status, body: await r.json().catch(() => null) }; } catch (_) {}
+  if (seq !== o3d.pj.docSeq) return;
+  const b = res.body;
+  if (res.status === 200 && b && typeof b.body === 'string') set(b.title || meta.title || 'Documento', b.member ? `Scritto da ${b.member.name}` : '', b.body);
+  else set(meta.title || 'Documento', '', o3dFail(res, 'Non riesco ad aprire il documento. Riprova tra poco.'));
 }
 
 // The war-room whiteboard shows the client's brief instead of the latest code edit.
