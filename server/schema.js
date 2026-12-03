@@ -303,8 +303,12 @@ const STEP_3 = `
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'done', 'error', 'waiting')),
     attendees TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(attendees) AND json_type(attendees) = 'array'),
     contributions TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(contributions) AND json_type(contributions) = 'array'),
+    agenda TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(agenda) AND json_type(agenda) = 'array'),
     procedure TEXT CHECK (procedure IS NULL OR json_valid(procedure)),
     error TEXT CHECK (error IS NULL OR length(error) <= 2000),
+    -- The work after the deposit: one document per phase of the procedure.
+    work_status TEXT NOT NULL DEFAULT 'idle' CHECK (work_status IN ('idle', 'running', 'done', 'error')),
+    work_error TEXT CHECK (work_error IS NULL OR length(work_error) <= 2000),
     created_at INTEGER NOT NULL,            -- counts the automatic meetings of a day
     updated_at INTEGER NOT NULL
   );
@@ -367,12 +371,13 @@ const STEP_3 = `
   CREATE TABLE documents (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT NOT NULL REFERENCES sessions(id),
+    phase INTEGER NOT NULL CHECK (${int('phase')} AND phase >= 0),   -- the phase of the procedure it belongs to, from 0
     member_id TEXT NOT NULL CHECK (${agentId('member_id')}),
     title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
     body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 20000),
-    created_at INTEGER NOT NULL
+    created_at INTEGER NOT NULL,
+    UNIQUE (session_id, phase)             -- a retry writes only the missing documents
   );
-  CREATE INDEX documents_session ON documents(session_id, id);
 `;
 
 const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3)];

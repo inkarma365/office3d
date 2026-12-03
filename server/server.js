@@ -16,6 +16,7 @@ import { createCatalog, CatalogError } from './catalog.js';
 import { createKarma, KarmaError } from './karma.js';
 import { createSettings, SettingsError } from './settings.js';
 import { createLlm } from './llm.js';
+import { createPipeline, PipelineError } from './pipeline.js';
 
 const WEB = path.join(ROOT, 'web');
 // The browser loads three.js as ES modules from /vendor/three-<version>/. The version is part of the path, so the
@@ -59,6 +60,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   // The admin's choices for each agent and the office settings; every call to the model goes through llm.
   const settings = createSettings(db.raw, { team, defaults: { model: cfg.openrouter.model, max_tokens: cfg.openrouter.maxTokens } });
   const llm = createLlm({ cfg, settings, fetchImpl });
+  // From the brief to the paid work: meeting, procedure, quote, questions, documents (server/pipeline.js).
+  const pipeline = createPipeline({ db, llm, settings, team, tenants, mailer, cfg, log, now });
   const catalog = createCatalog(db.raw, { periodDays: cfg.karma.periodDays });
   const karma = createKarma(db.raw, { welcome: cfg.karma.welcome, periodMs: cfg.karma.periodDays * DAY, maxLeases: cfg.karma.maxLeases, now, log });
   // At most `max` calls a minute for each key (an address, an office). Old keys are dropped as the map grows.
@@ -78,6 +81,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const TOO_MANY = { error: 'Troppe richieste: riprova tra un minuto.' };
   // Admin login: few tries per address, so the password cannot be guessed by brute force.
   const loginBusy = rateLimit(5), adminBusy = rateLimit(120);
+  // The client's project tab: reads like the wallet; each question costs a model call, so only 3 a minute per office.
+  const projectReads = rateLimit(60), questionsBusy = rateLimit(3);
   const hostOk = h => { const host = String(h || '').toLowerCase(); return cfg.allowedHosts.includes(host) || /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host); };
   // A page's request carries Origin: it must be this office, over http(s). Server-to-server calls carry none.
   const originOk = (origin, host) => origin === undefined || [`https://${String(host).toLowerCase()}`, `http://${String(host).toLowerCase()}`].includes(String(origin).toLowerCase());
@@ -159,6 +164,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (mail && cfg.adminEmail) mailer.send({ to: cfg.adminEmail, subject: `Nuovo cliente Office3D: ${brief.progetto}`, text: `${summary}\n\nSessione: ${s.id}\nEmail al cliente inviata: ${mailed ? 'sì' : 'no'}` })
       .catch(err => log.error('[mail] avviso admin non riuscito:', err.message));
     log.log(`[office] nuova sessione ${s.id} per "${brief.progetto}" (email ${mailed ? 'inviata' : 'NON inviata'})`);
+    // The meeting runs in the background: Nina's reply does not wait for it, and its trouble never breaks the chat.
+    try { pipeline.start(s.id); } catch (err) { log.error('[pipeline] riunione non avviata:', err.message); }
     return { id: s.id, url, mailed };
   }
 
@@ -352,6 +359,60 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     } catch (err) { return adminFailed(res, err); }
   }
 
+  const pipelineFailed = (res, err) => {
+    if (err instanceof PipelineError) return json(res, err.status, { error: err.message });
+    throw err;
+  };
+  // An empty body is "no body" (approve without edits); anything else must be a JSON object.
+  async function pipelineBody(req) {
+    let text; try { text = await readBody(req); } catch (err) { throw new PipelineError(err.status === 413 ? 413 : 400, 'Richiesta troppo grande.'); }
+    if (!text.trim()) return undefined;
+    let v; try { v = JSON.parse(text); } catch { v = null; }
+    if (!isObject(v)) throw new PipelineError(400, 'Il corpo della richiesta deve essere un oggetto JSON.');
+    return v;
+  }
+
+  // /api/admin/sessions/<id>, .../retry, .../quote/approve, .../quote/revise, .../documents/<n>.
+  async function adminPipeline(req, res, id, what, n) {
+    const admin = adminOk(req);
+    if (!admin.ok) { req.resume(); return json(res, admin.status, { error: admin.error }); }
+    if (adminBusy(ipHash(req))) { req.resume(); return json(res, 429, TOO_MANY, { 'Retry-After': '60' }); }
+    const m = req.method, wrong = () => { req.resume(); return json(res, 405, { error: 'Operazione non prevista.' }); };
+    if (!SESSION_ID.test(id) || !db.getSession(id)) { req.resume(); return json(res, 404, { error: 'Ufficio non trovato.' }); }
+    try {
+      if (!what || what === 'document') {
+        if (m !== 'GET') return wrong();
+        if (!what) return json(res, 200, pipeline.view(id));
+        const d = pipeline.document(id, n);
+        return d ? json(res, 200, d) : json(res, 404, { error: 'Documento non trovato.' });
+      }
+      if (m !== 'POST') return wrong();
+      if (what === 'retry') { req.resume(); pipeline.retry(id); return json(res, 200, { ok: true }); }
+      const body = await pipelineBody(req);
+      if (what === 'quote/revise' && body === undefined) throw new PipelineError(400, 'Manda la nuova versione: { voci, tempi, note }.');
+      return json(res, 200, what === 'quote/approve' ? await pipeline.approveQuote(id, body) : await pipeline.reviseQuote(id, body));
+    } catch (err) { return pipelineFailed(res, err); }
+  }
+
+  // /api/s/<id>/project, /documents/<n>, /quote/questions: the client's project tab, with the key of their link.
+  async function clientProject(req, res, t, what, n) {
+    const wrong = () => { req.resume(); return json(res, 405, { error: 'Operazione non prevista.' }); };
+    try {
+      if (what === 'quote/questions') {
+        if (req.method !== 'POST') return wrong();
+        if (questionsBusy(t.id)) { req.resume(); return json(res, 429, { error: 'Troppe domande di fila: aspetta un minuto e riprova.' }, { 'Retry-After': '60' }); }
+        const body = await pipelineBody(req) || {};
+        for (const k of Object.keys(body)) if (k !== 'text') throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
+        return json(res, 201, await pipeline.ask(t.id, body.text));
+      }
+      if (req.method !== 'GET') return wrong();
+      if (projectReads(t.id + '|' + ipHash(req))) return json(res, 429, TOO_MANY, { 'Retry-After': '60' });
+      if (what === 'project') return json(res, 200, pipeline.publicView(t.id));
+      const d = pipeline.document(t.id, n);
+      return d ? json(res, 200, d) : json(res, 404, { error: 'Documento non trovato.' });
+    } catch (err) { return pipelineFailed(res, err); }
+  }
+
   async function hook(req, res, t) {
     const raw = await readJson(req);
     const agent = String(req.headers['x-office-agent'] || 'claude-code').toLowerCase();
@@ -398,6 +459,14 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       const role = orchHeader !== undefined ? (orchOk(t, orchHeader) ? 'orchestrator' : null) : viewerOk(t, bearer(req)) ? 'visitor' : null;
       if (!role) { req.resume(); return json(res, 401, { error: 'Serve la chiave di questo ufficio.' }); }
       return officeKarma(req, res, t, role, km[2] && (km[2] === 'rent' ? 'rent' : 'cancel'), km[3] && Number(km[3]));
+    }
+
+    // The client's project tab: meeting, quote, questions and documents. Only with the key of the client's link.
+    const cp = /^\/api\/s\/([^/]+)\/(project|documents\/(\d{1,4})|quote\/questions)$/.exec(p);
+    if (cp) {
+      const t = SESSION_ID.test(cp[1]) ? tenants.get(cp[1]) : null;
+      if (!viewerOk(t, bearer(req))) { req.resume(); return json(res, 401, { error: 'Serve la chiave di questo ufficio.' }); }
+      return clientProject(req, res, t, cp[3] ? 'document' : cp[2], cp[3] && Number(cp[3]));
     }
 
     // One client's office: /api/s/<id>/state for the page, /api/s/<id>/hook for the orchestrator.
@@ -450,12 +519,16 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       }
     }
 
-    // Admin: list offices and hand out a new orchestrator or client token (for T3 Code, phase 2).
     // Admin: login of the /admin page, the agents and the settings (package A of the design).
     if (p === '/api/admin/login' || p === '/api/admin/logout' || p === '/api/admin/me') return adminAccess(req, res, p.slice(11));
     const aa = /^\/api\/admin\/(agents|models|settings|test-mail)(?:\/([^/]+)(\/reset)?)?$/.exec(p);
     if (aa) return adminSetup(req, res, aa[1], aa[2], !!aa[3]);
 
+    // Admin: one office from the brief to the paid work (package B): the whole view, retry, quote and documents.
+    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|documents\/(\d{1,4})))?$/.exec(p);
+    if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'document' : ap[2], ap[3] && Number(ap[3]));
+
+    // Admin: list and open offices, hand out a new orchestrator token or client link, change the stage.
     if (p.startsWith('/api/admin/')) {
       if (!adminOk(req).ok) return deny(req, res, 401);
       if (req.method === 'GET' && p === '/api/admin/sessions') return json(res, 200, { sessions: db.listSessions(200) });
@@ -526,7 +599,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   renewal.unref();
 
   return {
-    server, tenants, openSession, karma, renewLeases, settings, llm, adminOk,
+    server, tenants, openSession, karma, renewLeases, settings, llm, adminOk, pipeline,
     close() { clearInterval(ping); clearInterval(renewal); tenants.flush(); for (const ws of wss.clients) ws.terminate(); return new Promise(r => server.close(() => r())); },
   };
 }

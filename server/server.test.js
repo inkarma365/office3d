@@ -17,10 +17,23 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const quiet = { log() {}, error() {}, warn() {} };
 let app, base, host, db, sent = [], modelReplies = [];
 
-// A fake OpenRouter: answers with whatever the test queued next. Its list of models answers the admin's picker.
+// The pipeline's steps (server/pipeline.js) ask for JSON: a fitting answer for each step, told apart by the template.
+function stepAnswer(body) {
+  const u = body.messages.at(-1).content;
+  if (u.includes('convocare la riunione')) return { esperti: ['marta', 'paolo', 'giulio'], ordine_del_giorno: ['Pagine'] };
+  if (u.includes('Sei in riunione')) return { attivita: [{ titolo: 'Analisi', ore: 4 }], rischi: [], domande: [] };
+  if (u.includes('Scrivi la procedura')) return { fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'Bozze', consegna: 'Mockup', ore: 10 }], tempi: '3 settimane' };
+  if (u.includes('Scrivi il preventivo')) return { voci: [{ descrizione: 'Design', ore: 10, importo_cents: 60000 }], tempi: '3 settimane', note: '' };
+  if (u.includes('domanda sul preventivo')) return { risposta: 'Certo, è incluso.', chiede_modifiche: false };
+  return { titolo: 'Documento', testo: 'Testo' };
+}
+// A fake OpenRouter: Nina's chat answers with whatever the test queued next; the pipeline's JSON steps get stepAnswer
+// and stay out of Nina's queue and call list, since they run in the background. The list of models answers the picker.
 const fakeFetch = async (url, init = {}) => {
   if (String(url).endsWith('/models')) { fakeFetch.modelCalls++; return { ok: true, json: async () => ({ data: [{ id: 'acme/fast-1', name: 'Acme Fast' }, { id: 'bad id!' }, { id: 'acme/smart-2' }] }) }; }
-  const body = JSON.parse(init.body); fakeFetch.calls.push(body);
+  const body = JSON.parse(init.body);
+  if (body.response_format) return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(stepAnswer(body)) } }] }), text: async () => '' };
+  fakeFetch.calls.push(body);
   const next = modelReplies.shift() || { content: 'Ok!' };
   return { ok: true, json: async () => ({ choices: [{ message: next }] }), text: async () => '' };
 };
@@ -357,4 +370,54 @@ test('Nina takes her model, greeting and message template from the admin setting
     assert.deepEqual(req.messages.slice(1), [{ role: 'assistant', content: 'Salve, sono Nina!' }, { role: 'user', content: 'Messaggio del cliente: Vorrei un sito' }]);
     assert.deepEqual(db.getChat(first.chatId).messages.map(m => m.content), ['Salve, sono Nina!', 'Vorrei un sito', 'Che bello!']);
   } finally { await call('POST', '/api/admin/agents/nina/reset', {}, admin); }
+});
+
+// ---- Package B: the meeting, the quote, the client's questions and documents ----
+
+test('every route of the project path checks its key', async () => {
+  const a = newOffice(), b = newOffice();
+  for (const [m, p] of [['GET', ''], ['GET', '/documents/1'], ['POST', '/retry'], ['POST', '/quote/approve'], ['POST', '/quote/revise']])
+    for (const h of [{}, { Authorization: 'Bearer nope' }, { Authorization: 'Bearer ' + a.viewer }])
+      assert.equal((await call(m, `/api/admin/sessions/${a.id}${p}`, m === 'GET' ? undefined : {}, h)).status, 401, `${m} admin ${p}`);
+  for (const [m, p] of [['GET', 'project'], ['GET', 'documents/1'], ['POST', 'quote/questions']])
+    for (const h of [{}, { Authorization: 'Bearer ' + b.viewer }, { Authorization: 'Bearer ' + a.orch }, { 'X-Office-Token': a.orch }])
+      assert.equal((await call(m, `/api/s/${a.id}/${p}`, m === 'GET' ? undefined : { text: 'Ciao?' }, h)).status, 401, `${m} client ${p}`);
+  assert.equal((await call('GET', '/api/admin/sessions/abcdefghijklmnop1234', undefined, admin)).status, 404);
+  const fresh = await call('GET', `/api/s/${a.id}/project`, undefined, { Authorization: 'Bearer ' + a.viewer });
+  assert.equal(fresh.status, 200); assert.equal(fresh.body.meeting, null); assert.equal(fresh.body.quote, null);
+});
+
+test('from the brief to a sent quote: the meeting runs by itself, the client never sees the draft, then asks Giulio', async () => {
+  await call('PUT', '/api/admin/settings', { price_list: 'Ora di lavoro: 60 €' }, admin);
+  try {
+    sent = [];
+    const s = (await call('POST', '/api/admin/sessions', { brief, mail: false }, admin)).body;
+    const key = { Authorization: 'Bearer ' + s.url.split('#k=')[1] };
+    await app.pipeline.running(s.id);
+    let p = (await call('GET', `/api/s/${s.id}/project`, undefined, key)).body;
+    assert.equal(p.stage, 'quote_draft'); assert.equal(p.quote, null, 'the draft is not shown'); assert.equal(p.meeting.status, 'done');
+    assert.deepEqual(p.meeting.attendees.map(x => x.id), ['marta', 'paolo', 'giulio']);
+    const v = (await call('GET', `/api/admin/sessions/${s.id}`, undefined, admin)).body;
+    assert.equal(v.session.email, 'mario@example.com'); assert.equal(v.quotes[0].status, 'draft'); assert.equal(v.meeting.contributions.length, 3);
+    assert.equal((await call('POST', `/api/admin/sessions/${s.id}/quote/revise`, undefined, admin)).status, 400);
+    const ok = await call('POST', `/api/admin/sessions/${s.id}/quote/approve`, {}, admin);
+    assert.equal(ok.status, 200); assert.equal(ok.body.quotes[0].status, 'sent');
+    assert.equal((await call('POST', `/api/admin/sessions/${s.id}/quote/approve`, {}, admin)).status, 409);
+    assert.equal((await call('POST', `/api/admin/sessions/${s.id}/retry`, undefined, admin)).status, 409);
+    p = (await call('GET', `/api/s/${s.id}/project`, undefined, key)).body;
+    assert.deepEqual([p.stage, p.quote.total_cents, p.quote.deposit_cents, p.canPay.deposit, p.questionsLeft], ['quote', 73200, 36600, true, 10]);
+    assert.ok(!JSON.stringify(p).includes('mario@'));
+    assert.ok(sent.some(m => m.to === 'mario@example.com' && /preventivo/.test(m.subject)));
+    // Questions: 201 with the answer; checked; at most 3 a minute per office.
+    const q = await call('POST', `/api/s/${s.id}/quote/questions`, { text: 'Il dominio è incluso?' }, key);
+    assert.equal(q.status, 201);
+    assert.deepEqual([q.body.question, q.body.answer, q.body.questionsLeft, typeof q.body.at], ['Il dominio è incluso?', 'Certo, è incluso.', 9, 'number']);
+    assert.equal((await call('POST', `/api/s/${s.id}/quote/questions`, { text: 'x'.repeat(1001) }, key)).status, 400);
+    assert.equal((await call('POST', `/api/s/${s.id}/quote/questions`, { text: 'Ok?', extra: 1 }, key)).status, 400);
+    const busy = await call('POST', `/api/s/${s.id}/quote/questions`, { text: 'E i tempi?' }, key);
+    assert.equal(busy.status, 429); assert.equal(busy.headers.get('retry-after'), '60');
+    assert.deepEqual((await call('GET', `/api/s/${s.id}/project`, undefined, key)).body.questions.map(x => x.question), ['Il dominio è incluso?']);
+    assert.equal((await call('GET', `/api/s/${s.id}/documents/1`, undefined, key)).status, 404);
+    assert.equal((await call('GET', `/api/admin/sessions/${s.id}/documents/1`, undefined, admin)).status, 404);
+  } finally { await call('PUT', '/api/admin/settings', { price_list: '' }, admin); }
 });

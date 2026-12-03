@@ -121,6 +121,8 @@ test('step 3 holds the rules of quotes and payments: whole cents, known states, 
   assert.throws(() => pay('paid'), /UNIQUE/, 'the deposit is paid once');
   assert.throws(() => pay('paid', 'tip'), /CHECK/);
   pay('pending');
-  assert.throws(() => raw.exec(`INSERT INTO documents (session_id, member_id, title, body, created_at) VALUES ('nessuna-sessione', 'luca', 'T', 'B', 1)`), /FOREIGN KEY/);
+  assert.throws(() => raw.exec(`INSERT INTO documents (session_id, phase, member_id, title, body, created_at) VALUES ('nessuna-sessione', 0, 'luca', 'T', 'B', 1)`), /FOREIGN KEY/);
+  raw.prepare(`INSERT INTO documents (session_id, phase, member_id, title, body, created_at) VALUES (?, 0, 'luca', 'T', 'B', 1)`).run(id);
+  assert.throws(() => raw.prepare(`INSERT INTO documents (session_id, phase, member_id, title, body, created_at) VALUES (?, 0, 'marta', 'T', 'B', 1)`).run(id), /UNIQUE/, 'one document per phase');
   db.close();
 });

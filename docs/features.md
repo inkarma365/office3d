@@ -4,6 +4,7 @@ Tutto quello che fa Office3D, in breve. Per installare e avviare, vedi il [READM
 
 - [Lobby e Nina](#lobby-e-nina)
 - [Ufficio del cliente](#ufficio-del-cliente)
+- [Dalla richiesta al preventivo e al lavoro](#dalla-richiesta-al-preventivo-e-al-lavoro)
 - [La squadra](#la-squadra)
 - [Cosa fanno i robot](#cosa-fanno-i-robot)
 - [Avvisi della squadra](#avvisi-della-squadra)
@@ -164,6 +165,27 @@ Ogni cliente ha il suo ufficio, all'indirizzo `/s/<id>#k=<chiave>`. Si apre solo
 ![L'ufficio di Office3D sul Duomo di Milano, visto dalla terrazza](images/milan-office-duomo.png)
 
 *La terrazza dell'ufficio, con il Duomo e la Galleria. Edifici © contributori [OpenStreetMap](https://www.openstreetmap.org/copyright).*
+
+## Dalla richiesta al preventivo e al lavoro
+
+Quando Nina salva la richiesta, l'ufficio lavora da solo (`server/pipeline.js`). La risposta di Nina nella chat non aspetta.
+
+1. **Convocazione.** Nina sceglie da 2 a 5 esperti e scrive l'ordine del giorno. Paolo e Giulio ci sono sempre. Se la risposta del modello non va bene, gli esperti si scelgono dai servizi della richiesta.
+2. **Riunione.** Ogni esperto parla a turno: attività con le ore, rischi, domande per il cliente. Ognuno legge gli interventi di prima.
+3. **Procedura.** Paolo scrive le fasi del lavoro. Ogni fase ha un responsabile.
+4. **Preventivo.** Giulio scrive le voci con il listino delle impostazioni. Il server ricalcola imponibile, IVA, totale e acconto (metà del totale). Senza listino la riunione si ferma prima del preventivo: l'amministratore scrive il listino e preme «Riprova».
+5. **Invio.** Di base il preventivo resta in bozza e l'amministratore riceve una mail. Lo approva (anche dopo averlo cambiato) dalla pagina di amministrazione. Con l'invio automatico acceso, parte subito. Il cliente riceve il preventivo per email e lo vede nel suo ufficio. Una nuova versione sostituisce la vecchia.
+
+Altre regole:
+
+- Gli esperti leggono solo la richiesta: mai l'email né il nome del cliente.
+- Le risposte del modello sono controllate. Una risposta che non si può usare ferma il passo.
+- Se un passo non riesce, la riunione si ferma, l'amministratore riceve una mail e nella pagina di amministrazione c'è «Riprova». La riunione riprende dal passo fermo: quello che è già fatto resta.
+- Dopo un riavvio del server, le riunioni rimaste a metà ripartono da sole.
+- Al massimo N riunioni automatiche al giorno (impostazione «riunioni al giorno», di base 30). Oltre, la riunione aspetta il via dell'amministratore.
+- Mentre lavorano, i robot si vedono nell'ufficio del cliente. Le pagine aperte si aggiornano da sole.
+- Il cliente fa domande sul preventivo dalla scheda **Progetto**: al massimo 10 per preventivo e 3 al minuto. Giulio risponde ma non cambia il prezzo. Se il cliente chiede modifiche, l'amministratore riceve una mail.
+- Quando l'acconto è pagato, il cliente riceve una conferma e l'amministratore riceve i compiti per gli agenti esterni (mai un token). Poi ogni responsabile scrive il documento della sua fase. Il cliente lo legge nel suo ufficio.
 
 ## La squadra
 
