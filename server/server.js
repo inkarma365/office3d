@@ -49,7 +49,9 @@ const bearer = req => /^Bearer\s+(\S+)$/i.exec(req.headers.authorization || '')?
 // Browsers can't set headers on a WebSocket, so the page offers its key as a second subprotocol.
 const wsToken = req => String(req.headers['sec-websocket-protocol'] || '').split(',').map(s => s.trim()).find(p => p.startsWith(WS_PROTOCOL + '.token.'))?.slice(WS_PROTOCOL.length + 7);
 
-const inlineScriptHashes = html => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${crypto.createHash('sha256').update(m[1]).digest('base64')}'`);
+// A browser turns CRLF and a lone CR into LF while it parses the page, and it hashes that text. So the hash must be of the
+// normalized text too: a page checked out with Windows line ends (deploy.sh ships the working tree) would else be refused.
+export const inlineScriptHashes = html => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${crypto.createHash('sha256').update(m[1].replace(/\r\n?/g, '\n')).digest('base64')}'`);
 const pagePolicy = (html, host) => [
   "default-src 'self'", `script-src 'self' ${inlineScriptHashes(html).join(' ')}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",

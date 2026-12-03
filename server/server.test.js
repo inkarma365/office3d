@@ -2,12 +2,13 @@ import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { openDb } from './db.js';
 import { loadTeam } from './tenants.js';
-import { createApp } from './server.js';
+import { createApp, inlineScriptHashes } from './server.js';
 import { config } from './config.js';
 import { checkBrief, validEmail } from './onboarding.js';
 import { Store } from './store.js';
@@ -104,6 +105,15 @@ test('only an explicit renderer flag changes the office page bytes', async () =>
   const pinned = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).dependencies.three;
   assert.ok(loader.includes(`from '/vendor/three-${pinned}/three.webgpu.js'`));
   assert.ok(loader.includes(`from '/vendor/three-${pinned}/three.module.js'`));
+});
+
+test('the policy hash of an inline script is the same for Windows and Unix line ends', () => {
+  const lf = 'var a = 1;\nvar b = 2;\n';
+  const want = `'sha256-${crypto.createHash('sha256').update(lf).digest('base64')}'`;
+  // A browser reads CRLF and a lone CR as LF, so all three pages must give the hash of the LF text.
+  for (const text of [lf, lf.replace(/\n/g, '\r\n'), lf.replace(/\n/g, '\r')]) {
+    assert.deepEqual(inlineScriptHashes(`<html><script>${text}</script></html>`), [want]);
+  }
 });
 
 test('three-global.js imports the three.js version that package.json pins', () => {

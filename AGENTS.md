@@ -93,6 +93,7 @@ Treat browser performance as a requirement for every change. Optimize furniture,
 - Write in Italian, in plain words, for a person. Do not write file names, function names, routes or error codes in the text. A `scheda` may hold technical keys.
 - A new robot body model (`BODIES`) or a new city (`CITIES`) needs its own voce. The test fails until it has one.
 - Pictures go in `web/guida/`, as WebP under 250 KB, with relative paths (`guida/name.webp`), so the page also opens from disk.
+- After a deploy, open `/guida.html` and check that the voci are there. An empty page means the browser refused the script (for example, line ends that do not match the policy hash).
 - `npm test` runs `scripts/guide.test.mjs`; `tests/guida.spec.mjs` opens the page in a browser (CI only). They check that the block parses, that ids are unique, that every `novita` voce exists, that `stato` and the dates are valid, that `aggiornato` is the date of the first `novita` entry and the newest date, that each body model and each city has exactly one voce, and that the page stays one self-contained file (no outside script, style or address, no inline event handler), that every picture exists, and that the online page shows without errors.
 
 ## Check your work
