@@ -98,3 +98,17 @@ test('text from a client or a model is shown as text, never as HTML', async ({ p
   expect(await page.locator('#a-app img').count()).toBe(0);
   expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
 });
+
+test('an office with no meeting has a button that starts it, after a confirmation', async ({ page, office }) => {
+  const o = await office.newOffice();
+  let started = 0;
+  await page.route(/\/api\/admin\/sessions\/[^/]+$/, r => r.fulfill({ json: detail(o.id, { meeting: null, quotes: [] }) }));
+  await page.route(/\/api\/admin\/sessions\/[^/]+\/retry$/, r => { started++; r.fulfill({ json: detail(o.id, { meeting: null, quotes: [] }) }); });
+  await login(page, office);
+  await page.locator('.a-item').first().click();
+  await expect(page.locator('#a-detail')).toContainText('La riunione non è ancora partita.');
+  await page.getByRole('button', { name: 'Avvia la riunione' }).click();
+  await expect(page.locator('#a-dlg')).toContainText('ha un costo');
+  await page.locator('#a-dlg-yes').click();
+  await expect.poll(() => started).toBe(1);
+});

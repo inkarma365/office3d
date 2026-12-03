@@ -277,7 +277,7 @@
   function meetingBlock(v) {
     const m = v.meeting, work = v.work, id = sessionOf(v).id;
     const card = el('section', { class: 'a-card' }, el('h3', { text: 'La riunione' }));
-    if (!m) { card.append(el('p', { class: 'a-muted', text: 'La riunione non è ancora partita.' })); }
+    if (!m) card.append(el('div', { class: 'a-row' }, el('p', { class: 'a-muted', text: 'La riunione non è ancora partita.' }), btn('Avvia la riunione', e => run(e.currentTarget, () => startMeeting(id)), 'sm primary')));
     else {
       card.append(el('div', { class: 'a-row' }, el('span', { class: 'pill ' + (m.status === 'done' ? 's-done' : m.status === 'error' ? 's-idle' : 's-working'), text: MEETING[m.status] || m.status }),
         m.status === 'error' || m.status === 'waiting' ? btn('Riprova', e => run(e.currentTarget, () => retry(id)), 'sm primary') : null));
@@ -308,6 +308,12 @@
         f.attivita ? el('div', { class: 'a-text a-note', text: Array.isArray(f.attivita) ? f.attivita.join('; ') : String(f.attivita) }) : null,
         f.consegna ? el('div', { class: 'a-note', text: 'Consegna: ' + f.consegna }) : null))),
       p.tempi ? el('p', { text: 'Tempi: ' + p.tempi }) : null);
+  }
+  async function startMeeting(id) {
+    if (!await ask('Avviare la riunione?', 'La squadra si riunisce e usa il modello: ha un costo.', 'Avvia')) return;
+    await api('POST', `/sessions/${encodeURIComponent(id)}/retry`, {});
+    say('La riunione è partita.');
+    await loadOffice(id, { quiet: true });
   }
   async function retry(id) {
     if (!await ask('Riprovare?', 'La squadra riparte dal passo fermo e usa di nuovo il modello: ha un costo.', 'Riprova')) return;
@@ -431,7 +437,7 @@
       state.view = view; renderOffice(view, false); loadList(); say('Pagamento segnato.');
     }), 'sm');
     return el('section', { class: 'a-card' }, el('h3', { text: 'I pagamenti' }),
-      pays.length ? el('ul', { class: 'a-ul' }, pays.map(p => el('li', { text: `${KIND[p.kind] || p.kind}: ${money(p.amount_cents)} — ${p.status === 'paid' ? 'pagato' + (p.paid_at ? ' il ' + when(p.paid_at) : '') : 'in attesa'} — ${METHOD[p.method] || p.method}` })))
+      pays.length ? el('ul', { class: 'a-ul' }, pays.map(p => el('li', { text: `${KIND[p.kind] || p.kind}: ${money(p.amount_cents)} — ${p.status === 'paid' ? 'pagato' + (p.paid_at ? ' il ' + when(p.paid_at) : '') : (p.method === 'stripe' && p.status === 'pending' ? 'pagamento aperto su Stripe, non ancora completato' : 'in attesa')} — ${METHOD[p.method] || p.method}` })))
         : el('p', { class: 'a-muted', text: 'Nessun pagamento.' }),
       el('div', { class: 'a-row a-sub' }, !paid('deposit') ? mark('deposit', 'Segna acconto ricevuto', 'l’acconto') : null,
         paid('deposit') && !paid('balance') ? mark('balance', 'Segna saldo ricevuto', 'il saldo') : null));
@@ -555,7 +561,7 @@
     const vat = el('input', { class: 'a-in num', id: 'st-vat', type: 'number', min: 0, max: 100, step: 1, value: String(s.vat_percent ?? 22) });
     const per = el('input', { class: 'a-in num', id: 'st-per', type: 'number', min: 0, max: 1000, step: 1, value: String(s.meetings_per_day ?? 30) });
     const mail = el('input', { class: 'a-in', id: 'st-mail', type: 'email', placeholder: 'Lascia vuoto per usare la mail dell’amministratore' });
-    root.addEventListener('input', () => { state.settingsDirty = true; });
+    if (!root.dataset.dirtyWatch) { root.dataset.dirtyWatch = '1'; root.addEventListener('input', () => { state.settingsDirty = true; }); }   // once: the same root is drawn again after a save
     const yes = ok => el('span', { class: 'pill ' + (ok ? 's-done' : 's-idle'), text: ok ? 'Configurato' : 'Non configurato' });
 
     const save = e => run(e.currentTarget, async () => {
@@ -582,7 +588,7 @@
           el('div', {}, el('label', { class: 'a-label', for: 'st-auto', text: 'Invia i preventivi in automatico' }),
             el('p', { class: 'a-warn', text: 'Attenzione: se è acceso, il preventivo scritto dal modello arriva al cliente per mail senza che tu lo approvi. Spento, resta in bozza finché non lo approvi tu.' }))),
         el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'st-price', text: 'Listino e regole di prezzo' }),
-          el('span', { class: 'a-note', text: 'Il modello usa questo testo per scegliere i prezzi. Se è vuoto, deve inventarli.' }), price),
+          el('span', { class: 'a-note', text: 'Il modello usa questo testo per scegliere i prezzi. Senza listino la riunione si fa lo stesso, ma il preventivo si ferma finché non lo scrivi: poi premi Riprova.' }), price),
         el('div', { class: 'a-grid a-sub' },
           el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-vat', text: 'IVA (%)' }), vat),
           el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-per', text: 'Riunioni automatiche al giorno' }), per,

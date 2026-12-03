@@ -261,10 +261,19 @@ test('back from Stripe: a thank-you or a neutral toast, the address is cleaned, 
   const calls = await pjRoutes(page, id, s);
   const back = v => { const u = new URL(o.url); u.searchParams.set('pagato', v); return u.toString(); };
   await page.goto(back('1'));
-  await expect(page.locator('#toasts .toast')).toContainText('Pagamento ricevuto: la squadra si mette al lavoro', PJ_WAIT);
+  await expect(page.locator('#toasts .toast')).toContainText('Stiamo registrando il pagamento', PJ_WAIT);
   expect(page.url()).not.toContain('pagato');
   await expect.poll(() => calls.filter(c => c.what === 'project').length).toBeGreaterThan(0);
   await page.goto(back('0'));
   await expect(page.locator('#toasts .toast')).toContainText('Pagamento non completato: puoi riprovare quando vuoi', PJ_WAIT);
   expect(page.url()).not.toContain('pagato');
+});
+
+test('an expired quote has no pay button, only a calm sentence', async ({ page, office }) => {
+  const o = await office.newOffice('Sito Scaduto'), id = o.url.match(/\/s\/([\w-]+)/)[1];
+  await pjRoutes(page, id, { project: pjData({ quote: pjQuote({ expired: true }) }) });
+  await page.goto(o.url);
+  await expect(page.locator('#o3d-project')).toContainText('Questo preventivo è scaduto', PJ_WAIT);
+  await expect(page.locator('#o3d-project')).toContainText('info@inkarma.it');
+  expect(await page.locator('#o3d-project [data-pay]').count()).toBe(0);
 });

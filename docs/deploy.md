@@ -23,6 +23,7 @@ cd htdocs/office.inkarma.it && source ~/.nvm/nvm.sh
 node scripts/sessions.mjs list
 node scripts/sessions.mjs orch-token <id>     # token per T3 Code
 node scripts/sessions.mjs new-link <id>       # nuovo link per il cliente (il vecchio smette di funzionare)
+node scripts/sessions.mjs create "<progetto>" <email> "<descrizione>" [--no-mail] [--meeting]   # --meeting avvia la riunione con il modello (ha un costo)
 ```
 
 ## Email

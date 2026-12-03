@@ -391,7 +391,7 @@ test('from the brief to a sent quote: the meeting runs by itself, the client nev
   await call('PUT', '/api/admin/settings', { price_list: 'Ora di lavoro: 60 €' }, admin);
   try {
     sent = [];
-    const s = (await call('POST', '/api/admin/sessions', { brief, mail: false }, admin)).body;
+    const s = (await call('POST', '/api/admin/sessions', { brief, mail: false, meeting: true }, admin)).body;
     const key = { Authorization: 'Bearer ' + s.url.split('#k=')[1] };
     await app.pipeline.running(s.id);
     let p = (await call('GET', `/api/s/${s.id}/project`, undefined, key)).body;
@@ -420,4 +420,12 @@ test('from the brief to a sent quote: the meeting runs by itself, the client nev
     assert.equal((await call('GET', `/api/s/${s.id}/documents/1`, undefined, key)).status, 404);
     assert.equal((await call('GET', `/api/admin/sessions/${s.id}/documents/1`, undefined, admin)).status, 404);
   } finally { await call('PUT', '/api/admin/settings', { price_list: '' }, admin); }
+});
+
+test('an office made by the admin has no meeting unless the body asks for one', async () => {
+  const s = (await call('POST', '/api/admin/sessions', { brief, mail: false }, admin)).body;
+  await app.pipeline.running(s.id);
+  const key = { Authorization: 'Bearer ' + s.url.split('#k=')[1] };
+  const p = (await call('GET', `/api/s/${s.id}/project`, undefined, key)).body;
+  assert.equal(p.meeting, null); assert.equal(p.quote, null);
 });

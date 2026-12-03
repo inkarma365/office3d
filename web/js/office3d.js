@@ -265,7 +265,8 @@ function o3dQuoteHtml(d) {
   const sum = (k, v, cls = '') => `<div class="${cls}"><dt>${k}</dt><dd>${o3dEsc(o3dEur(v))}</dd></div>`;
   const open = q.status === 'sent' && d.stage === 'quote';
   let pay = '';
-  if (open && c.deposit && c.online) pay = `<button type="button" class="btn primary o3d-pay" data-pay="deposit"${pj.pay.busy ? ' disabled' : ''}>${pj.pay.busy === 'deposit' ? 'Ti porto al pagamento…' : `Accetta e paga l'acconto (${o3dEsc(o3dEur(q.deposit_cents))})`}</button>`;
+  if (open && q.expired && paid.deposit !== 'paid') pay = '<p class="o3d-calm">Questo preventivo è scaduto. Scrivi a info@inkarma.it e ti mandiamo uno aggiornato.</p>';
+  else if (open && c.deposit && c.online) pay = `<button type="button" class="btn primary o3d-pay" data-pay="deposit"${pj.pay.busy ? ' disabled' : ''}>${pj.pay.busy === 'deposit' ? 'Ti porto al pagamento…' : `Accetta e paga l'acconto (${o3dEsc(o3dEur(q.deposit_cents))})`}</button>`;
   else if (open && !c.online && paid.deposit !== 'paid') pay = '<p class="o3d-calm">Per il pagamento dell’acconto ti scriviamo noi, per metterci d’accordo.</p>';
   else if (q.status === 'accepted' || paid.deposit === 'paid') pay = '<p class="o3d-calm">Hai accettato il preventivo e l’acconto è stato ricevuto. Grazie!</p>';
   const qs = (d.questions || []).map(x => `<li><p class="o3d-q">${o3dEsc(x.question)}</p>${x.answer ? `<p class="o3d-a"><b>Giulio:</b> ${o3dEsc(x.answer)}</p>` : ''}</li>`).join('');
@@ -318,7 +319,7 @@ function o3dProjectInit(pane) {
 function o3dReturnFromStripe() {
   const u = new URL(location.href), v = u.searchParams.get('pagato'); if (v === null) return;
   u.searchParams.delete('pagato'); history.replaceState(null, '', u.pathname + u.search + u.hash);
-  if (v === '1') toast({ title: 'Pagamento ricevuto: la squadra si mette al lavoro' });
+  if (v === '1') toast({ title: 'Grazie! Stiamo registrando il pagamento: tra poco lo vedrai qui' });
   else if (v === '0') toast({ title: 'Pagamento non completato: puoi riprovare quando vuoi' });
 }
 

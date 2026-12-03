@@ -164,7 +164,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const sessionUrl = (id, viewer) => `${cfg.publicUrl}/s/${id}#k=${viewer}`;
 
   // Nina saved the brief: open the client's office and mail them its link.
-  async function openSession(brief, { mail = true } = {}) {
+  async function openSession(brief, { mail = true, meeting = true } = {}) {
     const s = db.createSession({ clientName: brief.nome, company: brief.azienda, email: brief.email, project: brief.progetto, brief });
     tenants.get(s.id);                                             // seeds the team now, so the office is ready when they click
     const url = sessionUrl(s.id, s.viewer), summary = briefSummary(brief);
@@ -175,7 +175,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       .catch(err => log.error('[mail] avviso admin non riuscito:', err.message));
     log.log(`[office] nuova sessione ${s.id} per "${brief.progetto}" (email ${mailed ? 'inviata' : 'NON inviata'})`);
     // The meeting runs in the background: Nina's reply does not wait for it, and its trouble never breaks the chat.
-    try { pipeline.start(s.id); } catch (err) { log.error('[pipeline] riunione non avviata:', err.message); }
+    if (meeting) try { pipeline.start(s.id); } catch (err) { log.error('[pipeline] riunione non avviata:', err.message); }
     return { id: s.id, url, mailed };
   }
 
@@ -567,7 +567,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       if (req.method === 'POST' && p === '/api/admin/sessions') {
         const body = await readJson(req), checked = checkBrief(body.brief);
         if (checked.error) return json(res, 400, { error: checked.error });
-        const s = await openSession(checked.brief, { mail: body.mail !== false });
+        const s = await openSession(checked.brief, { mail: body.mail !== false, meeting: body.meeting === true });   // an admin office has no meeting unless asked
         const orch = db.rotateOrch(s.id); const t = tenants.open.get(s.id); if (t) t.row = db.getSession(s.id);
         return json(res, 200, { ...s, orchestratorToken: orch, hook: `${cfg.publicUrl}/api/s/${s.id}/hook` });
       }
