@@ -223,3 +223,54 @@ La pagina si aggiorna con il messaggio `{ type: 'office' }` che c'è già.
 3. In parallelo: **C** Stripe, **D** pagina admin, **E** ufficio del cliente.
 
 Ogni pacchetto ha i suoi test (`server/*.test.js`; per le pagine `tests/*.spec.mjs`). `npm test` deve passare.
+
+## Contratti precisi (B, C, D ed E leggono qui)
+
+Soldi sempre in centesimi interi (`*_cents`). Date in millisecondi (`at`, `created_at`…). Ogni errore è `{ "error": "testo in italiano" }`.
+
+### `GET /api/s/<id>/project` (chiave del cliente, `Authorization: Bearer`)
+
+```
+{
+  stage,
+  meeting: null | { status: 'pending' | 'running' | 'done', attendees: [{ id, name, role }], agenda: [string],
+                    procedure: null | { fasi: [{ titolo, responsabile: { id, name }, attivita, consegna }], tempi } },
+  quote: null | { version, status: 'sent' | 'accepted', voci: [{ descrizione, importo_cents }], net_cents, vat_percent,
+                  vat_cents, total_cents, deposit_cents, balance_cents, tempi, note, valid_until },
+  questions: [{ question, answer, at }],
+  questionsLeft: number,
+  documents: [{ n, title, member: { id, name }, at }],
+  payments: { deposit: 'none' | 'paid', balance: 'none' | 'paid' },
+  canPay: { deposit: boolean, balance: boolean, online: boolean }
+}
+```
+
+- Per il cliente `error` e `waiting` della riunione diventano `pending`. Le ore non si vedono. La bozza non si vede.
+- `online` dice se Stripe è configurato. `canPay.deposit` è vero con un preventivo `sent`, fase `quote` e acconto non pagato. `canPay.balance` è vero in fase `done` con saldo non pagato.
+- Quando cambia qualcosa (fase, riunione, preventivo, risposta, documento, pagamento) il server manda alle pagine aperte il messaggio che c'è già, `{ type: 'office', office: { id, brief } }`. La pagina allora rilegge `/project`.
+- `POST /api/s/<id>/quote/questions { text }` → `201 { question, answer, at, questionsLeft }`.
+- `GET /api/s/<id>/documents/<n>` → `{ n, title, body, member: { id, name }, at }`.
+- `POST /api/s/<id>/pay { kind }` → `200 { url }`. La pagina va a quell'indirizzo. Senza Stripe: `503` con un testo per il cliente. Stripe riporta il cliente a `/s/<id>?pagato=1` oppure `/s/<id>?pagato=0` (la chiave resta nel browser).
+
+### `GET /api/admin/sessions/<id>`
+
+```
+{
+  session: { id, created_at, client_name, company, email, project, stage, brief },
+  meeting: null | { status, error, attendees: [{ id, name, role }], agenda: [string],
+                    contributions: [{ member: { id, name }, attivita: [{ titolo, ore }], rischi: [string], domande: [string] }],
+                    procedure: null | { fasi: [{ titolo, responsabile: { id, name }, attivita, consegna, ore }], tempi } },
+  quotes: [{ id, version, status, voci: [{ descrizione, ore, importo_cents }], net_cents, vat_percent, vat_cents,
+             total_cents, deposit_cents, tempi, note, valid_until, created_at, sent_at }],        // la più nuova per prima
+  questions: [{ id, quote_version, question, answer, wants_change, at }],
+  payments: [{ id, kind, amount_cents, method, status, created_at, paid_at }],
+  documents: [{ n, title, member: { id, name }, at }],
+  work: { status: 'idle' | 'running' | 'done' | 'error', error }
+}
+```
+
+- `GET /api/admin/sessions/<id>/documents/<n>` → come per il cliente.
+- `POST /api/admin/sessions/<id>/retry` → `{ ok: true }`: riparte la riunione ferma (`error`, `waiting`) o il lavoro fermo.
+- `POST .../quote/approve` e `.../quote/revise` → la vista intera, come il `GET`. Corpo: `{ voci: [{ descrizione, ore, importo_cents }], tempi, note }`.
+- `POST .../payments { kind }` → la vista intera.
+- Le route che c'erano già restano: `GET /api/admin/sessions`, `POST .../stage { stage }`, `.../viewer-link`, `.../orchestrator-token`.
