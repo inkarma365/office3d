@@ -6,14 +6,16 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { WebSocketServer } from 'ws';
 import { ROOT } from './config.js';
-import { hashToken } from './db.js';
+import { hashToken, newId } from './db.js';
 import { normalize } from './adapters.js';
 import { isObject } from './lib.js';
 import { createTenants, publicBrief } from './tenants.js';
-import { GREETING, runTurn, briefSummary, checkBrief } from './onboarding.js';
+import { runTurn, briefSummary, checkBrief, validEmail } from './onboarding.js';
 import { sessionMail } from './mailer.js';
 import { createCatalog, CatalogError } from './catalog.js';
 import { createKarma, KarmaError } from './karma.js';
+import { createSettings, SettingsError } from './settings.js';
+import { createLlm } from './llm.js';
 
 const WEB = path.join(ROOT, 'web');
 // The browser loads three.js as ES modules from /vendor/three-<version>/. The version is part of the path, so the
@@ -27,6 +29,9 @@ const MAX_WS_MESSAGE = 16 * 1024;
 const WS_PROTOCOL = 'office3d';
 const SESSION_ID = /^[A-Za-z0-9_-]{16,40}$/;
 const DAY = 24 * 60 * 60 * 1000;
+const HOUR = 60 * 60 * 1000;
+const ADMIN_COOKIE = 'o3d_admin';
+const ADMIN_SESSION_MS = 12 * HOUR;
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webp': 'image/webp', '.woff2': 'font/woff2' };
@@ -49,8 +54,11 @@ const pagePolicy = (html, host) => [
   "object-src 'none'", "base-uri 'self'", "form-action 'none'", "frame-ancestors 'none'",
 ].join('; ');
 
-export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now = () => Date.now() }) {
+export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = console, now = () => Date.now() }) {
   const tenants = createTenants({ db, team });
+  // The admin's choices for each agent and the office settings; every call to the model goes through llm.
+  const settings = createSettings(db.raw, { team, defaults: { model: cfg.openrouter.model, max_tokens: cfg.openrouter.maxTokens } });
+  const llm = createLlm({ cfg, settings, fetchImpl });
   const catalog = createCatalog(db.raw, { periodDays: cfg.karma.periodDays });
   const karma = createKarma(db.raw, { welcome: cfg.karma.welcome, periodMs: cfg.karma.periodDays * DAY, maxLeases: cfg.karma.maxLeases, now, log });
   // At most `max` calls a minute for each key (an address, an office). Old keys are dropped as the map grows.
@@ -68,12 +76,47 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now
   // Karma: an office reads its wallet a few times a minute and rents or cancels a lot less; admins get some room.
   const karmaReads = rateLimit(60), karmaWrites = rateLimit(20), karmaAdmin = rateLimit(120);
   const TOO_MANY = { error: 'Troppe richieste: riprova tra un minuto.' };
+  // Admin login: few tries per address, so the password cannot be guessed by brute force.
+  const loginBusy = rateLimit(5), adminBusy = rateLimit(120);
   const hostOk = h => { const host = String(h || '').toLowerCase(); return cfg.allowedHosts.includes(host) || /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host); };
   // A page's request carries Origin: it must be this office, over http(s). Server-to-server calls carry none.
   const originOk = (origin, host) => origin === undefined || [`https://${String(host).toLowerCase()}`, `http://${String(host).toLowerCase()}`].includes(String(origin).toLowerCase());
   const addressedHere = req => hostOk(req.headers.host) && originOk(req.headers.origin, req.headers.host);
   const clientIp = req => (cfg.trustProxy && (req.headers['cf-connecting-ip'] || req.headers['x-real-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0].trim())) || req.socket.remoteAddress || '';
   const ipHash = req => hashToken('ip:' + clientIp(req)).slice(0, 32);
+
+  // Admin sessions of the /admin page: in memory, by the hash of the cookie, so a restart logs everybody out.
+  const adminSessions = new Map();
+  const adminCookie = req => {
+    for (const part of String(req.headers.cookie || '').split(';')) {
+      const i = part.indexOf('='); if (i > 0 && part.slice(0, i).trim() === ADMIN_COOKIE) return part.slice(i + 1).trim();
+    }
+    return '';
+  };
+  const cookieSession = req => {
+    const c = adminCookie(req); if (!c) return null;
+    const key = hashToken('admin:' + c), until = adminSessions.get(key);
+    if (!until) return null;
+    if (until <= now()) { adminSessions.delete(key); return null; }
+    return key;
+  };
+  const cookieHeader = (value, maxAgeS) => `${ADMIN_COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=${maxAgeS}${cfg.publicUrl.startsWith('https:') ? '; Secure' : ''}`;
+  /**
+   * The one gate of every /api/admin/ route: the Bearer ADMIN_TOKEN (scripts) or the login cookie (the /admin page).
+   * With the cookie, a request that writes must come from a page of this site (Origin), so another site cannot use it.
+   * -> { ok: true, via } or { ok: false, status, error }.
+   */
+  function adminOk(req) {
+    if (!cfg.adminToken && !cfg.adminPassword) return { ok: false, status: 403, error: 'L’amministrazione non è attiva su questo server.' };
+    if (cfg.adminToken && same(bearer(req), cfg.adminToken)) return { ok: true, via: 'token' };
+    if (cookieSession(req)) {
+      const writes = req.method !== 'GET' && req.method !== 'HEAD';
+      if (writes && (req.headers.origin === undefined || !originOk(req.headers.origin, req.headers.host)))
+        return { ok: false, status: 403, error: 'Richiesta rifiutata: ricarica la pagina di amministrazione e riprova.' };
+      return { ok: true, via: 'cookie' };
+    }
+    return { ok: false, status: 401, error: 'Token amministratore mancante o non valido.' };
+  }
 
   const json = (res, code, body, headers = {}) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers }); res.end(JSON.stringify(body)); };
   const deny = (req, res, code) => { req.resume(); res.writeHead(code); res.end(); };
@@ -126,9 +169,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now
     if (!chat) {                                                   // a new conversation starts with Nina's greeting
       const ip = ipHash(req);
       if (db.chatsSince(ip, Date.now() - DAY) >= cfg.limits.chatsPerIpPerDay) return json(res, 429, { error: 'Oggi abbiamo già parlato parecchio! Riprova domani o scrivici a info@inkarma.it.' });
-      const id = db.createChat(ip, [{ role: 'assistant', content: GREETING }]);
+      const greeting = settings.prompt('nina', 'saluto');
+      const id = db.createChat(ip, [{ role: 'assistant', content: greeting }]);
       chat = db.getChat(id);
-      if (!text) return json(res, 200, { chatId: id, reply: GREETING, done: false });
+      if (!text) return json(res, 200, { chatId: id, reply: greeting, done: false });
     }
     if (chat.session_id) return json(res, 200, { chatId: chat.id, reply: 'Abbiamo già tutto, grazie! Controlla la tua email per il link al tuo ufficio.', done: true });
     if (!text) return json(res, 400, { error: 'Scrivi un messaggio.' });
@@ -137,7 +181,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now
     if (db.turnsSince(Date.now() - DAY) >= cfg.limits.turnsPerDay) return json(res, 503, { error: 'Nina è molto occupata in questo momento. Riprova più tardi.' });
     if (!cfg.openrouter.key) return json(res, 503, { error: 'La chat non è ancora configurata.' });
     let out;
-    try { out = await runTurn({ cfg: cfg.openrouter, messages: chat.messages, text, openSession, fetchImpl }); }
+    try { out = await runTurn({ llm, messages: chat.messages, text, openSession }); }
     catch (err) { log.error('[onboarding]', err.message); return json(res, 502, { error: 'Nina ha avuto un intoppo di connessione. Riprova tra un attimo.' }); }
     db.saveChat(chat.id, chat.messages, chat.turns + 1, out.session?.id || null);
     return json(res, 200, { chatId: chat.id, reply: out.reply, done: !!out.session, ...(out.session ? { sessionUrl: out.session.url, mailed: out.session.mailed } : {}) });
@@ -191,8 +235,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now
   }
 
   async function adminKarma(req, res, url, what, leaseId) {
-    if (!cfg.adminToken) { req.resume(); return json(res, 403, { error: 'L’amministrazione non è attiva su questo server.' }); }
-    if (!same(bearer(req), cfg.adminToken)) { req.resume(); return json(res, 401, { error: 'Token amministratore mancante o non valido.' }); }
+    const admin = adminOk(req);
+    if (!admin.ok) { req.resume(); return json(res, admin.status, { error: admin.error }); }
     if (karmaAdmin(ipHash(req))) { req.resume(); return json(res, 429, TOO_MANY, { 'Retry-After': '60' }); }
     const m = req.method, n = k => { const v = url.searchParams.get(k); return v === null ? undefined : /^\d{1,15}$/.test(v) ? Number(v) : NaN; };
     try {
@@ -216,6 +260,96 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now
       if ([walletId, before, limit].some(v => Number.isNaN(v))) return json(res, 400, { error: 'Parametri non validi: wallet, before e limit sono numeri interi.' });
       return json(res, 200, { entries: karma.ledger({ walletId: walletId ?? null, before, limit }) });
     } catch (err) { return karmaFailed(res, err); }
+  }
+
+  const adminFailed = (res, err) => {
+    if (err instanceof SettingsError) return json(res, err.status, { error: err.message });
+    throw err;
+  };
+  const adminBody = req => readJson(req).catch(err => { throw new SettingsError(err.status === 413 ? 413 : 400, err.status === 413 ? 'Richiesta troppo grande.' : 'Il corpo della richiesta deve essere un oggetto JSON.'); });
+
+  // POST /api/admin/login { password }, POST /api/admin/logout, GET /api/admin/me.
+  async function adminAccess(req, res, what) {
+    if (what === 'me') {
+      req.resume();
+      if (req.method !== 'GET') return json(res, 405, { error: 'Operazione non prevista.' });
+      const admin = adminOk(req);
+      return admin.ok ? json(res, 200, { admin: true, via: admin.via }) : json(res, admin.status, { error: admin.error });
+    }
+    if (req.method !== 'POST') { req.resume(); return json(res, 405, { error: 'Operazione non prevista.' }); }
+    if (what === 'logout') {
+      req.resume();
+      const key = cookieSession(req); if (key) adminSessions.delete(key);
+      return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader('', 0) });
+    }
+    if (!cfg.adminPassword) { req.resume(); return json(res, 403, { error: 'L’accesso con password non è attivo su questo server: manca la password dell’amministratore (ADMIN_PASSWORD).' }); }
+    if (loginBusy(ipHash(req))) { req.resume(); return json(res, 429, { error: 'Troppi tentativi: riprova tra un minuto.' }, { 'Retry-After': '60' }); }
+    let body; try { body = await adminBody(req); } catch (err) { return adminFailed(res, err); }
+    // Hashes have the same length whatever was typed, so the compare takes the same time.
+    const password = typeof body.password === 'string' ? body.password.slice(0, 500) : '';
+    if (!password || !same(hashToken('pw:' + password), hashToken('pw:' + cfg.adminPassword))) {
+      log.log('[admin] accesso rifiutato: password errata');
+      return json(res, 401, { error: 'Password non corretta.' });
+    }
+    const t = now(), token = newId(32);
+    for (const [k, until] of adminSessions) if (until <= t) adminSessions.delete(k);
+    if (adminSessions.size >= 200) adminSessions.delete(adminSessions.keys().next().value);   // the oldest login goes first
+    adminSessions.set(hashToken('admin:' + token), t + ADMIN_SESSION_MS);
+    return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(token, ADMIN_SESSION_MS / 1000) });
+  }
+
+  // OpenRouter's list of models, for the admin's model picker. Kept for an hour; when OpenRouter does not answer: [].
+  let modelsCache = null;
+  async function openRouterModels() {
+    if (modelsCache && now() - modelsCache.at < HOUR) return modelsCache.list;
+    try {
+      const r = await fetchImpl(new URL('../models', cfg.openrouter.url).href, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10_000) });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const data = await r.json();
+      const list = (Array.isArray(data?.data) ? data.data : []).filter(x => isObject(x) && typeof x.id === 'string' && /^[\w.:/-]{3,100}$/.test(x.id))
+        .slice(0, 3000).map(x => ({ id: x.id, name: typeof x.name === 'string' && x.name.trim() ? x.name.trim().slice(0, 120) : x.id }));
+      modelsCache = { at: now(), list };
+      return list;
+    } catch (err) { log.error('[admin] elenco dei modelli non disponibile:', err.message); return []; }
+  }
+
+  // /api/admin/agents, /agents/<id>, /agents/<id>/reset, /models, /settings, /test-mail.
+  async function adminSetup(req, res, what, id, reset) {
+    const admin = adminOk(req);
+    if (!admin.ok) { req.resume(); return json(res, admin.status, { error: admin.error }); }
+    if (adminBusy(ipHash(req))) { req.resume(); return json(res, 429, TOO_MANY, { 'Retry-After': '60' }); }
+    const m = req.method, wrong = () => { req.resume(); return json(res, 405, { error: 'Operazione non prevista.' }); };
+    try {
+      if (what === 'agents') {
+        if (id === undefined) return m === 'GET' ? json(res, 200, { agents: settings.agents() }) : wrong();
+        if (reset) { if (m !== 'POST') return wrong(); req.resume(); return json(res, 200, { agent: settings.resetAgent(id) }); }
+        if (m !== 'PUT') return wrong();
+        if (!settings.agent(id)) { req.resume(); return json(res, 404, { error: 'Agente sconosciuto.' }); }
+        return json(res, 200, { agent: settings.saveAgent(id, await adminBody(req)) });
+      }
+      if (id !== undefined) { req.resume(); return json(res, 404, { error: 'Non trovato.' }); }
+      if (what === 'models') return m === 'GET' ? json(res, 200, { models: await openRouterModels() }) : wrong();
+      if (what === 'settings') {
+        if (m === 'GET') {
+          // Only whether each service is set up, never a key.
+          const status = { openrouter: !!cfg.openrouter.key, smtp: !!mailer.configured, stripe: !!cfg.stripe?.secretKey, stripeWebhook: !!cfg.stripe?.webhookSecret };
+          return json(res, 200, { settings: settings.all(), status });
+        }
+        return m === 'PUT' ? json(res, 200, { settings: settings.setMany(await adminBody(req)) }) : wrong();
+      }
+      if (m !== 'POST') return wrong();
+      const body = await adminBody(req);
+      for (const k of Object.keys(body)) if (k !== 'to') throw new SettingsError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
+      const to = typeof body.to === 'string' && body.to.trim() ? body.to.trim() : cfg.adminEmail;
+      if (!validEmail(to)) throw new SettingsError(400, 'Scrivi un indirizzo email valido per la mail di prova.');
+      try {
+        const r = await mailer.send({ to, subject: 'Office3D: mail di prova', text: 'Questa è una mail di prova dalla pagina di amministrazione di Office3D.\nSe la leggi, la posta funziona.' });
+        return json(res, 200, { sent: !!r?.sent });
+      } catch (err) {
+        log.error('[mail] mail di prova non riuscita:', err.message);
+        return json(res, 502, { sent: false, error: 'Invio non riuscito: controlla le impostazioni della posta.' });
+      }
+    } catch (err) { return adminFailed(res, err); }
   }
 
   async function hook(req, res, t) {
@@ -291,8 +425,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now
     // Admin: the catalogue of spaces to rent. Every refusal says in Italian what is wrong.
     const cm = /^\/api\/admin\/catalog\/(buildings|units)(?:\/([^/]+))?(\/status)?$/.exec(p);
     if (cm) {
-      if (!cfg.adminToken) return json(res, 403, { error: 'L’amministrazione non è attiva su questo server.' });
-      if (!same(bearer(req), cfg.adminToken)) return json(res, 401, { error: 'Token amministratore mancante o non valido.' });
+      const admin = adminOk(req);
+      if (!admin.ok) { req.resume(); return json(res, admin.status, { error: admin.error }); }
       const [, what, rawId, status] = cm, m = req.method;
       let id = rawId; try { id = rawId && decodeURIComponent(rawId); } catch { return json(res, 400, { error: 'Codice non valido.' }); }
       if (what === 'units' && id !== undefined) id = /^\d{1,9}$/.test(id) ? Number(id) : 0;
@@ -317,8 +451,13 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now
     }
 
     // Admin: list offices and hand out a new orchestrator or client token (for T3 Code, phase 2).
+    // Admin: login of the /admin page, the agents and the settings (package A of the design).
+    if (p === '/api/admin/login' || p === '/api/admin/logout' || p === '/api/admin/me') return adminAccess(req, res, p.slice(11));
+    const aa = /^\/api\/admin\/(agents|models|settings|test-mail)(?:\/([^/]+)(\/reset)?)?$/.exec(p);
+    if (aa) return adminSetup(req, res, aa[1], aa[2], !!aa[3]);
+
     if (p.startsWith('/api/admin/')) {
-      if (!cfg.adminToken || !same(bearer(req), cfg.adminToken)) return deny(req, res, 401);
+      if (!adminOk(req).ok) return deny(req, res, 401);
       if (req.method === 'GET' && p === '/api/admin/sessions') return json(res, 200, { sessions: db.listSessions(200) });
       if (req.method === 'POST' && p === '/api/admin/sessions') {
         const body = await readJson(req), checked = checkBrief(body.brief);
@@ -347,6 +486,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now
         ? sendFile(req, res, path.join(THREE_BUILD, vendor[2]), { 'Cache-Control': 'public, max-age=31536000, immutable' })
         : deny(req, res, 404);
     }
+    if (p === '/admin' || p === '/admin/') return sendFile(req, res, path.join(WEB, 'admin.html'));
     if (p === '/' || p === '/index.html' || /^\/s\/[A-Za-z0-9_-]{16,40}\/?$/.test(p)) {
       const gpu = url.searchParams.get('gpu');
       if (gpu === 'webgpu' || gpu === 'webgl2') {
@@ -386,7 +526,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl, log = console, now
   renewal.unref();
 
   return {
-    server, tenants, openSession, karma, renewLeases,
+    server, tenants, openSession, karma, renewLeases, settings, llm, adminOk,
     close() { clearInterval(ping); clearInterval(renewal); tenants.flush(); for (const ws of wss.clients) ws.terminate(); return new Promise(r => server.close(() => r())); },
   };
 }

@@ -102,3 +102,25 @@ test('F: the upgrade keeps the id counter of units, so the id of a unit deleted 
   assert.equal(createCatalog(db.raw).createUnit({ buildingId: 'osm:w1', floor: 1, label: 'C', kind: 'ufficio', areaM2: 10 }).id, 21);
   db.close();
 });
+
+test('step 3 holds the rules of quotes and payments: whole cents, known states, one live quote, one payment of each kind', () => {
+  const db = openDb(':memory:'), raw = db.raw, { id } = db.createSession({ project: 'P', brief: {} });
+  const quote = (version, status, net = 100000, o = {}) => raw.prepare(`INSERT INTO quotes (session_id, version, status, items, net_cents, vat_percent, vat_cents, total_cents, deposit_cents, created_at, sent_at)
+    VALUES (?, ?, ?, '[]', ?, 22, ?, ?, ?, 1, ?)`).run(id, version, status, net, o.vat ?? net * 0.22, o.total ?? net * 1.22, o.deposit ?? net * 0.61, status === 'draft' ? null : 1).lastInsertRowid;
+  const q1 = quote(1, 'sent');
+  assert.throws(() => quote(2, 'sent'), /UNIQUE/, 'one sent quote per office');
+  assert.throws(() => quote(2, 'draft', -100), /CHECK/, 'no negative money');
+  assert.throws(() => quote(2, 'draft', 100.5), /CHECK/, 'whole cents only');
+  assert.throws(() => quote(2, 'draft', 100000, { total: 1 }), /CHECK/, 'total = net + VAT');
+  assert.throws(() => quote(2, 'inviato'), /CHECK/);
+  quote(2, 'draft');
+  assert.throws(() => raw.exec(`INSERT INTO meetings (session_id, status, created_at, updated_at) VALUES ('${id}', 'boh', 1, 1)`), /CHECK/);
+  const pay = (status, kind = 'deposit') => raw.prepare(`INSERT INTO payments (session_id, quote_id, kind, amount_cents, method, status, created_at, paid_at) VALUES (?, ?, ?, 61000, 'manual', ?, 1, ?)`)
+    .run(id, q1, kind, status, status === 'paid' ? 2 : null);
+  pay('paid');
+  assert.throws(() => pay('paid'), /UNIQUE/, 'the deposit is paid once');
+  assert.throws(() => pay('paid', 'tip'), /CHECK/);
+  pay('pending');
+  assert.throws(() => raw.exec(`INSERT INTO documents (session_id, member_id, title, body, created_at) VALUES ('nessuna-sessione', 'luca', 'T', 'B', 1)`), /FOREIGN KEY/);
+  db.close();
+});
