@@ -941,9 +941,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     "inBreve": [
       "Office3D è l’ufficio digitale di inKarma, in 3D, nel centro di Milano.",
       "Una squadra di piccoli robot lavora ai progetti: ogni robot è un agente vero.",
-      "Chi visita parla con Nina; chi diventa cliente ha un ufficio tutto suo.",
+      "Chi visita parla con Nina; chi diventa cliente ha un ufficio tutto suo, dove segue la riunione degli esperti, riceve il preventivo, paga e legge i documenti.",
       "Gli spazi di Via Torino si affittano in Karma, la moneta della piattaforma.",
-      "Fuori dalle finestre c’è la città, con il Duomo, di giorno e di notte."
+      "Fuori dalle finestre c’è la città, con il Duomo, di giorno e di notte.",
+      "L’amministratore sceglie il modello e i testi di ogni agente da una pagina con password."
     ],
     "immagine": {
       "src": "guida/milan-building.webp",
@@ -954,6 +955,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
       {
         "etichetta": "colleghi fissi",
         "valore": "9"
+      },
+      {
+        "etichetta": "fasi del percorso del cliente",
+        "valore": "10"
       },
       {
         "etichetta": "modelli di robot",
@@ -1029,10 +1034,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "chi-cliente",
           "titolo": "Il cliente",
-          "inBreve": "Chi ha raccontato il suo progetto a Nina riceve un ufficio personale, con un link solo suo.",
+          "inBreve": "Chi ha raccontato il suo progetto a Nina riceve un ufficio personale, con un link solo suo, e da lì segue il progetto fino al lavoro pagato.",
           "dettagli": [
             "Vede la squadra lavorare sul suo progetto, in tempo reale.",
-            "Nel pannello trova la richiesta e la fase del lavoro.",
+            "Nel pannello trova la richiesta, la fase del lavoro, la riunione degli esperti, il preventivo e i documenti.",
+            "Può fare domande a Giulio sul preventivo, accettarlo e pagare acconto e saldo.",
             "Dalla scheda Spazi può affittare e disdire spazi con i suoi Karma."
           ],
           "dove": "Il link personale ricevuto per email",
@@ -1069,9 +1075,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "chi-amministratore",
           "titolo": "L’amministratore",
-          "inBreve": "Chi gestisce la piattaforma crea gli uffici, cambia le fasi dei progetti, cura il catalogo degli spazi e i Karma.",
+          "inBreve": "Chi gestisce la piattaforma segue i clienti, approva i preventivi, sceglie il modello di ogni agente e cura il catalogo degli spazi e i Karma.",
           "dettagli": [
-            "Lavora con strumenti riservati, protetti da una chiave di amministrazione.",
+            "Ha una pagina con password per uffici, agenti e impostazioni, e strumenti riservati protetti da una chiave di amministrazione.",
+            "Controlla e manda i preventivi, segna i pagamenti ricevuti e cambia le fasi dei progetti.",
             "Può ricaricare i Karma di un ufficio e chiudere un contratto."
           ],
           "per": [
@@ -1080,7 +1087,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "stato": "attivo",
           "dal": "2026-12-01",
           "etichette": [
-            "amministrazione"
+            "amministrazione",
+            "admin"
           ]
         },
         {
@@ -3912,6 +3920,253 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
       ]
     },
     {
+      "id": "dal-progetto-al-lavoro",
+      "titolo": "Dalla richiesta al lavoro pagato",
+      "descrizione": "Quello che succede dopo la chat con Nina: la riunione degli esperti, il preventivo, il pagamento e i documenti.",
+      "voci": [
+        {
+          "id": "pl-convocazione",
+          "titolo": "Nina convoca gli esperti",
+          "inBreve": "Appena Nina salva la richiesta, sceglie chi deve partecipare alla riunione.",
+          "dettagli": [
+            "Nina convoca da 2 a 5 esperti, adatti al lavoro richiesto, e scrive di cosa si parlerà.",
+            "Paolo e Giulio ci sono sempre.",
+            "Se la scelta di Nina non si può usare, gli esperti si scelgono dai servizi della richiesta.",
+            "La risposta di Nina nella chat non aspetta: la riunione parte in secondo piano."
+          ],
+          "per": [
+            "cliente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "riunione",
+            "nina"
+          ]
+        },
+        {
+          "id": "pl-riunione",
+          "titolo": "La riunione degli esperti",
+          "inBreve": "Ogni esperto dice la sua, a turno, sulla richiesta del cliente.",
+          "dettagli": [
+            "Ognuno propone le attività con le ore, segnala i rischi e le domande per il cliente.",
+            "Chi parla dopo legge quello che hanno detto gli altri.",
+            "Gli esperti leggono la richiesta (progetto, servizi, descrizione, obiettivi, tempi e budget), ma mai il nome né l’email del cliente.",
+            "Nell’ufficio i robot si mettono al lavoro e si scrivono biglietti, così il cliente vede la riunione.",
+            "Il cliente trova nella scheda Progetto chi partecipa e di cosa si parla.",
+            "Se un intervento non riesce, la riunione si ferma e l’amministratore riceve una email: quello che è già fatto resta."
+          ],
+          "dove": "Ufficio del cliente → scheda «Progetto» → Riunione",
+          "per": [
+            "cliente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "riunione",
+            "esperti"
+          ]
+        },
+        {
+          "id": "pl-procedura",
+          "titolo": "La procedura di lavoro",
+          "inBreve": "Alla fine della riunione Paolo scrive le fasi del lavoro.",
+          "dettagli": [
+            "Ogni fase ha un responsabile, le attività e quello che il cliente riceve.",
+            "In fondo c’è la durata complessiva.",
+            "Il cliente la legge nella sezione «Come lavoreremo»; le ore restano all’amministratore."
+          ],
+          "dove": "Ufficio del cliente → scheda «Progetto»",
+          "per": [
+            "cliente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "procedura",
+            "paolo"
+          ]
+        },
+        {
+          "id": "pl-preventivo",
+          "titolo": "Il preventivo di Giulio",
+          "inBreve": "Giulio scrive il preventivo con il listino dell’amministratore.",
+          "dettagli": [
+            "Ogni voce ha una descrizione e un importo; ci sono anche tempi e note.",
+            "Il server ricalcola imponibile, IVA, totale e acconto (metà del totale): i prezzi non li decide il modello.",
+            "Il totale deve stare tra 100 € e 200.000 €.",
+            "Senza listino scritto dall’amministratore la riunione si ferma prima del preventivo, fino al nuovo tentativo.",
+            "Il preventivo vale 30 giorni; poi il cliente deve chiederne uno nuovo.",
+            "Se l’amministratore manda una nuova versione, sostituisce la vecchia e il cliente riceve una nuova email."
+          ],
+          "dove": "Ufficio del cliente → scheda «Progetto» → Preventivo",
+          "per": [
+            "cliente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "preventivo",
+            "giulio"
+          ]
+        },
+        {
+          "id": "pl-approvazione",
+          "titolo": "Il preventivo aspetta l’approvazione",
+          "inBreve": "Di base il preventivo non parte da solo: lo controlla l’amministratore.",
+          "dettagli": [
+            "Quando è pronto, l’amministratore riceve una email e può correggere le voci, le note e i tempi.",
+            "Con «Approva e invia» il preventivo va al cliente per email e compare nel suo ufficio.",
+            "Chi vuole può accendere l’invio automatico dalle impostazioni: allora nessuno legge il preventivo prima che arrivi al cliente.",
+            "Il cliente non vede mai la bozza."
+          ],
+          "dove": "Pagina di amministrazione → Uffici",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "preventivo",
+            "amministrazione"
+          ]
+        },
+        {
+          "id": "pl-domande",
+          "titolo": "Le domande sul preventivo",
+          "inBreve": "Il cliente può chiedere a Giulio, direttamente dalla scheda Progetto.",
+          "dettagli": [
+            "Giulio risponde in pochi istanti, anche se può volerci un minuto.",
+            "Le risposte non cambiano il prezzo.",
+            "Se il cliente chiede una modifica, l’amministratore riceve una email e può mandare una nuova versione.",
+            "Sono permesse 10 domande per preventivo e 3 al minuto: la scheda dice quante ne restano."
+          ],
+          "dove": "Ufficio del cliente → scheda «Progetto» → Preventivo",
+          "per": [
+            "cliente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "preventivo",
+            "domande"
+          ]
+        },
+        {
+          "id": "pl-acconto",
+          "titolo": "Accettare e pagare l’acconto",
+          "inBreve": "Il cliente accetta il preventivo e paga metà del totale con il servizio di pagamento.",
+          "dettagli": [
+            "Il pulsante «Accetta e paga l’acconto» porta a una pagina sicura del servizio di pagamento (Stripe); i dati della carta non passano da Office3D.",
+            "Al ritorno, l’ufficio dice che il pagamento si sta registrando. Conta solo quando il servizio lo conferma al server.",
+            "Poi il preventivo risulta accettato e il lavoro parte da solo.",
+            "Funziona solo se l’amministratore ha collegato il servizio di pagamento. Se non è collegato, il cliente legge che lo ricontattiamo noi.",
+            "Un preventivo scaduto non si paga: il cliente è invitato a scrivere."
+          ],
+          "dove": "Ufficio del cliente → scheda «Progetto» → Preventivo",
+          "per": [
+            "cliente"
+          ],
+          "stato": "prova",
+          "dal": "2026-12-03",
+          "etichette": [
+            "pagamento",
+            "acconto"
+          ]
+        },
+        {
+          "id": "pl-documenti",
+          "titolo": "I documenti di ogni fase",
+          "inBreve": "Dopo l’acconto, il responsabile di ogni fase scrive il suo documento.",
+          "dettagli": [
+            "I documenti compaiono nella scheda Progetto, uno dopo l’altro, con il nome di chi li ha scritti.",
+            "Un clic apre il testo in una finestra, da leggere.",
+            "Il codice dei prodotti non lo scrivono questi esperti: lo fanno gli agenti esterni, che l’amministratore collega all’ufficio.",
+            "Se la scrittura si ferma, l’amministratore riceve una email e può riprovare."
+          ],
+          "dove": "Ufficio del cliente → scheda «Progetto» → Documenti",
+          "per": [
+            "cliente",
+            "agente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "documenti",
+            "lavoro"
+          ]
+        },
+        {
+          "id": "pl-saldo",
+          "titolo": "La consegna e il saldo",
+          "inBreve": "Quando il lavoro è consegnato, il cliente paga il resto.",
+          "dettagli": [
+            "L’amministratore segna il lavoro come consegnato: il cliente riceve una email.",
+            "Nella scheda Progetto compare «Paga il saldo»: è il totale meno l’acconto.",
+            "Dopo il pagamento il progetto risulta saldato e il cliente riceve un ringraziamento.",
+            "Anche il saldo funziona solo con il servizio di pagamento collegato; altrimenti è l’agenzia a scrivere al cliente."
+          ],
+          "dove": "Ufficio del cliente → scheda «Progetto»",
+          "per": [
+            "cliente",
+            "amministratore"
+          ],
+          "stato": "prova",
+          "dal": "2026-12-03",
+          "etichette": [
+            "pagamento",
+            "saldo"
+          ]
+        },
+        {
+          "id": "pl-a-mano",
+          "titolo": "Il pagamento fuori dal sito",
+          "inBreve": "L’amministratore può segnare a mano un acconto o un saldo ricevuto, per esempio con un bonifico.",
+          "dettagli": [
+            "Succede lo stesso che con il pagamento online: il lavoro parte o il progetto si chiude.",
+            "Serve quando il servizio di pagamento non è collegato."
+          ],
+          "dove": "Pagina di amministrazione → Uffici → I pagamenti",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "pagamento",
+            "amministrazione"
+          ]
+        },
+        {
+          "id": "pl-email",
+          "titolo": "Le email del percorso",
+          "inBreve": "Il cliente e l’amministratore ricevono una email a ogni passo importante.",
+          "dettagli": [
+            "Al cliente: il link al suo ufficio, il preventivo (e le nuove versioni), la conferma dell’acconto, l’avviso di consegna con l’invito al saldo e il grazie per il saldo.",
+            "All’amministratore: il preventivo da approvare, una riunione o un lavoro che si è fermato, una richiesta di modifiche, l’acconto con i compiti per gli agenti esterni e il saldo ricevuto.",
+            "Alcuni avvisi segnalano anche un pagamento da controllare: importo diverso, doppio o su un preventivo sostituito.",
+            "Le email dopo la prima rimandano al link personale già ricevuto: il server non lo conserva.",
+            "Senza posta configurata le email non partono; il cliente vede tutto nel suo ufficio."
+          ],
+          "per": [
+            "cliente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "email"
+          ]
+        }
+      ]
+    },
+    {
       "id": "spazi-karma",
       "titolo": "Spazi e Karma",
       "descrizione": "Gli spazi da affittare negli edifici di Milano e la moneta della piattaforma, il Karma, con cui si paga l’affitto.",
@@ -4363,6 +4618,94 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           ]
         },
         {
+          "id": "st-admin",
+          "titolo": "La pagina di amministrazione",
+          "inBreve": "Una pagina con password per seguire gli uffici dei clienti, gli agenti e le impostazioni.",
+          "dettagli": [
+            "Ha tre parti: Uffici, Agenti e Impostazioni.",
+            "Si entra con una password; la sessione dura 12 ore e si chiude con «Esci».",
+            "È scritta in italiano semplice e non è 3D.",
+            "Dopo troppi tentativi sbagliati chiede di aspettare un minuto. Senza password configurata non ci si entra."
+          ],
+          "dove": "Pagina di amministrazione, con password",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "amministrazione",
+            "admin"
+          ]
+        },
+        {
+          "id": "st-admin-uffici",
+          "titolo": "Admin: gli uffici dei clienti",
+          "inBreve": "L’elenco degli uffici, con la fase di ciascuno e tutto quello che serve per seguirli.",
+          "dettagli": [
+            "Per ogni ufficio: richiesta, riunione, procedura, preventivo con le versioni, domande del cliente, pagamenti e documenti.",
+            "Il preventivo si corregge voce per voce; con «Approva e invia» o «Manda la nuova versione» arriva al cliente.",
+            "«Riprova» fa ripartire la riunione o il lavoro fermi (usa il modello, quindi ha un costo); «Avvia la riunione» serve per gli uffici creati a mano.",
+            "Si può cambiare la fase, creare un nuovo link per il cliente e una nuova chiave per l’orchestratore, che si vedono una volta sola.",
+            "Si può segnare a mano un acconto o un saldo ricevuto."
+          ],
+          "dove": "Pagina di amministrazione → Uffici",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "amministrazione",
+            "uffici"
+          ]
+        },
+        {
+          "id": "st-admin-agenti",
+          "titolo": "Admin: il modello e i prompt di ogni agente",
+          "inBreve": "Per Nina e per gli otto esperti, l’amministratore sceglie il modello di intelligenza artificiale e i testi.",
+          "dettagli": [
+            "Il modello si sceglie da un elenco con ricerca, o si scrive a mano.",
+            "Si cambiano il testo che dice all’agente chi è e quelli di ogni suo passo: ad esempio, la convocazione, l’intervento in riunione, il preventivo, il documento di lavoro. Il primo messaggio di Nina è un testo fisso, che si può cambiare.",
+            "Si regolano anche la temperatura (la fantasia delle risposte) e la lunghezza massima.",
+            "Ogni passo mostra i segnaposto che si possono usare, con un clic per inserirli.",
+            "«Ripristina i valori di base» annulla le modifiche; quello che non si cambia resta com’è."
+          ],
+          "dove": "Pagina di amministrazione → Agenti",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "amministrazione",
+            "agenti",
+            "modelli"
+          ]
+        },
+        {
+          "id": "st-admin-impostazioni",
+          "titolo": "Admin: le impostazioni",
+          "inBreve": "Il listino, l’IVA, i limiti e lo stato dei servizi collegati.",
+          "dettagli": [
+            "Il listino e le regole di prezzo: Giulio li usa per i preventivi.",
+            "L’IVA (di base 22%) e le riunioni automatiche al giorno (di base 30).",
+            "L’interruttore per inviare i preventivi in automatico, con un avviso prima di accenderlo.",
+            "Per i servizi collegati (modelli, posta e pagamenti) dice solo «Configurato» o «Non configurato».",
+            "Si può mandare una email di prova."
+          ],
+          "dove": "Pagina di amministrazione → Impostazioni",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "amministrazione",
+            "impostazioni"
+          ]
+        },
+        {
           "id": "st-pannello",
           "titolo": "Il pannello a schede",
           "inBreve": "A destra c’è un pannello con le schede Nina o Progetto, Squadra, Diario, Personalizza e Spazi.",
@@ -4391,7 +4734,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Nina fa poche domande, una alla volta: nome, cosa serve, obiettivi, tempi, budget ed email.",
             "Prima di salvare, riepiloga e chiede conferma dell’email.",
             "Alla fine un pulsante «Apri il tuo ufficio» porta all’ufficio personale.",
-            "Nina non dà prezzi né tempi: il preventivo lo manda Giulio via email.",
+            "Nina non dà prezzi né tempi: dopo la riunione della squadra, il preventivo arriva con Giulio, per email e nell’ufficio.",
+            "Il modello e i testi di Nina li sceglie l’amministratore.",
             "La chat resta se ricarichi la pagina."
           ],
           "dove": "Lobby → scheda «Nina»",
@@ -4407,15 +4751,17 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "st-scheda-progetto",
           "titolo": "La scheda Progetto",
-          "inBreve": "Nell’ufficio di un cliente la prima scheda mostra la sua richiesta e la fase del lavoro.",
+          "inBreve": "Nell’ufficio di un cliente la prima scheda segue il progetto: richiesta, riunione, preventivo, documenti e pagamenti.",
           "dettagli": [
-            "Le fasi sono: preventivo in preparazione, inviato, accettato, pagamento ricevuto, lavori in corso, in revisione, consegnato.",
-            "Mostra richiesta, obiettivi e tempi, con i servizi richiesti."
+            "In alto dice la fase: richiesta ricevuta, la squadra è in riunione, preventivo in preparazione, preventivo pronto, preventivo accettato, acconto ricevuto, lavori in corso, in revisione, consegnato, saldo ricevuto.",
+            "Mostra richiesta, obiettivi e tempi, con i servizi richiesti.",
+            "Poi la riunione, il preventivo con le domande, i documenti e i pulsanti per pagare.",
+            "Si aggiorna da sola quando succede qualcosa."
           ],
           "numeri": [
             {
               "etichetta": "Fasi",
-              "valore": "7"
+              "valore": "10"
             }
           ],
           "dove": "Ufficio del cliente → scheda «Progetto»",
@@ -4425,7 +4771,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "stato": "attivo",
           "dal": "2026-12-01",
           "etichette": [
-            "strumento"
+            "strumento",
+            "progetto"
           ]
         },
         {
@@ -4764,6 +5111,9 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "dettagli": [
             "Il sistema ne conserva solo un’impronta, non la chiave.",
             "Un nuovo link sostituisce il vecchio: il vecchio smette di funzionare.",
+            "La pagina di amministrazione usa una password e una sessione che il browser tiene al sicuro, fuori dalla portata dei programmi della pagina.",
+            "Le conferme di pagamento non hanno chiave: il server controlla la firma del servizio.",
+            "Le chiavi dei servizi (modelli, posta e pagamenti) stanno solo sul server.",
             "Il server controlla da dove arrivano le richieste."
           ],
           "per": [
@@ -4779,10 +5129,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "db-uscita-dati",
           "titolo": "Cosa esce dal server",
-          "inBreve": "Solo due cose escono: il testo della chat con Nina e le email.",
+          "inBreve": "Escono tre cose: i testi per l’intelligenza artificiale, le email e i dati del pagamento.",
           "dettagli": [
-            "Il testo va a un servizio di intelligenza artificiale per le risposte di Nina.",
-            "Le email con il link personale partono dal server di posta; se la posta non è attiva, il link appare solo nella chat.",
+            "Ai modelli di intelligenza artificiale vanno la chat con Nina, la richiesta del cliente (senza nome né email), le domande sul preventivo e il listino dei prezzi.",
+            "Le email partono dal server di posta; se la posta non è attiva, il link appare solo nella chat.",
+            "Al servizio di pagamento vanno solo l’email del cliente, il nome del progetto e l’importo. I dati della carta non toccano Office3D.",
             "I caratteri di scrittura oggi arrivano da un servizio esterno, che vede l’indirizzo di chi visita: è in lista per essere spostato."
           ],
           "per": [
@@ -4798,9 +5149,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "db-limiti",
           "titolo": "Limiti contro gli abusi",
-          "inBreve": "La chat con Nina ha limiti di messaggi e di richieste.",
+          "inBreve": "La chat con Nina e le domande al preventivo hanno limiti di messaggi e di richieste.",
           "dettagli": [
             "Massimo 12 conversazioni al giorno per indirizzo, 30 scambi per conversazione e 2.000 caratteri per messaggio.",
+            "Sul preventivo: 10 domande e 3 al minuto; il pagamento e l’accesso all’amministrazione hanno limiti al minuto.",
+            "Le riunioni automatiche sono limitate al giorno (di base 30).",
             "Anche gli strumenti dell’ufficio hanno un limite di richieste al minuto."
           ],
           "per": [
@@ -4814,12 +5167,56 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           ]
         },
         {
+          "id": "db-importi",
+          "titolo": "I soldi li calcola il server",
+          "inBreve": "I prezzi e i pagamenti non si fidano mai del modello né della pagina.",
+          "dettagli": [
+            "Il modello propone le voci; imponibile, IVA, totale, acconto e saldo li calcola il server.",
+            "Per pagare, il server usa gli importi del preventivo salvato, non quelli che arrivano dalla pagina.",
+            "Un pagamento conta solo se il servizio lo conferma con una firma e se importo, valuta e ufficio sono quelli attesi.",
+            "Se un pagamento arriva due volte o con un importo diverso, non viene segnato e l’amministratore riceve una email."
+          ],
+          "per": [
+            "agente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "dietro",
+            "pagamento"
+          ]
+        },
+        {
+          "id": "db-riunioni",
+          "titolo": "La riunione si riprende da dove si è fermata",
+          "inBreve": "Ogni passo è salvato prima del successivo: un errore non fa rifare quello che è già fatto.",
+          "dettagli": [
+            "Se il modello non risponde, la richiesta si ripete due volte; poi la riunione si ferma e l’amministratore può riprovare.",
+            "Dopo un riavvio del server, le riunioni rimaste a metà ripartono da sole.",
+            "Per contenere i costi, le riunioni automatiche hanno un limite al giorno; oltre, aspettano il via dell’amministratore.",
+            "Le risposte del modello sono sempre controllate e mostrate come semplice testo."
+          ],
+          "per": [
+            "agente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "dietro",
+            "riunione"
+          ]
+        },
+        {
           "id": "db-admin",
           "titolo": "Strumenti di amministrazione",
-          "inBreve": "L’amministratore può creare uffici, cambiare le fasi, rifare i link e curare il catalogo.",
+          "inBreve": "L’amministratore ha una pagina con password, la riga di comando e richieste protette da una chiave.",
           "dettagli": [
-            "Può farlo dalla riga di comando o con richieste protette da una chiave.",
-            "Quando arriva un nuovo cliente, può ricevere un avviso via email."
+            "La pagina serve per uffici, agenti e impostazioni; la riga di comando e le richieste restano per gli script.",
+            "Dalla riga di comando si crea anche un ufficio di prova, con o senza riunione.",
+            "Quando arriva un nuovo cliente, può ricevere un avviso via email.",
+            "Ogni passo importante del percorso del progetto gli manda un’email."
           ],
           "per": [
             "agente",
@@ -4907,6 +5304,20 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     }
   ],
   "novita": [
+    {
+      "data": "2026-12-03",
+      "titolo": "Dalla chat con Nina al lavoro pagato",
+      "testo": "Dopo la chat, gli esperti si riuniscono e Giulio scrive il preventivo. Il cliente lo vede nel suo ufficio, fa domande, paga l’acconto e il saldo e legge i documenti. L’amministratore ha una pagina con password per gli uffici, per il modello e i testi di ogni agente e per le impostazioni.",
+      "voci": [
+        "pl-convocazione",
+        "pl-riunione",
+        "pl-preventivo",
+        "pl-acconto",
+        "pl-documenti",
+        "st-admin",
+        "st-admin-agenti"
+      ]
+    },
     {
       "data": "2026-12-03",
       "titolo": "La guida è online",
@@ -5045,7 +5456,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     },
     {
       "titolo": "Chiedi a Nina, seconda fase",
-      "testo": "Prenotazione, contratto e pagamento vero con carta."
+      "testo": "Prenotazione e contratto degli spazi, e pagamento con carta anche per affittarli: oggi la carta serve solo per il lavoro sui progetti."
     },
     {
       "titolo": "Una seconda via e poi tutto il quartiere",
