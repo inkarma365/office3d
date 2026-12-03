@@ -17,17 +17,31 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const quiet = { log() {}, error() {}, warn() {} };
 let app, base, host, db, sent = [], modelReplies = [];
 
-// A fake OpenRouter: answers with whatever the test queued next.
-const fakeFetch = async (url, init) => {
-  const body = JSON.parse(init.body); fakeFetch.calls.push(body);
+// The pipeline's steps (server/pipeline.js) ask for JSON: a fitting answer for each step, told apart by the template.
+function stepAnswer(body) {
+  const u = body.messages.at(-1).content;
+  if (u.includes('convocare la riunione')) return { esperti: ['marta', 'paolo', 'giulio'], ordine_del_giorno: ['Pagine'] };
+  if (u.includes('Sei in riunione')) return { attivita: [{ titolo: 'Analisi', ore: 4 }], rischi: [], domande: [] };
+  if (u.includes('Scrivi la procedura')) return { fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'Bozze', consegna: 'Mockup', ore: 10 }], tempi: '3 settimane' };
+  if (u.includes('Scrivi il preventivo')) return { voci: [{ descrizione: 'Design', ore: 10, importo_cents: 60000 }], tempi: '3 settimane', note: '' };
+  if (u.includes('domanda sul preventivo')) return { risposta: 'Certo, è incluso.', chiede_modifiche: false };
+  return { titolo: 'Documento', testo: 'Testo' };
+}
+// A fake OpenRouter: Nina's chat answers with whatever the test queued next; the pipeline's JSON steps get stepAnswer
+// and stay out of Nina's queue and call list, since they run in the background. The list of models answers the picker.
+const fakeFetch = async (url, init = {}) => {
+  if (String(url).endsWith('/models')) { fakeFetch.modelCalls++; return { ok: true, json: async () => ({ data: [{ id: 'acme/fast-1', name: 'Acme Fast' }, { id: 'bad id!' }, { id: 'acme/smart-2' }] }) }; }
+  const body = JSON.parse(init.body);
+  if (body.response_format) return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(stepAnswer(body)) } }] }), text: async () => '' };
+  fakeFetch.calls.push(body);
   const next = modelReplies.shift() || { content: 'Ok!' };
   return { ok: true, json: async () => ({ choices: [{ message: next }] }), text: async () => '' };
 };
-fakeFetch.calls = [];
+fakeFetch.calls = []; fakeFetch.modelCalls = 0;
 
 before(async () => {
   db = openDb(':memory:');
-  const cfg = config({ PORT: '0', PUBLIC_URL: 'https://office.example.test', OPENROUTER_API_KEY: 'test', ADMIN_TOKEN: 'admin-secret', LIMIT_CHATS_PER_IP_DAY: '3' });
+  const cfg = config({ PORT: '0', PUBLIC_URL: 'https://office.example.test', OPENROUTER_API_KEY: 'test', ADMIN_TOKEN: 'admin-secret', ADMIN_PASSWORD: 'parola-segreta-lunga', LIMIT_CHATS_PER_IP_DAY: '3' });
   const mailer = { configured: true, send: async m => { sent.push(m); return { sent: true }; } };
   app = createApp({ cfg, db, team: loadTeam(), mailer, fetchImpl: fakeFetch, log: quiet });
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
@@ -238,4 +252,180 @@ test('the store never reads files: a transcript path in an event is ignored', ()
   const e = s.ingest({ hook_event_name: 'UserPromptSubmit', session_id: 'x', prompt: 'ciao', transcript_path: '/etc/passwd' });
   assert.equal(e.session.messages[0].text, 'ciao');
   assert.equal(e.session.cwd, '/clienti/t/x');
+});
+
+// ---- Admin access (password and cookie) and the admin API of package A ----
+
+const admin = { Authorization: 'Bearer admin-secret' };
+const call = async (method, p, body, headers = {}) => {
+  const r = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+  return { status: r.status, headers: r.headers, body: await r.json().catch(() => null) };
+};
+let ipCount = 0;
+const login = async (password = 'parola-segreta-lunga', ip = `198.51.100.${++ipCount}`) => call('POST', '/api/admin/login', { password }, { 'X-Real-IP': ip });
+const cookieOf = r => /^(o3d_admin=[^;]+)/.exec(r.headers.get('set-cookie') || '')?.[1];
+
+test('admin login: wrong password 401, right one gives a strict session cookie, logout ends it', async () => {
+  const wrong = await login('nope');
+  assert.equal(wrong.status, 401); assert.match(wrong.body.error, /Password/); assert.equal(wrong.headers.get('set-cookie'), null);
+  const ok = await login();
+  assert.equal(ok.status, 200);
+  const set = ok.headers.get('set-cookie');
+  for (const part of ['HttpOnly', 'SameSite=Strict', 'Secure', 'Path=/api/admin', 'Max-Age=43200']) assert.ok(set.includes(part), part);
+  const cookie = { Cookie: cookieOf(ok) };
+  assert.deepEqual((await call('GET', '/api/admin/me', undefined, cookie)).body, { admin: true, via: 'cookie' });
+  assert.deepEqual((await call('GET', '/api/admin/me', undefined, admin)).body, { admin: true, via: 'token' });
+  assert.equal((await call('GET', '/api/admin/me')).status, 401);
+  assert.equal((await call('GET', '/api/admin/me', undefined, { Cookie: 'o3d_admin=made-up-value' })).status, 401);
+  const out = await call('POST', '/api/admin/logout', undefined, { ...cookie, Origin: base });
+  assert.equal(out.status, 200); assert.match(out.headers.get('set-cookie'), /Max-Age=0/);
+  assert.equal((await call('GET', '/api/admin/me', undefined, cookie)).status, 401);
+});
+
+test('admin login: 5 tries a minute per address', async () => {
+  const ip = '203.0.113.77';
+  for (let i = 0; i < 5; i++) assert.equal((await login('nope', ip)).status, 401);
+  const r = await login(undefined, ip);
+  assert.equal(r.status, 429); assert.equal(r.headers.get('retry-after'), '60');
+  assert.equal((await login()).status, 200, 'another address can still log in');
+});
+
+test('without ADMIN_PASSWORD the login says so with 403; ADMIN_TOKEN still works', async () => {
+  const other = createApp({ cfg: config({ PORT: '0', PUBLIC_URL: 'https://office.example.test', ADMIN_TOKEN: 'admin-secret' }), db: openDb(':memory:'), team: loadTeam(),
+    mailer: { send: async () => ({ sent: false }) }, fetchImpl: fakeFetch, log: quiet });
+  await new Promise(r => other.server.listen(0, '127.0.0.1', r));
+  try {
+    const url = `http://127.0.0.1:${other.server.address().port}`;
+    const r = await fetch(url + '/api/admin/login', { method: 'POST', body: JSON.stringify({ password: '' }) });
+    assert.equal(r.status, 403); assert.match((await r.json()).error, /password/);
+    assert.equal((await fetch(url + '/api/admin/agents', { headers: admin })).status, 200);
+  } finally { await other.close(); }
+});
+
+test('the cookie opens every admin route, but a write needs this site as Origin', async () => {
+  const cookie = { Cookie: cookieOf(await login()) }, a = newOffice();
+  assert.equal((await call('GET', '/api/admin/sessions', undefined, cookie)).status, 200);
+  assert.equal((await call('GET', '/api/admin/karma/wallets', undefined, cookie)).status, 200);
+  assert.equal((await call('GET', '/api/admin/settings', undefined, cookie)).status, 200);
+  // A write without Origin is refused on old and new routes alike; with this site's Origin it goes through.
+  for (const [m, p, body] of [['PUT', '/api/admin/settings', { vat_percent: 22 }], ['POST', `/api/admin/sessions/${a.id}/orchestrator-token`, {}],
+    ['POST', '/api/admin/catalog/buildings', { id: 'osm:w9', city: 'milan', name: 'A', address: 'B', floors: 2 }], ['POST', '/api/admin/karma/grant', { officeId: a.id, amount: 1, idempotencyKey: 'grant-cookie-1' }]]) {
+    assert.ok([401, 403].includes((await call(m, p, body, cookie)).status), `${m} ${p} without Origin`);
+    assert.equal((await call(m, p, body, { ...cookie, Origin: 'https://evil.example' })).status, 403, `${m} ${p} foreign Origin`);
+    assert.ok([200, 201].includes((await call(m, p, body, { ...cookie, Origin: base })).status), `${m} ${p} with Origin`);
+  }
+  // Every new route is closed without the token or the cookie.
+  for (const [m, p] of [['GET', '/api/admin/agents'], ['PUT', '/api/admin/agents/nina'], ['POST', '/api/admin/agents/nina/reset'], ['GET', '/api/admin/models'],
+    ['GET', '/api/admin/settings'], ['PUT', '/api/admin/settings'], ['POST', '/api/admin/test-mail']]) {
+    for (const h of [{}, { Authorization: 'Bearer nope' }, { Authorization: 'Bearer ' + a.viewer }]) assert.equal((await call(m, p, m === 'GET' ? undefined : {}, h)).status, 401, `${m} ${p}`);
+  }
+});
+
+test('admin agents API: list, change, refuse in Italian, reset', async () => {
+  const list = await call('GET', '/api/admin/agents', undefined, admin);
+  assert.equal(list.body.agents.length, 9);
+  assert.deepEqual(list.body.agents[0].steps.map(s => s.step), ['saluto', 'accoglienza', 'convocazione']);
+  const put = await call('PUT', '/api/admin/agents/sara', { model: 'acme/fast-1', prompts: { riunione: 'Parla di {{richiesta}}' } }, admin);
+  assert.equal(put.status, 200); assert.equal(put.body.agent.model, 'acme/fast-1'); assert.equal(put.body.agent.custom, true);
+  const bad = await call('PUT', '/api/admin/agents/sara', { temperature: 9 }, admin);
+  assert.equal(bad.status, 400); assert.match(bad.body.error, /temperatura/);
+  assert.equal((await call('PUT', '/api/admin/agents/nessuno', {}, admin)).status, 404);
+  assert.equal((await call('POST', '/api/admin/agents/nessuno/reset', {}, admin)).status, 404);
+  assert.equal((await call('GET', '/api/admin/agents/sara', undefined, admin)).status, 405);
+  const reset = await call('POST', '/api/admin/agents/sara/reset', {}, admin);
+  assert.equal(reset.body.agent.custom, false); assert.notEqual(reset.body.agent.model, 'acme/fast-1');
+});
+
+test('admin settings: values and only yes/no for the services; models from OpenRouter, kept for an hour; test mail', async () => {
+  const r = await call('GET', '/api/admin/settings', undefined, admin);
+  assert.deepEqual(r.body.status, { openrouter: true, smtp: true, stripe: false, stripeWebhook: false });
+  assert.equal(r.body.settings.vat_percent, 22);
+  const put = await call('PUT', '/api/admin/settings', { quote_auto_send: true, price_list: 'Ora: 60 €' }, admin);
+  assert.equal(put.body.settings.quote_auto_send, true);
+  const bad = await call('PUT', '/api/admin/settings', { vat_percent: 'tanto' }, admin);
+  assert.equal(bad.status, 400); assert.match(bad.body.error, /IVA/);
+  await call('PUT', '/api/admin/settings', { quote_auto_send: false, price_list: '' }, admin);
+  fakeFetch.modelCalls = 0;
+  const models = await call('GET', '/api/admin/models', undefined, admin);
+  assert.deepEqual(models.body.models, [{ id: 'acme/fast-1', name: 'Acme Fast' }, { id: 'acme/smart-2', name: 'acme/smart-2' }]);
+  await call('GET', '/api/admin/models', undefined, admin);
+  assert.equal(fakeFetch.modelCalls, 1);
+  sent = [];
+  assert.deepEqual((await call('POST', '/api/admin/test-mail', { to: 'admin@example.com' }, admin)).body, { sent: true });
+  assert.equal(sent[0].to, 'admin@example.com');
+  assert.equal((await call('POST', '/api/admin/test-mail', { to: 'non-una-mail' }, admin)).status, 400);
+});
+
+test('Nina takes her model, greeting and message template from the admin settings; the chat keeps the raw text', async () => {
+  await call('PUT', '/api/admin/agents/nina', { model: 'acme/nina-3', temperature: 0.7, prompts: { saluto: 'Salve, sono Nina!', accoglienza: 'Messaggio del cliente: {{messaggio}}' } }, admin);
+  try {
+    fakeFetch.calls = [];
+    const first = await (await post('/api/onboarding/chat', {}, { 'X-Real-IP': '192.0.2.50' })).json();
+    assert.equal(first.reply, 'Salve, sono Nina!');
+    modelReplies.push({ content: 'Che bello!' });
+    await post('/api/onboarding/chat', { chatId: first.chatId, text: 'Vorrei un sito' });
+    const req = fakeFetch.calls[0];
+    assert.equal(req.model, 'acme/nina-3'); assert.equal(req.temperature, 0.7);
+    assert.match(req.messages[0].content, /^Sei Nina/);
+    assert.deepEqual(req.messages.slice(1), [{ role: 'assistant', content: 'Salve, sono Nina!' }, { role: 'user', content: 'Messaggio del cliente: Vorrei un sito' }]);
+    assert.deepEqual(db.getChat(first.chatId).messages.map(m => m.content), ['Salve, sono Nina!', 'Vorrei un sito', 'Che bello!']);
+  } finally { await call('POST', '/api/admin/agents/nina/reset', {}, admin); }
+});
+
+// ---- Package B: the meeting, the quote, the client's questions and documents ----
+
+test('every route of the project path checks its key', async () => {
+  const a = newOffice(), b = newOffice();
+  for (const [m, p] of [['GET', ''], ['GET', '/documents/1'], ['POST', '/retry'], ['POST', '/quote/approve'], ['POST', '/quote/revise']])
+    for (const h of [{}, { Authorization: 'Bearer nope' }, { Authorization: 'Bearer ' + a.viewer }])
+      assert.equal((await call(m, `/api/admin/sessions/${a.id}${p}`, m === 'GET' ? undefined : {}, h)).status, 401, `${m} admin ${p}`);
+  for (const [m, p] of [['GET', 'project'], ['GET', 'documents/1'], ['POST', 'quote/questions']])
+    for (const h of [{}, { Authorization: 'Bearer ' + b.viewer }, { Authorization: 'Bearer ' + a.orch }, { 'X-Office-Token': a.orch }])
+      assert.equal((await call(m, `/api/s/${a.id}/${p}`, m === 'GET' ? undefined : { text: 'Ciao?' }, h)).status, 401, `${m} client ${p}`);
+  assert.equal((await call('GET', '/api/admin/sessions/abcdefghijklmnop1234', undefined, admin)).status, 404);
+  const fresh = await call('GET', `/api/s/${a.id}/project`, undefined, { Authorization: 'Bearer ' + a.viewer });
+  assert.equal(fresh.status, 200); assert.equal(fresh.body.meeting, null); assert.equal(fresh.body.quote, null);
+});
+
+test('from the brief to a sent quote: the meeting runs by itself, the client never sees the draft, then asks Giulio', async () => {
+  await call('PUT', '/api/admin/settings', { price_list: 'Ora di lavoro: 60 €' }, admin);
+  try {
+    sent = [];
+    const s = (await call('POST', '/api/admin/sessions', { brief, mail: false, meeting: true }, admin)).body;
+    const key = { Authorization: 'Bearer ' + s.url.split('#k=')[1] };
+    await app.pipeline.running(s.id);
+    let p = (await call('GET', `/api/s/${s.id}/project`, undefined, key)).body;
+    assert.equal(p.stage, 'quote_draft'); assert.equal(p.quote, null, 'the draft is not shown'); assert.equal(p.meeting.status, 'done');
+    assert.deepEqual(p.meeting.attendees.map(x => x.id), ['marta', 'paolo', 'giulio']);
+    const v = (await call('GET', `/api/admin/sessions/${s.id}`, undefined, admin)).body;
+    assert.equal(v.session.email, 'mario@example.com'); assert.equal(v.quotes[0].status, 'draft'); assert.equal(v.meeting.contributions.length, 3);
+    assert.equal((await call('POST', `/api/admin/sessions/${s.id}/quote/revise`, undefined, admin)).status, 400);
+    const ok = await call('POST', `/api/admin/sessions/${s.id}/quote/approve`, {}, admin);
+    assert.equal(ok.status, 200); assert.equal(ok.body.quotes[0].status, 'sent');
+    assert.equal((await call('POST', `/api/admin/sessions/${s.id}/quote/approve`, {}, admin)).status, 409);
+    assert.equal((await call('POST', `/api/admin/sessions/${s.id}/retry`, undefined, admin)).status, 409);
+    p = (await call('GET', `/api/s/${s.id}/project`, undefined, key)).body;
+    assert.deepEqual([p.stage, p.quote.total_cents, p.quote.deposit_cents, p.canPay.deposit, p.questionsLeft], ['quote', 73200, 36600, true, 10]);
+    assert.ok(!JSON.stringify(p).includes('mario@'));
+    assert.ok(sent.some(m => m.to === 'mario@example.com' && /preventivo/.test(m.subject)));
+    // Questions: 201 with the answer; checked; at most 3 a minute per office.
+    const q = await call('POST', `/api/s/${s.id}/quote/questions`, { text: 'Il dominio è incluso?' }, key);
+    assert.equal(q.status, 201);
+    assert.deepEqual([q.body.question, q.body.answer, q.body.questionsLeft, typeof q.body.at], ['Il dominio è incluso?', 'Certo, è incluso.', 9, 'number']);
+    assert.equal((await call('POST', `/api/s/${s.id}/quote/questions`, { text: 'x'.repeat(1001) }, key)).status, 400);
+    assert.equal((await call('POST', `/api/s/${s.id}/quote/questions`, { text: 'Ok?', extra: 1 }, key)).status, 400);
+    const busy = await call('POST', `/api/s/${s.id}/quote/questions`, { text: 'E i tempi?' }, key);
+    assert.equal(busy.status, 429); assert.equal(busy.headers.get('retry-after'), '60');
+    assert.deepEqual((await call('GET', `/api/s/${s.id}/project`, undefined, key)).body.questions.map(x => x.question), ['Il dominio è incluso?']);
+    assert.equal((await call('GET', `/api/s/${s.id}/documents/1`, undefined, key)).status, 404);
+    assert.equal((await call('GET', `/api/admin/sessions/${s.id}/documents/1`, undefined, admin)).status, 404);
+  } finally { await call('PUT', '/api/admin/settings', { price_list: '' }, admin); }
+});
+
+test('an office made by the admin has no meeting unless the body asks for one', async () => {
+  const s = (await call('POST', '/api/admin/sessions', { brief, mail: false }, admin)).body;
+  await app.pipeline.running(s.id);
+  const key = { Authorization: 'Bearer ' + s.url.split('#k=')[1] };
+  const p = (await call('GET', `/api/s/${s.id}/project`, undefined, key)).body;
+  assert.equal(p.meeting, null); assert.equal(p.quote, null);
 });

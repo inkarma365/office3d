@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="it">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<base href="/">
+<title>Amministrazione · Office3D</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="office.css">
+<link rel="stylesheet" href="admin.css">
+
+<p id="a-boot" class="a-boot">Apertura…</p>
+
+<section id="a-login" class="a-login" hidden>
+  <form id="a-login-form" class="a-card a-login-card" autocomplete="on">
+    <h1>Amministrazione Office3D</h1>
+    <p class="a-muted">Scrivi la password per entrare.</p>
+    <label class="a-label" for="a-password">Password</label>
+    <input id="a-password" class="a-in" type="password" autocomplete="current-password" required>
+    <p id="a-login-err" class="a-err" role="alert"></p>
+    <button class="btn primary" type="submit">Entra</button>
+  </form>
+</section>
+
+<div id="a-app" hidden>
+  <header class="a-top">
+    <h1>Amministrazione</h1>
+    <div class="seg" role="tablist" aria-label="Sezioni">
+      <button type="button" role="tab" id="tab-offices" data-tab="offices" aria-selected="true">Uffici</button>
+      <button type="button" role="tab" id="tab-agents" data-tab="agents" aria-selected="false">Agenti</button>
+      <button type="button" role="tab" id="tab-settings" data-tab="settings" aria-selected="false">Impostazioni</button>
+    </div>
+    <span class="a-grow"></span>
+    <button type="button" id="a-logout" class="btn ghost">Esci</button>
+  </header>
+  <p id="a-msg" class="a-msg" role="status" aria-live="polite" hidden></p>
+
+  <main>
+    <section id="a-offices" class="a-split" aria-labelledby="tab-offices">
+      <aside class="a-list-col">
+        <div class="a-row">
+          <h2>Uffici dei clienti</h2>
+          <span class="a-grow"></span>
+          <button type="button" id="a-reload" class="btn sm">Aggiorna</button>
+        </div>
+        <div id="a-list" class="a-list"></div>
+      </aside>
+      <article id="a-detail" class="a-detail" aria-live="polite">
+        <p class="a-muted a-empty">Scegli un ufficio dall’elenco.</p>
+      </article>
+    </section>
+    <section id="a-agents" class="a-page" aria-labelledby="tab-agents" hidden></section>
+    <section id="a-settings" class="a-page" aria-labelledby="tab-settings" hidden></section>
+  </main>
+</div>
+
+<dialog id="a-dlg" class="a-dlg">
+  <h2 id="a-dlg-title"></h2>
+  <p id="a-dlg-text"></p>
+  <div class="a-row a-end">
+    <button type="button" id="a-dlg-no" class="btn">Annulla</button>
+    <button type="button" id="a-dlg-yes" class="btn primary">Conferma</button>
+  </div>
+</dialog>
+
+<script defer src="js/admin.js"></script>

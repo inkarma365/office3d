@@ -18,6 +18,7 @@ app.server.listen(cfg.port, cfg.host, () => {
   console.log(`Office3D in ascolto su http://${cfg.host}:${cfg.port} (pubblico: ${cfg.publicUrl})`);
   if (!cfg.openrouter.key) console.warn('[office] OPENROUTER_API_KEY mancante: la chat di Nina non risponde.');
   if (!cfg.smtp.host) console.warn('[office] SMTP non configurato: i link non partono via email (restano a schermo).');
+  app.pipeline.resume();                                           // meetings and work a restart cut short go on
 });
 const stop = () => { app.close().finally(() => { db.close(); process.exit(0); }); setTimeout(() => process.exit(0), 3000).unref(); };
 process.on('SIGTERM', stop); process.on('SIGINT', stop);

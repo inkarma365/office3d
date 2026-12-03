@@ -33,6 +33,7 @@ export function config(env = process.env) {
     allowedHosts: [new URL(publicUrl).host, ...(env.ALLOWED_HOSTS || '').split(',')].map(h => h.trim().toLowerCase()).filter(Boolean),
     dbFile: env.DB_FILE || path.join(ROOT, 'data', 'office3d.sqlite'),
     adminToken: env.ADMIN_TOKEN || '',
+    adminPassword: env.ADMIN_PASSWORD || '',          // the /admin page; without it only ADMIN_TOKEN opens the admin API
     catalogDemoSeed: env.CATALOG_DEMO_SEED === '1',   // fills an empty catalogue with the demo listing
     trustProxy: env.TRUST_PROXY !== '0',
     karma: {
@@ -52,6 +53,7 @@ export function config(env = process.env) {
       user: env.SMTP_USER || '', pass: env.SMTP_PASS || '', from: env.MAIL_FROM || 'Office3D <office@inkarma.it>',
     },
     adminEmail: env.ADMIN_EMAIL || '',
+    stripe: { secretKey: env.STRIPE_SECRET_KEY || '', webhookSecret: env.STRIPE_WEBHOOK_SECRET || '' },
     limits: {
       chatsPerIpPerDay: num('LIMIT_CHATS_PER_IP_DAY', 12),
       turnsPerChat: num('LIMIT_TURNS_PER_CHAT', 30),

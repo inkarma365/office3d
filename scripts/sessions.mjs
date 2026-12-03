@@ -4,7 +4,7 @@
 //   node scripts/sessions.mjs new-link <id>          a new link for the client (the old one stops working)
 //   node scripts/sessions.mjs orch-token <id>        a new token for the orchestrator (T3 Code) to post events
 //   node scripts/sessions.mjs stage <id> <stage>     brief | quote | accepted | paid | working | review | done
-//   node scripts/sessions.mjs create "<progetto>" <email> "<descrizione>" [--no-mail]
+//   node scripts/sessions.mjs create "<progetto>" <email> "<descrizione>" [--no-mail] [--meeting]
 import { loadEnvFile, config } from '../server/config.js';
 
 loadEnvFile();
@@ -33,10 +33,10 @@ switch (cmd) {
   case 'stage': await call('POST', `/api/admin/sessions/${args[0]}/stage`, { stage: args[1] }); console.log('ok'); break;
   case 'create': {
     const [progetto, email, descrizione] = args;
-    const s = await call('POST', '/api/admin/sessions', { mail: !args.includes('--no-mail'), brief: { nome: email?.split('@')[0], email, progetto, descrizione } });
+    const s = await call('POST', '/api/admin/sessions', { mail: !args.includes('--no-mail'), meeting: args.includes('--meeting'), brief: { nome: email?.split('@')[0], email, progetto, descrizione } });
     console.log(`ufficio: ${s.id}\nlink cliente: ${s.url}\nemail inviata: ${s.mailed ? 'sì' : 'no'}\nhook: ${s.hook}\ntoken orchestratore: ${s.orchestratorToken}`);
     break;
   }
   default:
-    console.log('Uso: list | new-link <id> | orch-token <id> | stage <id> <stage> | create "<progetto>" <email> "<descrizione>" [--no-mail]');
+    console.log('Uso: list | new-link <id> | orch-token <id> | stage <id> <stage> | create "<progetto>" <email> "<descrizione>" [--no-mail] [--meeting]');
 }

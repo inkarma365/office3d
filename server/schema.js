@@ -5,6 +5,7 @@
 // Step 1 is the schema that `main` shipped before Karma (it only uses IF NOT EXISTS, so it is a no-op on such a
 // database and creates it on an empty one). Never edit step 1: a test builds that old schema by hand and upgrades it.
 // Step 2 adds Karma: wallets, the ledger, leases, and the rent price of each unit.
+// Step 3 adds the agents' settings and the path from Nina's brief to the paid work.
 import { ROBOT_MODELS, KINDS, STATUSES, rentKarmaFor } from './catalog.js';
 import { LEASE_STATES, END_REASONS, ACTORS, MAX_AMOUNT, MINT, TREASURY } from './karma.js';
 
@@ -270,7 +271,116 @@ function step2(db, now) {
   wallet.run(MINT, now); wallet.run(TREASURY, now);
 }
 
-const STEPS = [db => db.exec(STEP_1), step2];
+// Step 3: from Nina's brief to paid work (docs/design/2026-12-03-nina-preventivi.md). The admin's choices for each
+// agent (only what differs from the defaults in prompts.js), the office settings, and per office: the meeting, the
+// quotes, the client's questions, the payments and the documents. Money is whole euro cents, never below zero.
+const agentId = col => `${col} GLOB '[a-z]*' AND ${col} NOT GLOB '*[^a-z0-9_-]*' AND length(${col}) <= 40`;
+const cents = col => `${int(col)} AND ${col} >= 0`;
+const STEP_3 = `
+  CREATE TABLE agents (
+    id TEXT PRIMARY KEY CHECK (${agentId('id')}),
+    model TEXT CHECK (model IS NULL OR length(model) BETWEEN 3 AND 100),
+    system_prompt TEXT CHECK (system_prompt IS NULL OR length(system_prompt) BETWEEN 1 AND 12000),
+    temperature REAL CHECK (temperature IS NULL OR (typeof(temperature) IN ('real', 'integer') AND temperature BETWEEN 0 AND 2)),
+    max_tokens INTEGER CHECK (max_tokens IS NULL OR (${int('max_tokens')} AND max_tokens BETWEEN 100 AND 8000)),
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE prompts (
+    agent_id TEXT NOT NULL CHECK (${agentId('agent_id')}),
+    step TEXT NOT NULL CHECK (${oneWord('step', 30)}),
+    text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 12000),
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (agent_id, step)
+  );
+  CREATE TABLE settings (
+    key TEXT PRIMARY KEY CHECK (${oneWord('key', 40)}),
+    value TEXT NOT NULL CHECK (json_valid(value)),
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE meetings (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'running', 'done', 'error', 'waiting')),
+    attendees TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(attendees) AND json_type(attendees) = 'array'),
+    contributions TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(contributions) AND json_type(contributions) = 'array'),
+    agenda TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(agenda) AND json_type(agenda) = 'array'),
+    procedure TEXT CHECK (procedure IS NULL OR json_valid(procedure)),
+    error TEXT CHECK (error IS NULL OR length(error) <= 2000),
+    -- The work after the deposit: one document per phase of the procedure.
+    work_status TEXT NOT NULL DEFAULT 'idle' CHECK (work_status IN ('idle', 'running', 'done', 'error')),
+    work_error TEXT CHECK (work_error IS NULL OR length(work_error) <= 2000),
+    created_at INTEGER NOT NULL,            -- counts the automatic meetings of a day
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX meetings_created ON meetings(created_at);
+
+  CREATE TABLE quotes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    version INTEGER NOT NULL CHECK (${int('version')} AND version >= 1),
+    status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'sent', 'superseded', 'accepted')),
+    items TEXT NOT NULL CHECK (json_valid(items) AND json_type(items) = 'array'),
+    net_cents INTEGER NOT NULL CHECK (${cents('net_cents')}),
+    vat_percent INTEGER NOT NULL CHECK (${int('vat_percent')} AND vat_percent BETWEEN 0 AND 100),
+    vat_cents INTEGER NOT NULL CHECK (${cents('vat_cents')}),
+    total_cents INTEGER NOT NULL CHECK (${cents('total_cents')}),
+    deposit_cents INTEGER NOT NULL CHECK (${cents('deposit_cents')}),
+    tempi TEXT CHECK (tempi IS NULL OR length(tempi) <= 1000),
+    note TEXT CHECK (note IS NULL OR length(note) <= 4000),
+    valid_until INTEGER CHECK (valid_until IS NULL OR ${int('valid_until')}),
+    created_at INTEGER NOT NULL,
+    sent_at INTEGER,
+    UNIQUE (session_id, version),
+    CHECK (total_cents = net_cents + vat_cents),
+    CHECK (deposit_cents <= total_cents),
+    CHECK (status NOT IN ('sent', 'accepted') OR sent_at IS NOT NULL)
+  );
+  -- The client sees one quote at a time: at most one sent or accepted per office.
+  CREATE UNIQUE INDEX quotes_one_live ON quotes(session_id) WHERE status IN ('sent', 'accepted');
+
+  CREATE TABLE quote_questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    quote_id INTEGER NOT NULL REFERENCES quotes(id),
+    question TEXT NOT NULL CHECK (length(question) BETWEEN 1 AND 1000),
+    answer TEXT CHECK (answer IS NULL OR length(answer) <= 8000),
+    wants_change INTEGER NOT NULL DEFAULT 0 CHECK (wants_change IN (0, 1)),
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX quote_questions_quote ON quote_questions(quote_id, id);
+
+  CREATE TABLE payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    quote_id INTEGER NOT NULL REFERENCES quotes(id),
+    kind TEXT NOT NULL CHECK (kind IN ('deposit', 'balance')),
+    amount_cents INTEGER NOT NULL CHECK (${int('amount_cents')} AND amount_cents > 0),
+    method TEXT NOT NULL CHECK (method IN ('stripe', 'manual')),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid')),
+    stripe_session_id TEXT UNIQUE CHECK (stripe_session_id IS NULL OR length(stripe_session_id) BETWEEN 1 AND 255),
+    stripe_event_id TEXT CHECK (stripe_event_id IS NULL OR length(stripe_event_id) BETWEEN 1 AND 255),
+    created_at INTEGER NOT NULL,
+    paid_at INTEGER,
+    CHECK ((status = 'paid') = (paid_at IS NOT NULL)),
+    CHECK (method = 'stripe' OR stripe_session_id IS NULL)
+  );
+  -- An office pays its deposit and its balance once each, and a Stripe event counts once.
+  CREATE UNIQUE INDEX payments_paid_once ON payments(session_id, kind) WHERE status = 'paid';
+  CREATE UNIQUE INDEX payments_event_once ON payments(stripe_event_id) WHERE stripe_event_id IS NOT NULL;
+
+  CREATE TABLE documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    phase INTEGER NOT NULL CHECK (${int('phase')} AND phase >= 0),   -- the phase of the procedure it belongs to, from 0
+    member_id TEXT NOT NULL CHECK (${agentId('member_id')}),
+    title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 20000),
+    created_at INTEGER NOT NULL,
+    UNIQUE (session_id, phase)             -- a retry writes only the missing documents
+  );
+`;
+
+const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3)];
 export const SCHEMA_VERSION = STEPS.length;
 
 /** Brings the database to SCHEMA_VERSION. Each step and its version number commit together, or not at all. */

@@ -1,0 +1,557 @@
+// From Nina's brief to the paid work (docs/design/2026-12-03-nina-preventivi.md, package B): Nina convenes the
+// experts, each one speaks in turn, Paolo writes the procedure, Giulio writes the quote. After the deposit, each phase
+// owner writes the document of their phase. Every step is saved before the next one starts, so a failed or
+// interrupted run continues from where it stopped and never pays twice for a step that is already done.
+//
+// Everything the model returns is untrusted: types are checked, texts are clipped, unknown team members are dropped,
+// and the money is computed here, never taken from the model.
+import { clip, isObject } from './lib.js';
+import { publicBrief } from './tenants.js';
+import { quoteMail, depositMail, adminMail, euro } from './mailer.js';
+
+export class PipelineError extends Error {
+  constructor(status, message) { super(message); this.name = 'PipelineError'; this.status = status; }
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+const QUOTE_VALID_MS = 30 * DAY;
+export const MAX_QUESTIONS = 10, QUESTION_CHARS = 1000;
+const MIN_TOTAL = 100_00, MAX_TOTAL = 200_000_00;            // euro cents
+const MAX_ITEMS = 30, MAX_SPEAKERS = 5;
+// Stages only move forward on their own; the admin can still set any stage by hand.
+export const STAGES = ['brief', 'meeting', 'quote_draft', 'quote', 'accepted', 'paid', 'working', 'review', 'done', 'settled'];
+const DEFAULT_AGENDA = ['Che cosa serve al cliente', 'Attività e ore di ogni reparto', 'Rischi e domande per il cliente'];
+// When Nina's convocation cannot be used: the experts for each service of the brief (Paolo and Giulio always come).
+const BY_SERVICE = {
+  'sito web': ['marta', 'luca'], 'e-commerce': ['marta', 'luca', 'davide'], 'app mobile': ['marta', 'davide'], 'web app': ['marta', 'luca', 'davide'],
+  gestionale: ['davide', 'elena'], marketing: ['sara'], 'social media': ['sara'], SEO: ['sara', 'luca'], branding: ['marta', 'sara'],
+  grafica: ['marta'], 'automazione/AI': ['davide'], altro: ['marta'],
+};
+
+const str = (v, n) => typeof v === 'string' ? clip(v, n) : '';
+// The model sometimes escapes its JSON twice: the text then has a literal backslash + n and no real line break.
+const unescapeBreaks = v => /[\r\n]/.test(v) || !v.includes('\\n') ? v : v.replace(/\\r\\n|\\n/g, '\n').replace(/\\t/g, ' ');
+const long = (v, n) => typeof v === 'string' ? unescapeBreaks(v).trim().slice(0, n) : '';
+const strings = (v, max, n) => Array.isArray(v) ? v.map(x => str(x, n)).filter(Boolean).slice(0, max) : [];
+/** A whole number of hours in [min, max], or null. "6" and 6.4 count as 6. */
+const hours = (v, min, max) => {
+  const n = typeof v === 'number' && Number.isFinite(v) ? Math.round(v) : typeof v === 'string' && /^\s*\d{1,5}\s*$/.test(v) ? Number(v) : NaN;
+  return Number.isSafeInteger(n) && n >= min && n <= max ? n : null;
+};
+const bad = msg => { throw new PipelineError(400, msg); };
+
+/** One expert's answer in the meeting -> { attivita, rischi, domande }; throws when nothing usable is left. */
+export function checkContribution(d) {
+  const attivita = (Array.isArray(d?.attivita) ? d.attivita : []).filter(isObject)
+    .map(a => ({ titolo: str(a.titolo, 200), ore: hours(a.ore, 1, 200) })).filter(a => a.titolo && a.ore !== null).slice(0, 8);
+  if (!attivita.length) bad('la risposta non contiene attività valide con le ore');
+  return { attivita, rischi: strings(d.rischi, 8, 300), domande: strings(d.domande, 8, 300) };
+}
+
+/** Paolo's procedure -> { fasi, tempi }. A phase owner that is not in the team becomes Paolo. */
+export function checkProcedure(d, members) {
+  const fasi = (Array.isArray(d?.fasi) ? d.fasi : []).filter(isObject).map(f => {
+    const owner = typeof f.responsabile === 'string' ? f.responsabile.trim().toLowerCase() : '';
+    return { titolo: str(f.titolo, 200), responsabile: members.has(owner) ? owner : 'paolo', attivita: str(f.attivita, 1000), consegna: str(f.consegna, 500), ore: hours(f.ore, 0, 2000) ?? 0 };
+  }).filter(f => f.titolo).slice(0, 10);
+  if (!fasi.length) bad('la procedura non contiene fasi valide');
+  return { fasi, tempi: str(d.tempi, 300) };
+}
+
+/**
+ * A quote from Giulio or from the admin's edits: 1-30 items with whole positive cents, then the server's own sums.
+ * The deposit is half of the total, rounded to the cent. Every refusal is an Italian sentence for the admin.
+ */
+export function checkQuote(d, vatPercent) {
+  if (!isObject(d)) bad('Il preventivo deve essere un oggetto con voci, tempi e note.');
+  if (!Array.isArray(d.voci) || d.voci.length < 1 || d.voci.length > MAX_ITEMS) bad(`Il preventivo deve avere da 1 a ${MAX_ITEMS} voci.`);
+  const voci = d.voci.map((v, i) => {
+    if (!isObject(v)) bad(`La voce ${i + 1} non è valida.`);
+    const descrizione = str(v.descrizione, 300);
+    if (!descrizione) bad(`La voce ${i + 1} non ha una descrizione.`);
+    if (!Number.isSafeInteger(v.importo_cents) || v.importo_cents <= 0 || v.importo_cents > MAX_TOTAL)
+      bad(`L’importo della voce ${i + 1} deve essere un numero intero di centesimi, maggiore di zero.`);
+    const ore = v.ore === undefined || v.ore === null ? 0 : hours(v.ore, 0, 2000);
+    if (ore === null) bad(`Le ore della voce ${i + 1} sono un numero intero tra 0 e 2000.`);
+    return { descrizione, ore, importo_cents: v.importo_cents };
+  });
+  if (d.tempi !== undefined && d.tempi !== null && typeof d.tempi !== 'string') bad('I tempi sono un testo.');
+  if (d.note !== undefined && d.note !== null && typeof d.note !== 'string') bad('Le note sono un testo.');
+  const net = voci.reduce((s, v) => s + v.importo_cents, 0), vat = Math.round(net * vatPercent / 100), total = net + vat;
+  if (total < MIN_TOTAL || total > MAX_TOTAL) bad(`Il totale (${euro(total)}) deve essere tra ${euro(MIN_TOTAL)} e ${euro(MAX_TOTAL)}.`);
+  return { voci, net_cents: net, vat_percent: vatPercent, vat_cents: vat, total_cents: total, deposit_cents: Math.round(total / 2),
+    tempi: str(d.tempi, 300), note: long(d.note, 4000) };
+}
+
+/** The text the experts read about the request: what the client asked for, never their name or email. */
+export function requestText(row) {
+  const b = row.brief || {};
+  return [
+    `Progetto: ${str(row.project, 80)}`,
+    b.azienda || row.company ? `Azienda: ${str(b.azienda || row.company, 120)}` : '',
+    Array.isArray(b.servizi) && b.servizi.length ? `Servizi: ${strings(b.servizi, 12, 40).join(', ')}` : '',
+    `Descrizione: ${long(b.descrizione, 4000) || 'non indicata'}`,
+    b.obiettivi ? `Obiettivi: ${long(b.obiettivi, 1500)}` : '',
+    `Tempi: ${str(b.tempi, 200) || 'da definire'}`,
+    `Budget: ${str(b.budget, 200) || 'da definire'}`,
+    b.note ? `Note: ${long(b.note, 1500)}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+/**
+ * `db` is openDb's object, `tenants` the open offices (their stores and pages), `mailer` sends mail, `cfg` the server
+ * config (publicUrl, adminEmail, stripe), `now` the clock. All model calls go through `llm` (server/llm.js).
+ */
+export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, log = console, now = () => Date.now() }) {
+  const raw = db.raw, members = team.byId;
+  const nameOf = id => members.get(id)?.name || id;
+  const who = id => ({ id, name: nameOf(id) });
+  const adminUrl = `${cfg.publicUrl}/admin`;
+  const q = {
+    meeting: raw.prepare('SELECT * FROM meetings WHERE session_id = ?'),
+    newMeeting: raw.prepare('INSERT INTO meetings (session_id, status, created_at, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(session_id) DO NOTHING'),
+    meetingsSince: raw.prepare("SELECT COUNT(*) AS n FROM meetings WHERE created_at > ? AND status <> 'waiting'"),
+    status: raw.prepare('UPDATE meetings SET status = ?, error = ?, updated_at = ? WHERE session_id = ?'),
+    convened: raw.prepare('UPDATE meetings SET attendees = ?, agenda = ?, updated_at = ? WHERE session_id = ?'),
+    contributions: raw.prepare('UPDATE meetings SET contributions = ?, updated_at = ? WHERE session_id = ?'),
+    procedure: raw.prepare('UPDATE meetings SET procedure = ?, updated_at = ? WHERE session_id = ?'),
+    work: raw.prepare('UPDATE meetings SET work_status = ?, work_error = ?, updated_at = ? WHERE session_id = ?'),
+    unfinished: raw.prepare("SELECT session_id, status, work_status FROM meetings WHERE status IN ('pending', 'running') OR work_status = 'running'"),
+    quotes: raw.prepare('SELECT * FROM quotes WHERE session_id = ? ORDER BY version DESC'),
+    addQuote: raw.prepare(`INSERT INTO quotes (session_id, version, status, items, net_cents, vat_percent, vat_cents, total_cents, deposit_cents, tempi, note, valid_until, created_at, sent_at)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    editQuote: raw.prepare('UPDATE quotes SET items = ?, net_cents = ?, vat_percent = ?, vat_cents = ?, total_cents = ?, deposit_cents = ?, tempi = ?, note = ? WHERE id = ?'),
+    sendQuote: raw.prepare("UPDATE quotes SET status = 'sent', sent_at = ?, valid_until = ? WHERE id = ? AND status = 'draft'"),
+    supersede: raw.prepare("UPDATE quotes SET status = 'superseded' WHERE session_id = ? AND status IN ('draft', 'sent')"),
+    accept: raw.prepare("UPDATE quotes SET status = 'accepted' WHERE session_id = ? AND status = 'sent'"),
+    questions: raw.prepare('SELECT qq.*, qu.version AS quote_version FROM quote_questions qq JOIN quotes qu ON qu.id = qq.quote_id WHERE qq.session_id = ? ORDER BY qq.id'),
+    questionsOf: raw.prepare('SELECT question, answer FROM quote_questions WHERE quote_id = ? ORDER BY id'),
+    addQuestion: raw.prepare('INSERT INTO quote_questions (session_id, quote_id, question, answer, wants_change, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
+    payments: raw.prepare('SELECT id, kind, amount_cents, method, status, created_at, paid_at FROM payments WHERE session_id = ? ORDER BY id'),
+    documents: raw.prepare('SELECT phase, member_id, title, body, created_at FROM documents WHERE session_id = ? ORDER BY phase'),
+    addDocument: raw.prepare('INSERT INTO documents (session_id, phase, member_id, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
+  };
+  const tx = fn => {
+    if (raw.isTransaction) return fn();
+    raw.exec('BEGIN IMMEDIATE');
+    try { const out = fn(); raw.exec('COMMIT'); return out; } catch (err) { raw.exec('ROLLBACK'); throw err; }
+  };
+  const jsonOf = (s, fallback) => { try { return JSON.parse(s); } catch { return fallback; } };
+  const meetingOf = id => {
+    const m = q.meeting.get(id);
+    return m ? { ...m, attendees: jsonOf(m.attendees, []), agenda: jsonOf(m.agenda, []), contributions: jsonOf(m.contributions, []), procedure: m.procedure ? jsonOf(m.procedure, null) : null } : null;
+  };
+  const quotesOf = id => q.quotes.all(id).map(r => ({ ...r, voci: jsonOf(r.items, []) }));
+  const liveQuote = id => quotesOf(id).find(x => x.status === 'sent' || x.status === 'accepted') || null;
+  const session = id => { const row = db.getSession(id); if (!row) throw new PipelineError(404, 'Ufficio non trovato.'); return row; };
+
+  // ---- The office: robots at work, and the open pages told to reload the project ----
+
+  /** One hook-shaped event in the office's store, saved and sent to its open pages. A closed office is loaded first. */
+  function emit(id, payload) {
+    try {
+      const t = tenants.get(id); if (!t) return;
+      const event = t.store.ingest(payload);
+      if (!event) return;
+      tenants.save(t);
+      tenants.broadcast(t, { type: 'event', event });
+    } catch (err) { log.error(`[pipeline] ${id}: evento dell'ufficio non salvato:`, err.message); }
+  }
+  const working = (id, member, file, activity) => emit(id, { hook_event_name: 'PreToolUse', session_id: member, tool_name: 'Write', tool_input: { file_path: file }, office_activity: activity });
+  const finished = (id, member, activity) => emit(id, { hook_event_name: 'Stop', session_id: member, office_activity: activity });
+  const paused = (id, member) => emit(id, { hook_event_name: 'Notification', session_id: member, notification_type: 'idle_prompt', office_activity: 'In pausa: aspetta la squadra' });
+  const mailTo = (id, from, to, subject) => from !== to && emit(id, { hook_event_name: 'CoordinationMail', session_id: from, to_session: to, subject });
+
+  /** The pages of an open office reload the project (`{ type: 'office' }`, as for a change of stage). */
+  function changed(id) {
+    const t = tenants.open.get(id); if (!t) return;
+    t.row = db.getSession(id) || t.row;
+    tenants.broadcast(t, { type: 'office', office: { id, brief: publicBrief(t.row) } });
+  }
+  function advance(id, to) {
+    const row = db.getSession(id); if (!row) return;
+    const from = STAGES.indexOf(row.stage);
+    if (from >= STAGES.indexOf(to)) return;
+    db.setStage(id, to);
+  }
+
+  async function send(mail, what) {
+    if (!mail.to) return false;
+    try { return !!(await mailer.send(mail))?.sent; } catch (err) { log.error(`[mail] ${what} non riuscita:`, err.message); return false; }
+  }
+  const notice = (subject, lines) => cfg.adminEmail ? send(adminMail({ to: cfg.adminEmail, subject, lines }), 'avviso all’amministratore') : Promise.resolve(false);
+
+  // ---- The texts the model reads ----
+
+  const teamText = () => team.members.map(m => `- ${m.id}: ${m.name}, ${m.role}`).join('\n');
+  const agendaText = agenda => agenda.length ? agenda.map(a => `- ${a}`).join('\n') : 'Nessun ordine del giorno: parlate della richiesta.';
+  const contributionsText = list => list.length ? list.map(c => [
+    `${nameOf(c.member)} (${members.get(c.member)?.role || ''}):`,
+    `- Attività: ${c.attivita.map(a => `${a.titolo} (${a.ore} ore)`).join('; ')}`,
+    `- Rischi: ${c.rischi.length ? c.rischi.join('; ') : 'nessuno'}`,
+    `- Domande per il cliente: ${c.domande.length ? c.domande.join('; ') : 'nessuna'}`,
+  ].join('\n')).join('\n\n') : 'Nessun intervento finora: sei il primo a parlare.';
+  const phaseText = (f, i) => `${i + 1}. ${f.titolo} (responsabile: ${nameOf(f.responsabile)}, ${f.ore} ore)\n   Attività: ${f.attivita || '-'}\n   Consegna: ${f.consegna || '-'}`;
+  const procedureText = p => `${p.fasi.map(phaseText).join('\n')}\nDurata complessiva: ${p.tempi || 'da definire'}`;
+  const quoteText = x => [...x.voci.map(v => `- ${v.descrizione}: ${euro(v.importo_cents)}`),
+    `Imponibile: ${euro(x.net_cents)}`, `IVA ${x.vat_percent}%: ${euro(x.vat_cents)}`, `Totale: ${euro(x.total_cents)}`, `Acconto (50%): ${euro(x.deposit_cents)}`,
+    `Tempi: ${x.tempi || 'da definire'}`, x.note ? `Note: ${x.note}` : ''].filter(Boolean).join('\n');
+  const questionsText = list => list.length ? list.map(x => `Domanda: ${x.question}\nRisposta: ${x.answer}`).join('\n\n') : 'Nessuna domanda finora.';
+  // Earlier documents can be long: each one goes in cut short, so the prompt stays a sane size.
+  const documentsText = docs => docs.length ? docs.map(d => `«${d.title}» di ${nameOf(d.member_id)}:\n${d.body.slice(0, 1500)}${d.body.length > 1500 ? '…' : ''}`).join('\n\n')
+    : 'Nessun documento finora: sei il primo.';
+
+  /** What went wrong, in Italian for the admin. Messages of our own checks and of llm.js are already Italian. */
+  const reason = err => err instanceof PipelineError || err?.name === 'LlmError' ? err.message : 'errore interno del server';
+
+  // ---- The runs: one per office at a time ----
+
+  const runs = new Map();                                        // session id -> the promise of its run
+  /** Starts `job` for this office unless a run is going on; never rejects. The caller is not delayed at all. */
+  function launch(id, job) {
+    if (runs.has(id)) return null;
+    const run = new Promise(r => setImmediate(r)).then(() => job(id))
+      .catch(err => log.error(`[pipeline] ${id}:`, err.message))
+      .finally(() => runs.delete(id));
+    runs.set(id, run);
+    return run;
+  }
+
+  async function convene(id, row, richiesta) {
+    let data = null;
+    try { data = (await llm.chat({ agentId: 'nina', step: 'convocazione', vars: { richiesta, squadra: teamText() }, json: true })).data; }
+    catch (err) { log.error(`[pipeline] ${id}: convocazione di Nina non usabile, uso la tabella dei servizi:`, err.message); }
+    const ids = list => [...new Set(list.filter(x => typeof x === 'string').map(x => x.trim().toLowerCase()))].filter(x => members.has(x));
+    let picked = ids(Array.isArray(data?.esperti) ? data.esperti : []);
+    if (!picked.length) picked = ids((row.brief?.servizi || []).flatMap(s => BY_SERVICE[s] || []));
+    // The specialists speak first, then Paolo sums up and Giulio, who writes the quote, speaks last.
+    const fixed = ['paolo', 'giulio'].filter(x => members.has(x));
+    const attendees = [...picked.filter(x => !fixed.includes(x)).slice(0, MAX_SPEAKERS - fixed.length), ...fixed];
+    const agenda = strings(data?.ordine_del_giorno, 6, 200);
+    return { attendees, agenda: agenda.length ? agenda : DEFAULT_AGENDA };
+  }
+
+  async function meeting(id) {
+    let step = 'convocazione', speaker = 'paolo', project = '';
+    try {
+      q.status.run('running', null, now(), id);
+      advance(id, 'meeting'); changed(id);
+      const row = session(id), richiesta = requestText(row), m = meetingOf(id);
+      project = row.project;
+      let { attendees, agenda } = m;
+      if (!attendees.length) {
+        ({ attendees, agenda } = await convene(id, row, richiesta));
+        q.convened.run(JSON.stringify(attendees), JSON.stringify(agenda), now(), id);
+        for (const a of attendees) emit(id, { hook_event_name: 'UserPromptSubmit', session_id: a, prompt: `Riunione per "${project}": Nina ti ha convocato`, office_activity: 'Convocato in riunione' });
+        changed(id);
+      }
+
+      step = 'riunione';
+      const contributions = m.contributions;
+      for (const [i, member] of attendees.entries()) {
+        if (contributions.some(c => c.member === member)) continue;
+        speaker = member;
+        working(id, member, 'riunione.md', 'In riunione: propone attività, ore e rischi');
+        const out = await llm.chat({ agentId: member, step: 'riunione', vars: { richiesta, ordine_del_giorno: agendaText(agenda), interventi: contributionsText(contributions) }, json: true });
+        const c = { member, ...checkContribution(out.data) };
+        contributions.push(c);
+        q.contributions.run(JSON.stringify(contributions), now(), id);
+        finished(id, member, `Intervento fatto: ${c.attivita.length} attività`);
+        mailTo(id, member, attendees[i + 1] || 'paolo', 'Ho finito il mio intervento');
+        changed(id);
+      }
+
+      step = 'procedura'; speaker = 'paolo';
+      let procedure = m.procedure;
+      if (!procedure) {
+        working(id, 'paolo', 'procedura.md', 'Scrive la procedura di lavoro');
+        const out = await llm.chat({ agentId: 'paolo', step: 'procedura', vars: { richiesta, interventi: contributionsText(contributions) }, json: true });
+        procedure = checkProcedure(out.data, members);
+        q.procedure.run(JSON.stringify(procedure), now(), id);
+        finished(id, 'paolo', `Procedura pronta: ${procedure.fasi.length} fasi`);
+        mailTo(id, 'paolo', 'giulio', 'La procedura è pronta per il preventivo');
+        changed(id);
+      }
+
+      step = 'preventivo'; speaker = 'giulio';
+      if (!quotesOf(id).length) {
+        // Without a price list Giulio would have to guess the prices: the run stops here until the admin writes one.
+        const listino = settings.get('price_list').trim();
+        if (!listino) bad('Manca il listino: scrivi il listino e le regole di prezzo nelle impostazioni, poi premi «Riprova».');
+        const vat = settings.get('vat_percent');
+        working(id, 'giulio', 'preventivo.pdf', 'Scrive il preventivo');
+        const out = await llm.chat({ agentId: 'giulio', step: 'preventivo', vars: { richiesta, procedura: procedureText(procedure), listino, iva: vat }, json: true });
+        const x = checkQuote(out.data, vat), t = now();
+        q.addQuote.run(id, 1, 'draft', JSON.stringify(x.voci), x.net_cents, x.vat_percent, x.vat_cents, x.total_cents, x.deposit_cents, x.tempi, x.note, t + QUOTE_VALID_MS, t, null);
+      }
+      q.status.run('done', null, now(), id);
+
+      const draft = quotesOf(id)[0];
+      if (draft?.status === 'draft') {
+        if (settings.get('quote_auto_send')) await approveQuote(id);
+        else {
+          advance(id, 'quote_draft');
+          finished(id, 'giulio', 'Preventivo pronto: lo controlla l’amministratore');
+          await notice(`preventivo da approvare per «${project}»`, [
+            `Giulio ha scritto il preventivo per «${project}» (ufficio ${id}).`, '',
+            quoteText(draft), '',
+            `Controllalo e approvalo dalla pagina di amministrazione: ${adminUrl}`,
+          ]);
+        }
+      }
+      changed(id);
+    } catch (err) {
+      const why = reason(err);
+      const text = clip({
+        convocazione: `La riunione non è partita: ${why}`,
+        riunione: `L’intervento di ${nameOf(speaker)} in riunione non è riuscito: ${why}`,
+        procedura: `Paolo non è riuscito a scrivere la procedura: ${why}`,
+        preventivo: why.startsWith('Manca il listino') ? why : `Giulio non è riuscito a scrivere il preventivo: ${why}`,
+      }[step], 2000);
+      if (why === 'errore interno del server') log.error(`[pipeline] ${id}:`, err);
+      log.error(`[pipeline] ${id}: ${text}`);
+      try { q.status.run('error', text, now(), id); } catch (e) { log.error(`[pipeline] ${id}: stato non salvato:`, e.message); }
+      paused(id, speaker); changed(id);
+      await notice(`la riunione per «${project || id}» si è fermata`, [text, '', `Quando hai sistemato, apri ${adminUrl}, scegli l’ufficio e premi «Riprova».`]);
+    }
+  }
+
+  async function work(id) {
+    let owner = 'paolo', phase = null, project = '';
+    try {
+      q.work.run('running', null, now(), id);
+      changed(id);
+      const row = session(id), richiesta = requestText(row), { procedure } = meetingOf(id);
+      project = row.project;
+      if (!procedure) bad('manca la procedura della riunione');
+      const done = new Set(q.documents.all(id).map(d => d.phase));
+      for (const [i, f] of procedure.fasi.entries()) {
+        if (done.has(i)) continue;
+        owner = members.has(f.responsabile) ? f.responsabile : 'paolo'; phase = f;
+        emit(id, { hook_event_name: 'UserPromptSubmit', session_id: owner, prompt: `Fase ${i + 1}: ${f.titolo}`, office_activity: `Lavora alla fase «${clip(f.titolo, 60)}»` });
+        working(id, owner, `fase-${i + 1}.md`, `Scrive il documento della fase «${clip(f.titolo, 60)}»`);
+        const out = await llm.chat({ agentId: owner, step: 'lavoro', json: true,
+          vars: { richiesta, procedura: procedureText(procedure), fase: phaseText(f, i), documenti_precedenti: documentsText(q.documents.all(id)) } });
+        const body = long(out.data.testo, 20000);
+        if (!body) bad('il documento è vuoto');
+        const title = str(out.data.titolo, 200) || f.titolo;
+        q.addDocument.run(id, i, owner, title, body, now());
+        finished(id, owner, `Documento consegnato: ${clip(title, 60)}`);
+        changed(id);
+      }
+      q.work.run('done', null, now(), id);
+      changed(id);
+    } catch (err) {
+      const why = reason(err);
+      const text = clip(phase ? `${nameOf(owner)} non è riuscito a scrivere il documento della fase «${phase.titolo}»: ${why}` : `Il lavoro non è partito: ${why}`, 2000);
+      if (why === 'errore interno del server') log.error(`[pipeline] ${id}:`, err);
+      log.error(`[pipeline] ${id}: ${text}`);
+      try { q.work.run('error', text, now(), id); } catch (e) { log.error(`[pipeline] ${id}: stato non salvato:`, e.message); }
+      paused(id, owner); changed(id);
+      await notice(`il lavoro per «${project || id}» si è fermato`, [text, '', `I documenti già scritti restano. Quando hai sistemato, apri ${adminUrl}, scegli l’ufficio e premi «Riprova».`]);
+    }
+  }
+
+  // ---- What the server calls ----
+
+  /** After openSession: the meeting starts in the background, or waits when today's meetings are used up. */
+  function start(id) {
+    const row = db.getSession(id);
+    if (!row || runs.has(id) || q.meeting.get(id)) return Promise.resolve(false);
+    const t = now(), cap = settings.get('meetings_per_day');
+    const waiting = q.meetingsSince.get(t - DAY).n >= cap;
+    q.newMeeting.run(id, waiting ? 'waiting' : 'pending', t, t);
+    if (!waiting) return launch(id, meeting);
+    log.log(`[pipeline] ${id}: limite di ${cap} riunioni al giorno raggiunto, la riunione aspetta`);
+    return notice(`riunione in attesa per «${row.project}»`, [
+      `Nelle ultime 24 ore sono partite ${cap} riunioni automatiche: è il limite delle impostazioni.`,
+      `La riunione per «${row.project}» (ufficio ${id}) aspetta il tuo via: apri ${adminUrl}, scegli l’ufficio e premi «Riprova».`,
+    ]).then(() => false);
+  }
+
+  /** From the admin: continues the stopped meeting (or starts one that waits), or the stopped work. Throws when there is nothing to do. */
+  function retry(id) {
+    session(id);
+    if (runs.has(id)) throw new PipelineError(409, 'La squadra sta già lavorando a questo ufficio: aspetta che finisca.');
+    const m = q.meeting.get(id);
+    if (!m) { const t = now(); q.newMeeting.run(id, 'pending', t, t); return launch(id, meeting); }
+    if (m.status !== 'done') return launch(id, meeting);
+    if (m.work_status === 'error' || m.work_status === 'running') return launch(id, work);
+    throw new PipelineError(409, 'Non c’è niente da riprovare: la riunione è finita e il lavoro non è fermo.');
+  }
+
+  /** At start: the runs a restart cut short continue from their last saved step. -> how many. */
+  function resume() {
+    let n = 0;
+    for (const r of q.unfinished.all()) if (launch(r.session_id, r.status === 'done' ? work : meeting)) n++;
+    if (n) log.log(`[pipeline] riprendo ${n} lavori rimasti a metà`);
+    return n;
+  }
+
+  // The admin's edits: { voci?, tempi?, note? }; what is left out stays as in `base`.
+  function edited(edits, base) {
+    if (!isObject(edits)) bad('Il corpo deve essere un oggetto con voci, tempi e note.');
+    for (const k of Object.keys(edits)) if (!['voci', 'tempi', 'note'].includes(k)) bad(`Campo non previsto: ${k.slice(0, 30)}.`);
+    return checkQuote({ voci: edits.voci ?? base.voci, tempi: 'tempi' in edits ? edits.tempi : base.tempi, note: 'note' in edits ? edits.note : base.note }, settings.get('vat_percent'));
+  }
+
+  async function quoteSent(id, quote, revised) {
+    const row = session(id);
+    advance(id, 'quote');
+    finished(id, 'giulio', revised ? `Nuova versione del preventivo inviata (n. ${quote.version})` : 'Preventivo inviato al cliente');
+    changed(id);
+    await send(quoteMail({ to: row.email, name: row.client_name, project: row.project, quote, revised }), 'mail del preventivo');
+    return view(id);
+  }
+
+  /** The draft goes to the client, with the admin's edits if any. -> the admin view. */
+  async function approveQuote(id, edits) {
+    session(id);
+    const draft = quotesOf(id)[0];
+    if (draft?.status !== 'draft') throw new PipelineError(409, 'Non c’è un preventivo in bozza da approvare.');
+    const changes = isObject(edits) && !Object.keys(edits).length ? undefined : edits;
+    const x = changes === undefined ? null : edited(changes, draft), t = now();
+    tx(() => {
+      if (x) q.editQuote.run(JSON.stringify(x.voci), x.net_cents, x.vat_percent, x.vat_cents, x.total_cents, x.deposit_cents, x.tempi, x.note, draft.id);
+      q.sendQuote.run(t, t + QUOTE_VALID_MS, draft.id);
+    });
+    return quoteSent(id, quotesOf(id)[0], false);
+  }
+
+  /** A new version goes to the client; the draft or sent one before it becomes superseded. */
+  async function reviseQuote(id, edits) {
+    session(id);
+    const all = quotesOf(id), last = all[0];
+    if (!last) throw new PipelineError(409, 'Non c’è ancora un preventivo: aspetta la riunione o premi «Riprova».');
+    if (all.some(x => x.status === 'accepted')) throw new PipelineError(409, 'Il cliente ha già accettato il preventivo: non si può più cambiare.');
+    const x = edited(edits, last), t = now();
+    tx(() => {
+      q.supersede.run(id);
+      q.addQuote.run(id, last.version + 1, 'sent', JSON.stringify(x.voci), x.net_cents, x.vat_percent, x.vat_cents, x.total_cents, x.deposit_cents, x.tempi, x.note, t + QUOTE_VALID_MS, t, t);
+    });
+    return quoteSent(id, quotesOf(id)[0], true);
+  }
+
+  const asking = new Set();
+  /** The client's question on the quote: Giulio answers; a request for changes goes to the admin. */
+  async function ask(id, question) {
+    const row = session(id);
+    const text = typeof question === 'string' ? question.trim() : '';
+    if (!text) bad('Scrivi la tua domanda.');
+    if (text.length > QUESTION_CHARS) bad(`La domanda è troppo lunga (massimo ${QUESTION_CHARS} caratteri).`);
+    const live = liveQuote(id);
+    if (!live) throw new PipelineError(409, 'Il preventivo non è ancora pronto: potrai fare domande quando arriva.');
+    const before = q.questionsOf.all(live.id);
+    if (before.length >= MAX_QUESTIONS) throw new PipelineError(429, `Hai già fatto ${MAX_QUESTIONS} domande su questo preventivo. Per altro scrivici a info@inkarma.it.`);
+    if (asking.has(id)) throw new PipelineError(429, 'Giulio sta ancora rispondendo alla domanda di prima: aspetta un attimo.');
+    asking.add(id);
+    try {
+      emit(id, { hook_event_name: 'UserPromptSubmit', session_id: 'giulio', prompt: 'Una domanda del cliente sul preventivo', office_activity: 'Legge la domanda del cliente' });
+      let answer = '', wants = false;
+      try {
+        const { procedure } = meetingOf(id) || {};
+        const out = await llm.chat({ agentId: 'giulio', step: 'risposta', json: true, vars: { richiesta: requestText(row), procedura: procedure ? procedureText(procedure) : 'non disponibile',
+          preventivo: quoteText(live), domande_precedenti: questionsText(before), domanda: text } });
+        answer = long(out.data.risposta, 3000);
+        wants = out.data.chiede_modifiche === true || out.data.chiede_modifiche === 'true';
+      } catch (err) { log.error(`[pipeline] ${id}: risposta di Giulio non riuscita:`, err.message); }
+      if (!answer) { paused(id, 'giulio'); throw new PipelineError(502, 'Giulio non riesce a rispondere in questo momento: riprova tra qualche minuto.'); }
+      const at = now();
+      q.addQuestion.run(id, live.id, text, answer, wants ? 1 : 0, at);
+      finished(id, 'giulio', 'Ha risposto alla domanda del cliente');
+      changed(id);
+      if (wants) await notice(`il cliente chiede modifiche al preventivo di «${row.project}»`, [
+        `Domanda del cliente (ufficio ${id}, preventivo n. ${live.version}):`, text, '', 'Risposta di Giulio:', answer, '',
+        `Se serve, manda una nuova versione dalla pagina di amministrazione: ${adminUrl}`,
+      ]);
+      return { question: text, answer, at, questionsLeft: MAX_QUESTIONS - before.length - 1 };
+    } finally { asking.delete(id); }
+  }
+
+  /**
+   * Called (by package C) once the deposit is recorded as paid. Stage -> working, mails to the client and the admin,
+   * then one document per phase in the background. Throws only when the work cannot start; never runs twice.
+   * -> the promise of the background run (it never rejects), or false when the work had already started.
+   */
+  function depositPaid(id, payment = {}) {
+    const row = session(id), m = meetingOf(id);
+    if (!m?.procedure) throw new PipelineError(409, 'Manca la procedura della riunione: il lavoro non può partire.');
+    if (m.work_status !== 'idle') return Promise.resolve(false);
+    q.accept.run(id);                                              // in case the deposit came another way than package C
+    q.work.run('running', null, now(), id);
+    advance(id, 'working'); changed(id);
+    const quote = liveQuote(id);
+    const paid = q.payments.all(id).find(p => p.kind === 'deposit' && p.status === 'paid');
+    const amount = Number.isSafeInteger(payment?.amount_cents) ? payment.amount_cents : paid?.amount_cents ?? quote?.deposit_cents;
+    const mails = () => Promise.all([
+      send(depositMail({ to: row.email, name: row.client_name, project: row.project, amountCents: amount }), 'conferma dell’acconto'),
+      notice(`acconto ricevuto per «${row.project}»: compiti per gli agenti esterni`, [
+        `Il cliente ha pagato l’acconto${amount ? ` di ${euro(amount)}` : ''} per «${row.project}» (ufficio ${id}).`,
+        'Ora gli esperti scrivono il documento di ogni fase nell’ufficio del cliente. Il codice lo fanno gli agenti esterni:', '',
+        ...m.procedure.fasi.map(phaseText), '',
+        `Per collegare un agente esterno, crea un token dell’orchestratore per questo ufficio dalla pagina ${adminUrl}`,
+        `e usalo con l’indirizzo ${cfg.publicUrl}/api/s/${id}/hook. Per sicurezza il token non è in questa mail.`,
+      ]),
+    ]);
+    return launch(id, async () => { await mails(); await work(id); }) || mails().then(() => false);
+  }
+
+  // ---- What the admin and the client read ----
+
+  const contributionOut = c => ({ member: who(c.member), attivita: c.attivita, rischi: c.rischi, domande: c.domande });
+  const quoteOut = x => ({ id: x.id, version: x.version, status: x.status, voci: x.voci, net_cents: x.net_cents, vat_percent: x.vat_percent, vat_cents: x.vat_cents,
+    total_cents: x.total_cents, deposit_cents: x.deposit_cents, tempi: x.tempi || '', note: x.note || '', valid_until: x.valid_until, created_at: x.created_at, sent_at: x.sent_at });
+  const documentsOut = id => q.documents.all(id).map((d, i) => ({ n: i + 1, title: d.title, member: who(d.member_id), at: d.created_at }));
+
+  /** Everything about one office, for the admin. null when there is no such office. */
+  function view(id) {
+    const row = db.getSession(id); if (!row) return null;
+    const m = meetingOf(id);
+    return {
+      session: { id: row.id, created_at: row.created_at, client_name: row.client_name, company: row.company, email: row.email, project: row.project, stage: row.stage, brief: row.brief },
+      meeting: m && { status: m.status, error: m.error, attendees: m.attendees.map(a => ({ ...who(a), role: members.get(a)?.role || '' })), agenda: m.agenda,
+        contributions: m.contributions.map(contributionOut),
+        procedure: m.procedure && { fasi: m.procedure.fasi.map(f => ({ ...f, responsabile: who(f.responsabile) })), tempi: m.procedure.tempi } },
+      quotes: quotesOf(id).map(quoteOut),
+      questions: q.questions.all(id).map(x => ({ id: x.id, quote_version: x.quote_version, question: x.question, answer: x.answer, wants_change: !!x.wants_change, at: x.created_at })),
+      payments: q.payments.all(id),
+      documents: documentsOut(id),
+      work: { status: m?.work_status || 'idle', error: m?.work_error || null },
+    };
+  }
+
+  /** What the client's page shows: no email, no errors, no hours, never a draft. */
+  function publicView(id) {
+    const row = db.getSession(id); if (!row) return null;
+    const m = meetingOf(id), live = liveQuote(id), payments = q.payments.all(id);
+    const paid = kind => payments.some(p => p.kind === kind && p.status === 'paid') ? 'paid' : 'none';
+    const pay = { deposit: paid('deposit'), balance: paid('balance') };
+    // canPay says exactly what POST /pay accepts (server/payments.js): an expired quote cannot be paid online.
+    const expired = live?.status === 'sent' && !!live.valid_until && live.valid_until < now();
+    return {
+      stage: row.stage,
+      meeting: m && { status: m.status === 'running' || m.status === 'done' ? m.status : 'pending',
+        attendees: m.attendees.map(a => ({ ...who(a), role: members.get(a)?.role || '' })), agenda: m.agenda,
+        procedure: m.procedure && { fasi: m.procedure.fasi.map(f => ({ titolo: f.titolo, responsabile: who(f.responsabile), attivita: f.attivita, consegna: f.consegna })), tempi: m.procedure.tempi } },
+      quote: live && { version: live.version, status: live.status, voci: live.voci.map(v => ({ descrizione: v.descrizione, importo_cents: v.importo_cents })),
+        net_cents: live.net_cents, vat_percent: live.vat_percent, vat_cents: live.vat_cents, total_cents: live.total_cents, deposit_cents: live.deposit_cents,
+        balance_cents: live.total_cents - live.deposit_cents, tempi: live.tempi || '', note: live.note || '', valid_until: live.valid_until, expired },
+      questions: q.questions.all(id).map(x => ({ question: x.question, answer: x.answer, at: x.created_at })),
+      questionsLeft: live ? Math.max(0, MAX_QUESTIONS - q.questionsOf.all(live.id).length) : 0,
+      documents: documentsOut(id),
+      payments: pay,
+      canPay: { deposit: live?.status === 'sent' && row.stage === 'quote' && pay.deposit === 'none' && !expired,
+        balance: row.stage === 'done' && live?.status === 'accepted' && pay.deposit === 'paid' && pay.balance === 'none',
+        // Online needs both keys: without the webhook secret a payment would never be confirmed.
+        online: !!(cfg.stripe?.secretKey && cfg.stripe?.webhookSecret) },
+    };
+  }
+
+  /** Document n (from 1, in the order of the procedure) -> { n, title, body, member, at }, or null. */
+  function document(id, n) {
+    const d = Number.isSafeInteger(n) && n >= 1 ? q.documents.all(id)[n - 1] : null;
+    return d ? { n, title: d.title, body: d.body, member: who(d.member_id), at: d.created_at } : null;
+  }
+
+  return { start, retry, resume, approveQuote, reviseQuote, ask, depositPaid, view, publicView, document, changed, running: id => runs.get(id) || null };
+}
