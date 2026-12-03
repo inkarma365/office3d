@@ -17,7 +17,7 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 | `tests/` | Browser tests (Playwright) |
 | `scripts/`, `server/*.test.js` | Unit tests and tools (`sessions.mjs`, `simulate.mjs`, `deploy.sh`, `bake-city.mjs`; `streets-milan.json`: the Via Torino snapshot that the bake reads; `demo-street.mjs`: writes `server/demo-catalog.json`) |
 | `docs/` | Deploy notes |
-| `docs/piattaforma.html` | The platform guide: one page that explains what Office3D does today. Its data is the `guida-dati` block in the page. See "The platform guide". |
+| `web/guida.html`, `web/guida/` | The platform guide: one page that explains what Office3D does today. It is public at `/guida.html`; the office does not link to it yet. Its data is the `guida-dati` block in the page. Its pictures (WebP) are in `web/guida/`. See "The platform guide". |
 
 ## Rules for code
 
@@ -84,7 +84,7 @@ Treat browser performance as a requirement for every change. Optimize furniture,
 
 ## The platform guide
 
-`docs/piattaforma.html` is one page that explains, at a high level, everything the platform does today. The owner and Italian clients read it. They are not developers.
+`web/guida.html` is one page that explains, at a high level, everything the platform does today. It is public at `/guida.html` (the server serves it like any file in `web/`, with its Content-Security-Policy: no inline event handlers, no `javascript:` links). The office does not link to it yet. The owner and Italian clients read it. They are not developers.
 
 - The data is the `<script type="application/json" id="guida-dati">` block in the page. The rest of the page is only the frame: do not edit its style or script when you change content.
 - Each thing a person can see or do is one `voce` in a section. Its `stato` is `attivo` (works online), `prova` (a trial that works online) or `demo` (works only at the `?demo` address).
@@ -92,7 +92,8 @@ Treat browser performance as a requirement for every change. Optimize furniture,
 - A plan lives in `inArrivo`. When it is done, move it out of `inArrivo` and into a voce and a `novita` entry.
 - Write in Italian, in plain words, for a person. Do not write file names, function names, routes or error codes in the text. A `scheda` may hold technical keys.
 - A new robot body model (`BODIES`) or a new city (`CITIES`) needs its own voce. The test fails until it has one.
-- `npm test` runs `scripts/guide.test.mjs`. It checks that the block parses, that ids are unique, that every `novita` voce exists, that `stato` and the dates are valid, that `aggiornato` is the date of the first `novita` entry and the newest date, that each body model and each city has exactly one voce, and that the page stays one self-contained file (no outside script, style or address).
+- Pictures go in `web/guida/`, as WebP under 250 KB, with relative paths (`guida/name.webp`), so the page also opens from disk.
+- `npm test` runs `scripts/guide.test.mjs`; `tests/guida.spec.mjs` opens the page in a browser (CI only). They check that the block parses, that ids are unique, that every `novita` voce exists, that `stato` and the dates are valid, that `aggiornato` is the date of the first `novita` entry and the newest date, that each body model and each city has exactly one voce, and that the page stays one self-contained file (no outside script, style or address, no inline event handler), that every picture exists, and that the online page shows without errors.
 
 ## Check your work
 

@@ -290,6 +290,10 @@ Dopo il tramonto la terrazza si anima: il DJ suona, il fuoco è acceso e il bar 
 
 Altre viste di Milano: [Torre Velasca](images/milan-velasca.png) e [Porta Nuova](images/milan-porta-nuova.png).
 
+## Guida
+
+Una pagina spiega tutto quello che Office3D fa oggi, con ricerca e filtri. Si apre da **/guida.html**. L’ufficio non ha un link verso la guida.
+
 ## Atelier
 
 Un luogo a parte, con un tavolo e due colleghi, Ada e Leo. Si apre da questo indirizzo: **https://office.inkarma.it/atelier.html**. L’ufficio non ha un link verso l’atelier.

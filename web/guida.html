@@ -921,6 +921,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
 </script>
 
 <!--
+  This page is public at /guida.html. Its pictures are in guida/ (WebP, under 250 KB each), with relative paths.
   HOW TO UPDATE THIS PAGE (only edit the JSON block below; the rest of the page draws itself from it)
   - Date: change "aggiornato" to today's date, as "YYYY-MM-DD". The page shows it as "Aggiornato il 2 dicembre 2026".
   - A new voce: copy an existing voce inside the "voci" list of the right section, give it a new unique "id"
@@ -933,7 +934,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
 -->
 <script type="application/json" id="guida-dati">
 {
-  "aggiornato": "2026-12-02",
+  "aggiornato": "2026-12-03",
   "intro": {
     "titolo": "Office3D, spiegato bene",
     "sottotitolo": "Tutto quello che la piattaforma fa oggi, in una pagina.",
@@ -945,7 +946,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
       "Fuori dalle finestre c’è la città, con il Duomo, di giorno e di notte."
     ],
     "immagine": {
-      "src": "images/milan-building.png",
+      "src": "guida/milan-building.webp",
       "alt": "La torre dell’ufficio nel centro di Milano, con il Duomo e la Galleria accanto",
       "didascalia": "La torre dell’ufficio, vicino al Duomo. Edifici © contributori OpenStreetMap"
     },
@@ -2093,7 +2094,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         }
       ],
       "immagine": {
-        "src": "images/via-torino.png",
+        "src": "guida/via-torino.webp",
         "alt": "Via Torino vista dall’alto: una strada stretta tra i palazzi di Milano",
         "didascalia": "Via Torino disegnata tra gli edifici di Milano. Edifici © contributori OpenStreetMap"
       }
@@ -4326,7 +4327,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         }
       ],
       "immagine": {
-        "src": "images/ufficio-spazi.png",
+        "src": "guida/ufficio-spazi.webp",
         "alt": "La scheda Spazi aperta nell’ufficio di un cliente, con il saldo in Karma e gli spazi liberi di Via Torino",
         "didascalia": "La scheda Spazi nell’ufficio di un cliente. Edifici © contributori OpenStreetMap"
       }
@@ -4336,6 +4337,31 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
       "titolo": "Gli strumenti",
       "descrizione": "Cosa si può fare con l’interfaccia: schede, viste, tour, personalizzazioni e prove.",
       "voci": [
+        {
+          "id": "st-guida",
+          "titolo": "La guida della piattaforma",
+          "inBreve": "Questa pagina: spiega in modo semplice tutto quello che Office3D fa oggi.",
+          "dettagli": [
+            "Si apre dall’indirizzo /guida.html, senza collegamento dall’ufficio.",
+            "Si può cercare una parola, e filtrare per chi la usa e per stato.",
+            "Ogni voce si apre con un clic e dice cosa è, dove si trova e da quando c’è.",
+            "In fondo ci sono le novità e quello che arriverà."
+          ],
+          "dove": "Indirizzo /guida.html",
+          "per": [
+            "visitatore",
+            "cliente",
+            "agente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-03",
+          "etichette": [
+            "guida",
+            "novità",
+            "ricerca"
+          ]
+        },
         {
           "id": "st-pannello",
           "titolo": "Il pannello a schede",
@@ -4881,6 +4907,14 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     }
   ],
   "novita": [
+    {
+      "data": "2026-12-03",
+      "titolo": "La guida è online",
+      "testo": "Una pagina spiega tutta la piattaforma, con ricerca e filtri, ed è aperta a tutti all’indirizzo /guida.html.",
+      "voci": [
+        "st-guida"
+      ]
+    },
     {
       "data": "2026-12-02",
       "titolo": "Dove c’è posto, in verde",

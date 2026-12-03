@@ -1,13 +1,13 @@
-// The platform guide (docs/piattaforma.html): its data block must stay valid and complete.
+// The platform guide (web/guida.html): its data block must stay valid and complete.
 // A failure message says what to edit. See "The platform guide" in AGENTS.md.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import test from 'node:test';
 
 const read = f => fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
-const html = read('docs/piattaforma.html');
+const html = read('web/guida.html');
 const block = /<script type="application\/json" id="guida-dati">([\s\S]*?)<\/script>/.exec(html);
-const FIX = 'Edit the "guida-dati" block in docs/piattaforma.html. ';
+const FIX = 'Edit the "guida-dati" block in web/guida.html. ';
 
 function data() {
   assert.ok(block, FIX + 'The block (script type application/json, id guida-dati) is missing.');
@@ -73,8 +73,20 @@ test('each robot body model and each city has exactly one voce', () => {
 
 test('the guide page stays one self-contained file', () => {
   const page = html.replace(block[0], '');
-  assert.ok(!/<script[^>]*\ssrc=/i.test(page), 'docs/piattaforma.html must not load a script (no <script src).');
-  assert.ok(!/<link[^>]*rel=["']?stylesheet/i.test(page) && !/<link[^>]*\shref=["']?https?:/i.test(page), 'docs/piattaforma.html must not link a stylesheet or an outside file (no <link>).');
-  assert.ok(!/\bfetch\s*\(|\bimport\s*\(/.test(page), 'docs/piattaforma.html must not use fetch( or import(.');
-  assert.ok(!/\ssrc=["']?https?:\/\//i.test(page), 'docs/piattaforma.html must not use an outside address in a src attribute. Pictures come from docs/images/.');
+  assert.ok(!/<script[^>]*\ssrc=/i.test(page), 'web/guida.html must not load a script (no <script src).');
+  assert.ok(!/<link[^>]*rel=["']?stylesheet/i.test(page) && !/<link[^>]*\shref=["']?https?:/i.test(page), 'web/guida.html must not link a stylesheet or an outside file (no <link>).');
+  assert.ok(!/\bfetch\s*\(|\bimport\s*\(/.test(page), 'web/guida.html must not use fetch( or import(.');
+  assert.ok(!/\ssrc=["']?https?:\/\//i.test(page), 'web/guida.html must not use an outside address in a src attribute. Pictures come from web/guida/, with a relative path.');
+});
+
+test('the guide has no inline event handler and every picture exists', () => {
+  const page = html.replace(block[0], '');
+  // Look at HTML tags only: the page script has words such as "onlyVoci =" that are not attributes.
+  assert.ok(!/<[a-z][^>]*\son[a-z]+\s*=/i.test(page.replace(/<script[\s\S]*?<\/script>/gi, '')),'web/guida.html must not use an inline event handler attribute (onclick= and the like): the server\'s Content-Security-Policy blocks them. Use addEventListener in the page script.');
+  assert.ok(!/javascript:/i.test(page), 'web/guida.html must not use javascript: links: the server\'s Content-Security-Policy blocks them.');
+  const d = data(), pics = [d.intro.immagine, ...d.sezioni.map(s => s.immagine)].filter(Boolean);
+  for (const p of pics) {
+    assert.ok(!/^[a-z]+:|^\//i.test(p.src), FIX + 'The picture "' + p.src + '" must have a relative path (guida/name.webp).');
+    assert.ok(fs.existsSync(new URL('../web/' + p.src, import.meta.url)), FIX + 'The picture "' + p.src + '" does not exist under web/. Put the file in web/guida/.');
+  }
 });
