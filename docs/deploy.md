@@ -30,3 +30,18 @@ node scripts/sessions.mjs new-link <id>       # nuovo link per il cliente (il ve
 Finché `SMTP_HOST` è vuoto in `.env`, il link appare solo a schermo nella chat. Per attivare le email: compilare
 `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` (e `ADMIN_EMAIL` per ricevere una copia di ogni nuovo cliente),
 poi `pm2 reload office3d --update-env`.
+
+## Pagamenti con Stripe
+
+Finché le chiavi di Stripe mancano, il cliente legge che lo ricontattiamo e l'amministratore segna i pagamenti a mano.
+Per attivare i pagamenti online:
+
+1. Nella dashboard di Stripe, in **Sviluppatori → Chiavi API**, copiare la chiave segreta (`sk_live_…`, oppure `sk_test_…` per le prove).
+2. In **Sviluppatori → Webhook**, aggiungere un endpoint con l'indirizzo `https://office.inkarma.it/api/stripe/webhook`
+   e accendere solo questi due eventi: `checkout.session.completed` e `checkout.session.async_payment_succeeded`.
+3. Copiare il segreto di firma dell'endpoint (`whsec_…`).
+4. In `.env` compilare `STRIPE_SECRET_KEY` e `STRIPE_WEBHOOK_SECRET`, poi `pm2 reload office3d --update-env`.
+5. Nella pagina `/admin`, in **Impostazioni**, controllare che Stripe risulti attivo.
+
+Servono tutte e due le chiavi: senza il segreto del webhook il server non saprebbe mai che il cliente ha pagato.
+Le chiavi stanno solo in `.env`: mai nel repository, nei test o nei log.

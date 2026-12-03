@@ -19,7 +19,7 @@ export const MAX_QUESTIONS = 10, QUESTION_CHARS = 1000;
 const MIN_TOTAL = 100_00, MAX_TOTAL = 200_000_00;            // euro cents
 const MAX_ITEMS = 30, MAX_SPEAKERS = 5;
 // Stages only move forward on their own; the admin can still set any stage by hand.
-const STAGES = ['brief', 'meeting', 'quote_draft', 'quote', 'accepted', 'paid', 'working', 'review', 'done', 'settled'];
+export const STAGES = ['brief', 'meeting', 'quote_draft', 'quote', 'accepted', 'paid', 'working', 'review', 'done', 'settled'];
 const DEFAULT_AGENDA = ['Che cosa serve al cliente', 'Attività e ore di ogni reparto', 'Rischi e domande per il cliente'];
 // When Nina's convocation cannot be used: the experts for each service of the brief (Paolo and Giulio always come).
 const BY_SERVICE = {
@@ -524,6 +524,8 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
     const m = meetingOf(id), live = liveQuote(id), payments = q.payments.all(id);
     const paid = kind => payments.some(p => p.kind === kind && p.status === 'paid') ? 'paid' : 'none';
     const pay = { deposit: paid('deposit'), balance: paid('balance') };
+    // canPay says exactly what POST /pay accepts (server/payments.js): an expired quote cannot be paid online.
+    const expired = live?.status === 'sent' && !!live.valid_until && live.valid_until < now();
     return {
       stage: row.stage,
       meeting: m && { status: m.status === 'running' || m.status === 'done' ? m.status : 'pending',
@@ -531,12 +533,15 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
         procedure: m.procedure && { fasi: m.procedure.fasi.map(f => ({ titolo: f.titolo, responsabile: who(f.responsabile), attivita: f.attivita, consegna: f.consegna })), tempi: m.procedure.tempi } },
       quote: live && { version: live.version, status: live.status, voci: live.voci.map(v => ({ descrizione: v.descrizione, importo_cents: v.importo_cents })),
         net_cents: live.net_cents, vat_percent: live.vat_percent, vat_cents: live.vat_cents, total_cents: live.total_cents, deposit_cents: live.deposit_cents,
-        balance_cents: live.total_cents - live.deposit_cents, tempi: live.tempi || '', note: live.note || '', valid_until: live.valid_until },
+        balance_cents: live.total_cents - live.deposit_cents, tempi: live.tempi || '', note: live.note || '', valid_until: live.valid_until, expired },
       questions: q.questions.all(id).map(x => ({ question: x.question, answer: x.answer, at: x.created_at })),
       questionsLeft: live ? Math.max(0, MAX_QUESTIONS - q.questionsOf.all(live.id).length) : 0,
       documents: documentsOut(id),
       payments: pay,
-      canPay: { deposit: live?.status === 'sent' && row.stage === 'quote' && pay.deposit === 'none', balance: row.stage === 'done' && pay.balance === 'none', online: !!cfg.stripe?.secretKey },
+      canPay: { deposit: live?.status === 'sent' && row.stage === 'quote' && pay.deposit === 'none' && !expired,
+        balance: row.stage === 'done' && live?.status === 'accepted' && pay.deposit === 'paid' && pay.balance === 'none',
+        // Online needs both keys: without the webhook secret a payment would never be confirmed.
+        online: !!(cfg.stripe?.secretKey && cfg.stripe?.webhookSecret) },
     };
   }
 
@@ -546,5 +551,5 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
     return d ? { n, title: d.title, body: d.body, member: who(d.member_id), at: d.created_at } : null;
   }
 
-  return { start, retry, resume, approveQuote, reviseQuote, ask, depositPaid, view, publicView, document, running: id => runs.get(id) || null };
+  return { start, retry, resume, approveQuote, reviseQuote, ask, depositPaid, view, publicView, document, changed, running: id => runs.get(id) || null };
 }

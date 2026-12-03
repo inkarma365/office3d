@@ -187,6 +187,14 @@ Altre regole:
 - Il cliente fa domande sul preventivo dalla scheda **Progetto**: al massimo 10 per preventivo e 3 al minuto. Giulio risponde ma non cambia il prezzo. Se il cliente chiede modifiche, l'amministratore riceve una mail.
 - Quando l'acconto è pagato, il cliente riceve una conferma e l'amministratore riceve i compiti per gli agenti esterni (mai un token). Poi ogni responsabile scrive il documento della sua fase. Il cliente lo legge nel suo ufficio.
 
+### Pagare
+
+- Il cliente paga dalla scheda **Progetto** con Stripe: prima l'acconto (metà del totale), poi il saldo. Stripe riceve solo l'email del cliente, il nome del progetto e l'importo. Gli importi li calcola il server dal preventivo.
+- L'acconto si paga quando il preventivo è arrivato e non è scaduto (30 giorni). Il saldo si paga quando l'amministratore segna il lavoro come consegnato: in quel momento il cliente riceve una mail.
+- Dopo il pagamento Stripe riporta il cliente al suo ufficio. Il pagamento conta solo quando Stripe lo conferma al server (con una firma). Poi l'ufficio si aggiorna da solo: con l'acconto parte il lavoro, con il saldo il progetto è chiuso e il cliente riceve un grazie.
+- Senza Stripe configurato, il cliente legge che lo ricontattiamo. L'amministratore può segnare a mano «acconto ricevuto» o «saldo ricevuto» (per esempio dopo un bonifico): succede lo stesso che con Stripe.
+- Se l'importo confermato da Stripe non è quello giusto, o se un pagamento arriva due volte, il pagamento non conta e l'amministratore riceve una mail.
+
 ## La squadra
 
 La squadra è fissa. Sta nel file `server/team.json`.

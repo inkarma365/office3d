@@ -17,6 +17,8 @@ import { createKarma, KarmaError } from './karma.js';
 import { createSettings, SettingsError } from './settings.js';
 import { createLlm } from './llm.js';
 import { createPipeline, PipelineError } from './pipeline.js';
+import { createStripe } from './stripe.js';
+import { createPayments } from './payments.js';
 
 const WEB = path.join(ROOT, 'web');
 // The browser loads three.js as ES modules from /vendor/three-<version>/. The version is part of the path, so the
@@ -62,6 +64,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const llm = createLlm({ cfg, settings, fetchImpl });
   // From the brief to the paid work: meeting, procedure, quote, questions, documents (server/pipeline.js).
   const pipeline = createPipeline({ db, llm, settings, team, tenants, mailer, cfg, log, now });
+  // Deposit and balance: Stripe Checkout, its signed webhook, and the admin's "received by hand" (server/payments.js).
+  // fetchImpl is shared with OpenRouter, so a test's fake fetch can answer both by URL.
+  const stripe = createStripe({ secretKey: cfg.stripe?.secretKey, webhookSecret: cfg.stripe?.webhookSecret, fetchImpl, now });
+  const payments = createPayments({ db, stripe, pipeline, mailer, cfg, log, now });
   const catalog = createCatalog(db.raw, { periodDays: cfg.karma.periodDays });
   const karma = createKarma(db.raw, { welcome: cfg.karma.welcome, periodMs: cfg.karma.periodDays * DAY, maxLeases: cfg.karma.maxLeases, now, log });
   // At most `max` calls a minute for each key (an address, an office). Old keys are dropped as the map grows.
@@ -83,6 +89,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const loginBusy = rateLimit(5), adminBusy = rateLimit(120);
   // The client's project tab: reads like the wallet; each question costs a model call, so only 3 a minute per office.
   const projectReads = rateLimit(60), questionsBusy = rateLimit(3);
+  // Each pay request calls Stripe: a few a minute per office are enough for a person; Stripe's webhook gets more room.
+  const payBusy = rateLimit(6), webhookBusy = rateLimit(300);
   const hostOk = h => { const host = String(h || '').toLowerCase(); return cfg.allowedHosts.includes(host) || /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host); };
   // A page's request carries Origin: it must be this office, over http(s). Server-to-server calls carry none.
   const originOk = (origin, host) => origin === undefined || [`https://${String(host).toLowerCase()}`, `http://${String(host).toLowerCase()}`].includes(String(origin).toLowerCase());
@@ -125,14 +133,16 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
 
   const json = (res, code, body, headers = {}) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers }); res.end(JSON.stringify(body)); };
   const deny = (req, res, code) => { req.resume(); res.writeHead(code); res.end(); };
-  function readBody(req) {
+  // The bytes as received: Stripe's webhook signature is checked on them, before any decoding.
+  function readRaw(req) {
     return new Promise((resolve, reject) => {
       let size = 0; const chunks = [];
       req.on('data', c => { size += c.length; if (size > MAX_BODY) { reject(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); } else chunks.push(c); });
-      req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+      req.on('end', () => resolve(Buffer.concat(chunks)));
       req.on('error', reject);
     });
   }
+  const readBody = async req => (await readRaw(req)).toString('utf8');
   const readJson = async req => { const v = JSON.parse(await readBody(req)); if (!isObject(v)) throw Object.assign(new Error('not an object'), { status: 400 }); return v; };
 
   function sendFile(req, res, file, extra = {}, transform) {
@@ -389,6 +399,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       if (m !== 'POST') return wrong();
       if (what === 'retry') { req.resume(); pipeline.retry(id); return json(res, 200, { ok: true }); }
       const body = await pipelineBody(req);
+      if (what === 'payments') {
+        for (const k of Object.keys(body || {})) if (k !== 'kind') throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
+        return json(res, 200, payments.markManual(id, body?.kind));
+      }
       if (what === 'quote/revise' && body === undefined) throw new PipelineError(400, 'Manda la nuova versione: { voci, tempi, note }.');
       return json(res, 200, what === 'quote/approve' ? await pipeline.approveQuote(id, body) : await pipeline.reviseQuote(id, body));
     } catch (err) { return pipelineFailed(res, err); }
@@ -404,6 +418,13 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
         const body = await pipelineBody(req) || {};
         for (const k of Object.keys(body)) if (k !== 'text') throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
         return json(res, 201, await pipeline.ask(t.id, body.text));
+      }
+      if (what === 'pay') {
+        if (req.method !== 'POST') return wrong();
+        if (payBusy(t.id)) { req.resume(); return json(res, 429, { error: 'Troppe richieste di pagamento: aspetta un minuto e riprova.' }, { 'Retry-After': '60' }); }
+        const body = await pipelineBody(req) || {};
+        for (const k of Object.keys(body)) if (k !== 'kind') throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
+        return json(res, 200, await payments.pay(t.id, body.kind));
       }
       if (req.method !== 'GET') return wrong();
       if (projectReads(t.id + '|' + ipHash(req))) return json(res, 429, TOO_MANY, { 'Retry-After': '60' });
@@ -462,11 +483,22 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     }
 
     // The client's project tab: meeting, quote, questions and documents. Only with the key of the client's link.
-    const cp = /^\/api\/s\/([^/]+)\/(project|documents\/(\d{1,4})|quote\/questions)$/.exec(p);
+    const cp = /^\/api\/s\/([^/]+)\/(project|documents\/(\d{1,4})|quote\/questions|pay)$/.exec(p);
     if (cp) {
       const t = SESSION_ID.test(cp[1]) ? tenants.get(cp[1]) : null;
       if (!viewerOk(t, bearer(req))) { req.resume(); return json(res, 401, { error: 'Serve la chiave di questo ufficio.' }); }
       return clientProject(req, res, t, cp[3] ? 'document' : cp[2], cp[3] && Number(cp[3]));
+    }
+
+    // Stripe's webhook: no token, the signature on the raw body is the access check (server/payments.js).
+    // It is a server-to-server call, so it carries no Origin and passes addressedHere like the orchestrator's hook.
+    if (p === '/api/stripe/webhook') {
+      if (req.method !== 'POST') return deny(req, res, 405);
+      if (webhookBusy(ipHash(req))) { req.resume(); return json(res, 429, TOO_MANY, { 'Retry-After': '60' }); }
+      let rawBody;
+      try { rawBody = await readRaw(req); } catch (err) { return json(res, err.status === 413 ? 413 : 400, { error: 'Richiesta non valida.' }); }
+      const r = payments.webhook(rawBody, req.headers['stripe-signature']);
+      return json(res, r.status, r.body);
     }
 
     // One client's office: /api/s/<id>/state for the page, /api/s/<id>/hook for the orchestrator.
@@ -525,7 +557,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (aa) return adminSetup(req, res, aa[1], aa[2], !!aa[3]);
 
     // Admin: one office from the brief to the paid work (package B): the whole view, retry, quote and documents.
-    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|documents\/(\d{1,4})))?$/.exec(p);
+    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|payments|documents\/(\d{1,4})))?$/.exec(p);
     if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'document' : ap[2], ap[3] && Number(ap[3]));
 
     // Admin: list and open offices, hand out a new orchestrator token or client link, change the stage.
@@ -548,6 +580,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       if (typeof body.stage !== 'string' || !/^[a-z_-]{2,24}$/.test(body.stage)) return json(res, 400, { error: 'stage non valido' });
       db.setStage(row.id, body.stage); const t = tenants.open.get(row.id);
       if (t) { t.row = db.getSession(row.id); tenants.broadcast(t, { type: 'office', office: { id: t.id, brief: publicBrief(t.row) } }); }
+      // Into `done`: the client gets the mail for the balance. In the background, so a slow mail server never holds the admin.
+      payments.stageChanged(row.id, row.stage, body.stage).catch(err => log.error('[mail] invito al saldo non riuscito:', err.message));
       return json(res, 200, { ok: true });
     }
     if (p.startsWith('/api/')) return deny(req, res, 404);
@@ -599,7 +633,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   renewal.unref();
 
   return {
-    server, tenants, openSession, karma, renewLeases, settings, llm, adminOk, pipeline,
+    server, tenants, openSession, karma, renewLeases, settings, llm, adminOk, pipeline, stripe, payments,
     close() { clearInterval(ping); clearInterval(renewal); tenants.flush(); for (const ws of wss.clients) ws.terminate(); return new Promise(r => server.close(() => r())); },
   };
 }

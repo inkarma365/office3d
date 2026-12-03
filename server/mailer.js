@@ -101,6 +101,36 @@ ${SIGN_HTML}</div>`;
   return { to, subject: `Acconto ricevuto per "${project}": si parte`, text, html };
 }
 
+// The plain mails below share one shape: a greeting, some lines, the way back to the office, the signature.
+function simpleMail({ to, name, subject, lines }) {
+  const hello = name ? `Ciao ${name},` : 'Ciao,';
+  const text = `${hello}\n\n${lines.join('\n')}\n\n${OFFICE_TEXT}\n\n${SIGN_TEXT}`;
+  const html = `<div style="${STYLE}">
+<p>${esc(hello)}</p>
+${lines.map(l => `<p>${esc(l)}</p>`).join('\n')}
+<p style="font-size:13px;color:#5b6770">${esc(OFFICE_TEXT)}</p>
+${SIGN_HTML}</div>`;
+  return { to, subject, text, html };
+}
+
+/** The work is delivered: the client can pay the balance from their office, or we write to them when Stripe is off. */
+export function balanceDueMail({ to, name, project, amountCents, online }) {
+  return simpleMail({ to, name, subject: `Il lavoro per "${project}" è consegnato`, lines: [
+    `il lavoro per "${project}" è consegnato. Grazie per la fiducia!`,
+    'Nel tuo ufficio trovi i documenti di ogni fase.',
+    online ? `Per chiudere manca il saldo di ${euro(amountCents)}: puoi pagarlo dalla scheda Progetto del tuo ufficio, con il pulsante «Paga il saldo».`
+      : `Per chiudere manca il saldo di ${euro(amountCents)}: ti scriviamo noi per accordarci sul pagamento.`,
+  ] });
+}
+
+/** The client paid the balance: thanks, the project is closed. */
+export function balanceMail({ to, name, project, amountCents }) {
+  return simpleMail({ to, name, subject: `Saldo ricevuto per "${project}": grazie!`, lines: [
+    `abbiamo ricevuto il saldo${amountCents ? ` di ${euro(amountCents)}` : ''} per "${project}". Il progetto è pagato per intero.`,
+    'Grazie per aver lavorato con noi! I documenti restano nel tuo ufficio.',
+  ] });
+}
+
 /** A notice for the admin: a subject and plain lines (each line is escaped in the html part). */
 export function adminMail({ to, subject, lines }) {
   const text = lines.join('\n');
