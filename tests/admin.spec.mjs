@@ -1,0 +1,100 @@
+import { test, expect } from './office.mjs';
+
+// The test server reads the password from the environment of this worker (office.mjs passes process.env on).
+process.env.ADMIN_PASSWORD = 'e2e-password';
+const bearer = { Authorization: 'Bearer e2e-admin' };
+
+async function login(page, office, password = 'e2e-password') {
+  await page.goto(office.url + '/admin');
+  await page.getByLabel('Password').fill(password);
+  await page.getByRole('button', { name: 'Entra' }).click();
+}
+
+// The shape of "Contratti precisi" in docs/design/2026-12-03-nina-preventivi.md, for the routes of packages B and C.
+const detail = (id, over = {}) => ({
+  session: { id, created_at: 1796000000000, client_name: 'Marco', company: 'Bianchi', email: 'marco@example.com', project: 'Sito Bianchi', stage: 'quote_draft', brief: { progetto: 'Sito Bianchi', descrizione: 'Un e-commerce' } },
+  meeting: { status: 'done', error: null, attendees: [{ id: 'giulio', name: 'Giulio', role: 'Preventivi' }], agenda: ['Capire il catalogo'], contributions: [], procedure: null },
+  quotes: [{ id: 1, version: 1, status: 'draft', voci: [{ descrizione: 'Sito vetrina', ore: 10, importo_cents: 100000 }, { descrizione: 'Foto', ore: 2, importo_cents: 20000 }],
+    net_cents: 120000, vat_percent: 22, vat_cents: 26400, total_cents: 146400, deposit_cents: 73200, tempi: '4 settimane', note: '', valid_until: null, created_at: 1796000000000, sent_at: null }],
+  questions: [], payments: [], documents: [], work: { status: 'idle', error: null }, ...over,
+});
+
+test('login: a wrong password is refused, the right one opens the page', async ({ page, office }) => {
+  await login(page, office, 'sbagliata');
+  await expect(page.locator('#a-login-err')).toContainText('Password non corretta');
+  await page.getByLabel('Password').fill('e2e-password');
+  await page.getByRole('button', { name: 'Entra' }).click();
+  await expect(page.getByRole('heading', { name: 'Uffici dei clienti' })).toBeVisible();
+  await page.getByRole('button', { name: 'Esci' }).click();
+  await expect(page.getByRole('button', { name: 'Entra' })).toBeVisible();
+});
+
+test('agents: the model and the prompt of Nina are saved', async ({ page, office }) => {
+  await login(page, office);
+  await page.getByRole('tab', { name: 'Agenti' }).click();
+  const card = page.locator('details[data-agent="nina"]');
+  await card.locator('summary').click();
+  await card.locator('#ag-nina-model').fill('openai/gpt-test');
+  await card.locator('#ag-nina-prompt').fill('Sei Nina. Rispondi sempre in modo breve.');
+  await expect(card.getByText('Non salvato')).toBeVisible();
+  await card.getByRole('button', { name: 'Salva', exact: true }).click();
+  await expect(page.locator('#a-msg')).toContainText('salvato');
+  const saved = (await office.api('GET', '/api/admin/agents', null, bearer)).body.agents.find(a => a.id === 'nina');
+  expect(saved.model).toBe('openai/gpt-test');
+  expect(saved.system_prompt).toBe('Sei Nina. Rispondi sempre in modo breve.');
+  await expect(page.locator('details[data-agent="nina"]').getByText('Personalizzato')).toBeVisible();
+});
+
+test('settings: automatic sending needs a confirmation and is saved with the VAT', async ({ page, office }) => {
+  await login(page, office);
+  await page.getByRole('tab', { name: 'Impostazioni' }).click();
+  await page.locator('#st-auto').check();
+  await page.locator('#st-vat').fill('10');
+  await page.getByRole('button', { name: 'Salva', exact: true }).click();
+  await expect(page.locator('#a-dlg')).toContainText('senza che tu li legga');
+  await page.locator('#a-dlg-yes').click();
+  await expect(page.locator('#a-msg')).toContainText('Impostazioni salvate');
+  const s = (await office.api('GET', '/api/admin/settings', null, bearer)).body.settings;
+  expect(s.quote_auto_send).toBe(true);
+  expect(s.vat_percent).toBe(10);
+});
+
+test('an office is opened and its draft quote is approved with the edited amount', async ({ page, office }) => {
+  const o = await office.newOffice();
+  let approved = null;
+  await page.route(/\/api\/admin\/sessions\/[^/]+$/, r => r.fulfill({ json: detail(o.id) }));
+  await page.route(/\/api\/admin\/sessions\/[^/]+\/quote\/approve$/, r => {
+    approved = r.request().postDataJSON();
+    const sent = detail(o.id, { session: { ...detail(o.id).session, stage: 'quote' } });
+    sent.quotes[0].status = 'sent';
+    r.fulfill({ json: sent });
+  });
+  await login(page, office);
+  await page.locator('.a-item', { hasText: 'Sito Bianchi' }).click();
+  await expect(page.getByRole('heading', { name: 'Sito Bianchi' })).toBeVisible();
+  await expect(page.locator('.q-sum')).toContainText('1.464,00');   // total of the draft, in euro
+  await page.locator('.q-a').first().fill('1.500,00');
+  await expect(page.locator('.q-sum')).toContainText('2.074,00');   // 1.700 + 22% VAT: a preview
+  await page.getByRole('button', { name: 'Approva e invia' }).click();
+  await expect(page.locator('#a-dlg')).toContainText('va al cliente per mail');
+  await page.locator('#a-dlg-yes').click();
+  await expect(page.locator('#a-msg')).toContainText('Preventivo inviato');
+  expect(approved.voci[0]).toEqual({ descrizione: 'Sito vetrina', ore: 10, importo_cents: 150000 });
+  expect(approved.tempi).toBe('4 settimane');
+  await expect(page.getByRole('button', { name: 'Manda una nuova versione' })).toBeVisible();
+});
+
+test('text from a client or a model is shown as text, never as HTML', async ({ page, office }) => {
+  const evil = '<img src=x onerror="window.__pwned=1">';
+  const row = { id: 'abcdefghijklmnop1234', created_at: 1796000000000, client_name: evil, company: null, email: null, project: evil, stage: 'meeting' };
+  await page.route(/\/api\/admin\/sessions$/, r => r.fulfill({ json: { sessions: [row] } }));
+  await page.route(/\/api\/admin\/sessions\/[^/]+$/, r => r.fulfill({ json: detail(row.id, {
+    session: { ...row, brief: { descrizione: evil } }, quotes: [], meeting: { status: 'error', error: evil, attendees: [], agenda: [evil], contributions: [], procedure: null } }) }));
+  await login(page, office);
+  await expect(page.locator('.a-item b')).toHaveText(evil);
+  await page.locator('.a-item').click();
+  await expect(page.locator('#a-detail')).toContainText('Ferma per un errore');
+  await expect(page.locator('#a-detail').getByText(evil).first()).toBeVisible();
+  expect(await page.locator('#a-app img').count()).toBe(0);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
+});
