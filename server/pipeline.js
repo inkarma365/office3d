@@ -29,7 +29,9 @@ const BY_SERVICE = {
 };
 
 const str = (v, n) => typeof v === 'string' ? clip(v, n) : '';
-const long = (v, n) => typeof v === 'string' ? v.trim().slice(0, n) : '';
+// The model sometimes escapes its JSON twice: the text then has a literal backslash + n and no real line break.
+const unescapeBreaks = v => /[\r\n]/.test(v) || !v.includes('\\n') ? v : v.replace(/\\r\\n|\\n/g, '\n').replace(/\\t/g, ' ');
+const long = (v, n) => typeof v === 'string' ? unescapeBreaks(v).trim().slice(0, n) : '';
 const strings = (v, max, n) => Array.isArray(v) ? v.map(x => str(x, n)).filter(Boolean).slice(0, max) : [];
 /** A whole number of hours in [min, max], or null. "6" and 6.4 count as 6. */
 const hours = (v, min, max) => {

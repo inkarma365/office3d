@@ -29,7 +29,7 @@
   const clear = n => { while (n.firstChild) n.firstChild.remove(); return n; };
   const put = (n, ...kids) => { clear(n).append(...kids.flat().filter(Boolean)); return n; };
 
-  const EUR = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' });
+  const EUR = new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR', useGrouping: 'always' });
   const money = cents => EUR.format((Number(cents) || 0) / 100);
   const DATE = new Intl.DateTimeFormat('it-IT', { dateStyle: 'medium', timeStyle: 'short' });
   const when = ms => (Number.isFinite(Number(ms)) && Number(ms) > 0 ? DATE.format(new Date(Number(ms))) : '—');

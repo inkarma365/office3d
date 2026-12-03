@@ -305,6 +305,14 @@ test('deposit paid: stage working, mails without any token, then one document pe
   assert.deepEqual(pipeline.publicView(s.id).payments, { deposit: 'paid', balance: 'none' });
 });
 
+test('a document written with literal backslash-n gets real line breaks', async () => {
+  const o = setup();
+  o.script.lavoro = [{ titolo: 'Doc', testo: 'PREVENTIVO\\nProgetto: Sito\\r\\nTotale\\tOk' }];
+  const { pipeline, s } = await quoted(o);
+  await pipeline.depositPaid(s.id);
+  assert.equal(pipeline.document(s.id, 1).body, 'PREVENTIVO\nProgetto: Sito\nTotale Ok');
+});
+
 test('a failed document stops the work; retry writes only the missing ones', async () => {
   const o = setup();
   o.script.lavoro = [ANSWERS.lavoro(), 400];

@@ -15,6 +15,11 @@ async function fakeModel() {
   const queue = [], calls = [];
   const srv = http.createServer((req, res) => {
     let body = ''; req.on('data', c => { body += c; }); req.on('end', () => {
+      // The admin page lists the models with a GET and no body: answer it, and do not count it as a chat call.
+      if (req.method !== 'POST' || !body.trim()) {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ data: [{ id: 'openai/gpt-test', name: 'GPT Test' }] }));
+      }
       calls.push(JSON.parse(body));
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ choices: [{ message: queue.shift() || { content: 'Certo! Dimmi di più.' } }] }));
