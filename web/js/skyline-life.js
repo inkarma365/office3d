@@ -133,6 +133,8 @@ function tintSkyLife(T) {
   milanMats.forEach(m => { m.color.set(mix('#FFFFFF', '#26354C', T.cityDark)); m.emissiveIntensity = T.cityLit; });
   milanTowerMat.color.set(mix('#FFFFFF', '#26354C', T.cityDark)); milanTowerMat.emissiveIntensity = T.cityLit;
   duomoMat.color.set(mix('#FFFFFF', '#3A4660', T.cityDark)); duomoMat.emissiveIntensity = T.cityLit * .55;
+  milanStreetMat.color.set(mix('#FFFFFF', '#596C83', T.cityDark)); milanStreetMat.emissiveIntensity = T.cityLit * .5;
+  cityMarkMat.opacity = .55 - .25 * T.cityLit; cityMarkMat.color.set(mix('#17C877', '#3FD68F', T.cityLit));
 }
 // After each city is built: map its roofs, light the tall ones and send any helicopter home.
 function refreshSkyLife(id) {

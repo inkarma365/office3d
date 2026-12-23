@@ -64,7 +64,7 @@ function catBuildingHtml(b) {
   const body = floors.length ? floors.map(f => `<h4>${f === 0 ? 'Piano terra' : 'Piano ' + f}</h4><ul class="cat-units">${b.units.filter(u => u.floor === f).map(u => catUnitHtml(b, u)).join('')}</ul>`).join('')
     : '<p class="note">In questo edificio non ci sono ancora unità da mostrare.</p>';
   return `<section class="cat-building" data-id="${esc(b.id)}"><h3><button type="button" class="cat-head" aria-expanded="${open}" aria-controls="cat-body-${esc(b.id.replace(/\W/g, '-'))}" data-id="${esc(b.id)}">
-      <span><b>${esc(b.name)}</b><span class="cat-addr">${esc(b.address)}</span></span><span class="cat-free">${free} ${free === 1 ? 'libera' : 'libere'}</span></button></h3>
+      <span><b>${esc(b.name)}</b>${b.address && b.address !== b.name ? `<span class="cat-addr">${esc(b.address)}</span>` : ''}</span><span class="cat-free">${free} ${free === 1 ? 'libera' : 'libere'}</span></button></h3>
     <div class="cat-body" id="cat-body-${esc(b.id.replace(/\W/g, '-'))}"${open ? '' : ' hidden'}>${body}</div></section>`;
 }
 function catRender() {

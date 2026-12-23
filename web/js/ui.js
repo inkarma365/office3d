@@ -32,7 +32,7 @@ canvas.addEventListener('pointermove', e => {
     if (panMode) pan(dx, dy); else { goal.theta -= dx * .006; goal.phi = clamp(goal.phi - dy * .005, .3, cityKey !== 'generic' ? 1.54 : 1.38); }
   } else if (ptrs.size === 2 && pinch) {
     const [a, b] = [...ptrs.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-    goal.radius = clamp(goal.radius * pinch.d / Math.max(d, 1), 7, 150); pan(mx - pinch.mx, my - pinch.my);
+    zoomGoal(goal.radius * pinch.d / Math.max(d, 1)); pan(mx - pinch.mx, my - pinch.my);
     pinch = { d, mx, my }; moved += 10;
   }
 });
@@ -55,7 +55,10 @@ function dropPtrs() { ptrs.clear(); pinch = null; }
 canvas.addEventListener('pointerup', endPtr); canvas.addEventListener('pointercancel', endPtr);
 addEventListener('blur', dropPtrs); document.addEventListener('visibilitychange', dropPtrs);
 canvas.addEventListener('contextmenu', e => e.preventDefault());
-canvas.addEventListener('wheel', e => { e.preventDefault(); goal.radius = clamp(goal.radius * (1 + e.deltaY * .0012), 7, 150); hideHint(); }, { passive:false });
+canvas.addEventListener('wheel', e => { e.preventDefault(); zoomGoal(goal.radius * (1 + e.deltaY * .0012)); hideHint(); }, { passive:false });
+// The fixed views (Duomo, Via Torino) stand farther than 150: from there the zoom starts where the camera is, not with a
+// jump to the limit, and it never goes farther.
+function zoomGoal(r) { goal.radius = clamp(r, 7, Math.max(150, goal.radius)); }
 const keys = new Set();
 addEventListener('keydown', e => {
   if (e.target.closest('input,textarea,select,dialog')) return;
@@ -91,6 +94,7 @@ document.querySelectorAll('.tabs [role=tab]').forEach(b => b.addEventListener('c
   if (isMobile() && was) { panel.classList.toggle('collapsed'); layout(); return; }
   panel.classList.remove('collapsed');
   document.querySelectorAll('.tabs [role=tab]').forEach(x => x.setAttribute('aria-selected', x === b));
+  appEl.dataset.tab = b.dataset.tab;                               // on a phone the list of spaces gets a taller sheet (office.css)
   ['o3d','agents','feed','custom','catalog'].forEach(k => { const el = $('#tab-' + k); if (el) el.hidden = k !== b.dataset.tab; });
   layout();
 }));
