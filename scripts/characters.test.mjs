@@ -42,3 +42,10 @@ test('default pets are stable between visits and invalid species fall back to a 
   context.sub = { name: 'Explorer', look: {}, parent: context.a };
   assert.equal(run('petSpecies(sub)'), 'maltese');
 });
+
+test('the rent dialog calls each robot model by the name the character page uses', () => {
+  const labels = vm.runInNewContext(`${between('const CLASSIC_BODIES', 'const FACE_STYLES')}\nObject.fromEntries(Object.entries(BODIES).map(([k, b]) => [k, b.label]))`);
+  const offered = vm.runInNewContext(`${between('const catRobots', 'const catVisible')}\ncatRobots`);
+  assert.ok(offered.length >= 6);
+  for (const [key, name] of offered) assert.equal(name, labels[key], key);
+});

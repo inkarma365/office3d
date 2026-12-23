@@ -13,7 +13,7 @@ const catNum = n => Number(n).toLocaleString('it-IT', { useGrouping: 'always' })
 const catDays = d => d === 1 ? 'ogni giorno' : `ogni ${catNum(d)} giorni`;
 const catPrice = u => `${catNum(u.rentKarma)} Karma ${catDays(catState.data.rentPeriodDays)}`;
 const catDate = ms => new Date(ms).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' });
-const catRobots = [['round', 'Tondo'], ['tall', 'Alto'], ['compact', 'Compatto'], ['orbita', 'Orbita'], ['prisma', 'Prisma'], ['modulo', 'Modulo']];
+const catRobots = [['round', 'Rotondo'], ['tall', 'Alto'], ['compact', 'Compatto'], ['orbita', 'Orbita'], ['prisma', 'Prisma'], ['modulo', 'Modulo']];
 const catVisible = () => O3D_MODE !== 'demo' && !!$('#tab-catalog') && !$('#tab-catalog').hidden && panelOpen();
 // cityTiles keeps the choice: a building chosen before its tile is in (or in another city) is marked when it arrives.
 const catHighlight = id => { if (typeof cityBuildings !== 'undefined' && cityBuildings && cityBuildings.highlight) cityBuildings.highlight(id); };
