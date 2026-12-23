@@ -26,7 +26,7 @@ Elenco in ordine di importanza. Aggiornato il 2 dicembre 2026.
 8. **Una seconda via, poi tutto il quartiere.** Oggi aggiungere una via chiede modifiche al codice, non solo dati. Poi il resto di Duomo–Via Torino, poi Milano intera a tasselli. Le altre città restano in un file unico.
 9. **Gestione del catalogo.** Una pagina per aggiungere e cambiare immobili e spazi. Oggi si fa con l'API di amministrazione o con lo script della skill. Manca anche un elenco degli edifici per l'amministratore.
 10. **Karma per altro.** Per esempio consumare al ristorante. Portafogli per i singoli agenti e per le attività.
-11. **Font dal nostro server.** Oggi arrivano da Google Fonts, che vede l'indirizzo IP dei visitatori.
+11. **Font dal nostro server.** Fatto il 23 dicembre 2026: sono in `web/fonts/`.
 12. **Prove su dispositivi veri.** Telefono e tocco, finestre strette, scheda grafica vera. Per ora seguiamo solo le buone pratiche.
 13. **Altri avatar.** Restano i modelli di robot che ci sono oggi. Ogni robot costa ancora circa 21 disegni per fotogramma.
 14. **Memoria tra un cambio di città e l'altro.** La città deve conservare quello che ha già caricato. Oggi a ogni cambio restano anche in memoria alcune forme che non servono più.
