@@ -235,7 +235,7 @@
   }
   async function changeStage(id, stage, current) {
     if (stage === current) return say('La fase è già questa.');
-    const mails = ['done'].includes(stage) ? '\nIl cliente riceve una mail per pagare il saldo.' : '';
+    const mails = ['done'].includes(stage) ? '\nIl cliente riceve una mail per pagare il saldo, se non l’ha già ricevuta.' : '';
     if (!await ask('Cambiare la fase?', `Da «${stageName(current)}» a «${stageName(stage)}».${mails}`)) return;
     await api('POST', `/sessions/${encodeURIComponent(id)}/stage`, { stage });
     say('Fase cambiata.');
@@ -292,7 +292,13 @@
         work.status === 'error' ? btn('Riprova', e => run(e.currentTarget, () => retry(id)), 'sm primary') : null),
       work.error ? el('p', { class: 'a-err', text: work.error }) : null);
     }
+    if (v.cost && v.cost.calls) card.append(el('p', { class: 'a-note', id: 'a-cost', text: `Costo dei modelli per questo ufficio: ${costText(v.cost)}` }));
     return card;
+  }
+  /** What the model cost, for example «0,42 $ in 8 risposte». Some answers can come without a price: then it is "at least". */
+  function costText(c) {
+    const usd = Number(c.usd) || 0, digits = usd > 0 && usd < 0.1 ? 4 : 2;
+    return `${c.unpriced ? 'almeno ' : ''}${usd.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: digits })} $ in ${c.calls === 1 ? '1 risposta' : c.calls + ' risposte'}`;
   }
   function contributionNode(c) {
     const hours = (c.attivita || []).reduce((n, a) => n + (Number(a.ore) || 0), 0);
@@ -328,6 +334,7 @@
     const card = el('section', { class: 'a-card', id: 'a-quote' }, el('h3', { text: 'Il preventivo' }));
     if (!quotes.length) { card.append(el('p', { class: 'a-muted', text: 'Il preventivo non c’è ancora.' })); return card; }
     const [last, ...older] = quotes;
+    if (v.hours && v.hours.differ) card.append(el('p', { class: 'a-warn', id: 'a-hours', text: `Le ore non tornano: la procedura ne prevede ${v.hours.procedura}, il preventivo ne conta ${v.hours.preventivo}. Controlla prima di inviarlo.` }));
     card.append(quoteEditor(last, id));
     if (older.length) {
       card.append(el('details', { class: 'a-sub' }, el('summary', { text: `Versioni precedenti (${older.length})` }),
@@ -550,12 +557,12 @@
   async function loadSettings() {
     const root = $('a-settings');
     try {
-      const { settings, status } = await api('GET', '/settings');
+      const { settings, status, cost } = await api('GET', '/settings');
       state.settingsLoaded = true; state.settingsDirty = false;
-      renderSettings(root, settings || {}, status || {});
+      renderSettings(root, settings || {}, status || {}, cost);
     } catch (err) { fail(err); }
   }
-  function renderSettings(root, s, status) {
+  function renderSettings(root, s, status, cost) {
     const auto = el('input', { type: 'checkbox', role: 'switch', id: 'st-auto', checked: !!s.quote_auto_send });
     const price = el('textarea', { class: 'a-ta big', id: 'st-price', placeholder: PRICE_EXAMPLE }); price.value = s.price_list || '';
     const vat = el('input', { class: 'a-in num', id: 'st-vat', type: 'number', min: 0, max: 100, step: 1, value: String(s.vat_percent ?? 22) });
@@ -572,7 +579,7 @@
         'I preventivi scritti dal modello vanno al cliente senza che tu li legga. Nessuno controlla prezzi e testi prima dell’invio.', 'Accendi')) return;
       const r = await api('PUT', '/settings', { quote_auto_send: auto.checked, price_list: price.value, vat_percent: v, meetings_per_day: m });
       state.settingsDirty = false;
-      renderSettings(clear(root), r.settings || {}, status);
+      renderSettings(clear(root), r.settings || {}, status, cost);
       say('Impostazioni salvate.');
     });
     const test = e => run(e.currentTarget, async () => {
@@ -597,6 +604,7 @@
       el('div', { class: 'a-card' }, el('h2', { text: 'Servizi collegati' }),
         el('dl', { class: 'a-kv' },
           el('dt', { text: 'Modelli (OpenRouter)' }), el('dd', {}, yes(status.openrouter)),
+          el('dt', { text: 'Costo dei modelli, ultimi 30 giorni' }), el('dd', { id: 'st-cost', text: cost ? (cost.calls ? costText(cost) : 'Nessuna risposta') : '—' }),
           el('dt', { text: 'Posta' }), el('dd', {}, yes(status.smtp)),
           el('dt', { text: 'Pagamenti (Stripe)' }), el('dd', {}, yes(status.stripe)),
           el('dt', { text: 'Avvisi di Stripe' }), el('dd', {}, yes(status.stripeWebhook))),

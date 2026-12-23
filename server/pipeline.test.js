@@ -7,6 +7,7 @@ import { loadTeam, createTenants } from './tenants.js';
 import { config } from './config.js';
 import { createSettings } from './settings.js';
 import { createLlm } from './llm.js';
+import { createUsage } from './usage.js';
 import { createPipeline, checkQuote, PipelineError } from './pipeline.js';
 
 const quiet = { log() {}, error() {}, warn() {} };
@@ -39,12 +40,13 @@ function setup({ env = {}, values = { price_list: 'Ora di lavoro: 60 €' }, db 
     const next = script[step]?.length ? script[step].shift() : ANSWERS[step]();
     if (next === 400) return { ok: false, status: 400, text: async () => 'richiesta rifiutata', json: async () => ({}) };
     const content = typeof next === 'string' ? next : JSON.stringify(next);
-    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }] }), text: async () => '' };
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }], usage: { prompt_tokens: 100, completion_tokens: 20, cost: 0.01 } }), text: async () => '' };
   };
-  const llm = createLlm({ cfg, settings, fetchImpl, sleep: async () => {} });
+  const usage = createUsage(db.raw, { log: quiet });
+  const llm = createLlm({ cfg, settings, usage, fetchImpl, sleep: async () => {} });
   const tenants = createTenants({ db, team });
   const mailer = { configured: true, send: async m => { sent.push(m); return { sent: true }; } };
-  const pipeline = createPipeline({ db, llm, settings, team, tenants, mailer, cfg, log: quiet });
+  const pipeline = createPipeline({ db, llm, usage, settings, team, tenants, mailer, cfg, log: quiet });
   const office = () => { const s = db.createSession({ clientName: BRIEF.nome, company: BRIEF.azienda, email: BRIEF.email, project: BRIEF.progetto, brief: BRIEF }); tenants.get(s.id); return s; };
   return { db, settings, pipeline, calls, script, sent, tenants, office, team, cfg };
 }
@@ -341,4 +343,42 @@ test('open pages see the robots work and reload the project; an office nobody ha
   await pipeline.start(closed.id);
   assert.equal(pipeline.view(closed.id).session.stage, 'quote_draft');
   assert.ok(tenants.get(closed.id).store.recent.some(e => e.type === 'Stop' && e.sessionId === 'paolo'));
+});
+
+test('every expert and Paolo read the price list, so its limits on the hours count; without one they are told so', async () => {
+  const { calls, settings, office, pipeline } = await drafted();
+  const read = () => calls.filter(c => ['riunione', 'procedura', 'preventivo'].includes(c.step));
+  assert.equal(read().length, 6);
+  for (const c of read()) assert.match(c.user, /Ora di lavoro: 60 €/, `${c.agent}:${c.step}`);
+  assert.match(calls.at(-1).user, /Ore totali: 30/);
+  settings.set('price_list', ''); calls.length = 0;
+  await pipeline.start(office().id);
+  assert.match(calls.find(c => c.step === 'procedura').user, /Non c’è ancora un listino/);
+});
+
+test('hours of the quote that differ from the procedure are flagged to the admin, never to the client', async () => {
+  const same = await drafted();
+  assert.deepEqual(same.pipeline.view(same.s.id).hours, { procedura: 30, preventivo: 30, differ: false });
+  assert.ok(!toAdmin(same.sent)[0].text.includes('Attenzione'));
+  const o = setup(); o.script.preventivo = [{ voci: [{ descrizione: 'Sito vetrina', ore: 72, importo_cents: 190000 }], tempi: '', note: '' }];
+  const { pipeline, sent, s } = await drafted(o);
+  assert.deepEqual(pipeline.view(s.id).hours, { procedura: 30, preventivo: 72, differ: true });
+  assert.match(toAdmin(sent)[0].text, /la procedura prevede 30 ore, il preventivo ne conta 72/);
+  await pipeline.approveQuote(s.id);
+  assert.ok(!/Attenzione/.test(toClient(sent)[0].text)); assert.ok(!('hours' in pipeline.publicView(s.id)) && !('cost' in pipeline.publicView(s.id)));
+  // A quote with no hours (a fixed price only) has nothing to compare.
+  const p = setup(); p.script.preventivo = [{ voci: [{ descrizione: 'Pacchetto', importo_cents: 190000 }] }];
+  const fixed = await drafted(p);
+  assert.equal(fixed.pipeline.view(fixed.s.id).hours, null);
+});
+
+test('the admin sees what the model cost for each office, the answers that failed to parse included', async () => {
+  const o = setup(); o.script.procedura = ['non è JSON'];
+  const { pipeline, s, office } = await drafted(o);
+  assert.equal(pipeline.view(s.id).meeting.status, 'error');
+  const near = (c, calls) => { assert.equal(c.calls, calls); assert.equal(c.unpriced, 0); assert.ok(Math.abs(c.usd - calls * 0.01) < 1e-9); };
+  near(pipeline.view(s.id).cost, 6);                              // convocation, four turns, the bad procedure
+  await pipeline.retry(s.id);
+  near(pipeline.view(s.id).cost, 8);
+  assert.deepEqual(pipeline.view(office().id).cost, { calls: 0, usd: 0, unpriced: 0 });
 });
