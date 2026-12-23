@@ -5,9 +5,9 @@
 - **App**: la cartella del sito, `htdocs/office.inkarma.it` nella home dell'utente del sito. Database: `data/office3d.sqlite`, accanto alla cartella `htdocs`.
 - **Segreti**: `.env` nella cartella dell'app (permessi 600). Il deploy non lo tocca mai.
 - **Processo**: pm2 dell'utente del sito (`pm2 status`, `pm2 logs office3d`), ripartenza al boot via `@reboot pm2 resurrect` nel crontab.
-- **nginx**: vhost di CloudPanel, già con `Upgrade`/`Connection` per i WebSocket e timeout 900 s; il server manda un ping ogni 30 s.
+- **nginx**: vhost di CloudPanel, già con `Upgrade`/`Connection` per i WebSocket e timeout 900 s; il server manda un ping ogni 30 s. Deve passare `X-Real-IP $remote_addr`: i limiti per indirizzo si basano su quello. Con `real_ip`, mettere in `set_real_ip_from` solo gli indirizzi dei proxy fidati, mai `0.0.0.0/0`: altrimenti chi visita può dichiarare un indirizzo qualsiasi.
 - **TLS**: Let's Encrypt da CloudPanel, rinnovo automatico.
-- **DNS**: Cloudflare, record diretto al server. Il proxy Cloudflare si può accendere: supporta i WebSocket.
+- **DNS**: Cloudflare, record diretto al server. Il proxy Cloudflare si può accendere: supporta i WebSocket. In quel caso nginx deve leggere l'indirizzo vero da `CF-Connecting-IP`, solo dagli indirizzi di Cloudflare.
 
 ## Aggiornare
 

@@ -89,6 +89,9 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const TOO_MANY = { error: 'Troppe richieste: riprova tra un minuto.' };
   // Admin login: few tries per address, so the password cannot be guessed by brute force.
   const loginBusy = rateLimit(5), adminBusy = rateLimit(120);
+  // Wrong passwords from everybody together: changing address does not give more tries. Right ones never count.
+  let wrongLogins = [];
+  const loginsBlocked = () => { const t = Date.now(); wrongLogins = wrongLogins.filter(x => t - x < 60_000); return wrongLogins.length >= 20; };
   // The client's project tab: reads like the wallet; each question costs a model call, so only 3 a minute per office.
   const projectReads = rateLimit(60), questionsBusy = rateLimit(3);
   // Each pay request calls Stripe: a few a minute per office are enough for a person; Stripe's webhook gets more room.
@@ -97,7 +100,9 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   // A page's request carries Origin: it must be this office, over http(s). Server-to-server calls carry none.
   const originOk = (origin, host) => origin === undefined || [`https://${String(host).toLowerCase()}`, `http://${String(host).toLowerCase()}`].includes(String(origin).toLowerCase());
   const addressedHere = req => hostOk(req.headers.host) && originOk(req.headers.origin, req.headers.host);
-  const clientIp = req => (cfg.trustProxy && (req.headers['cf-connecting-ip'] || req.headers['x-real-ip'] || String(req.headers['x-forwarded-for'] || '').split(',')[0].trim())) || req.socket.remoteAddress || '';
+  // The address of the visitor, as nginx saw it: X-Real-IP, or the last entry of X-Forwarded-For (nginx adds it at the
+  // end). What comes before, and CF-Connecting-IP, can be written by the visitor, so they do not count.
+  const clientIp = req => (cfg.trustProxy && (req.headers['x-real-ip'] || String(req.headers['x-forwarded-for'] || '').split(',').pop().trim())) || req.socket.remoteAddress || '';
   const ipHash = req => hashToken('ip:' + clientIp(req)).slice(0, 32);
 
   // Admin sessions of the /admin page: in memory, by the hash of the cookie, so a restart logs everybody out.
@@ -302,11 +307,12 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader('', 0) });
     }
     if (!cfg.adminPassword) { req.resume(); return json(res, 403, { error: 'L’accesso con password non è attivo su questo server: manca la password dell’amministratore (ADMIN_PASSWORD).' }); }
-    if (loginBusy(ipHash(req))) { req.resume(); return json(res, 429, { error: 'Troppi tentativi: riprova tra un minuto.' }, { 'Retry-After': '60' }); }
+    if (loginBusy(ipHash(req)) || loginsBlocked()) { req.resume(); return json(res, 429, { error: 'Troppi tentativi: riprova tra un minuto.' }, { 'Retry-After': '60' }); }
     let body; try { body = await adminBody(req); } catch (err) { return adminFailed(res, err); }
     // Hashes have the same length whatever was typed, so the compare takes the same time.
     const password = typeof body.password === 'string' ? body.password.slice(0, 500) : '';
     if (!password || !same(hashToken('pw:' + password), hashToken('pw:' + cfg.adminPassword))) {
+      wrongLogins.push(Date.now());
       log.log('[admin] accesso rifiutato: password errata');
       return json(res, 401, { error: 'Password non corretta.' });
     }
