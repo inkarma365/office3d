@@ -5,6 +5,13 @@ import test from 'node:test';
 import * as THREE from 'three';   // three.js has only named exports (ES module)
 
 const source = between;
+test('the rent dialog calls each robot model by the name the character page uses', () => {
+  const labels = vm.runInNewContext(`${between('const CLASSIC_BODIES', 'const FACE_STYLES')}\nObject.fromEntries(Object.entries(BODIES).map(([k, b]) => [k, b.label]))`);
+  const offered = vm.runInNewContext(`${between('const catRobots', 'const catVisible')}\ncatRobots`);
+  assert.ok(offered.length >= 6);
+  for (const [key, name] of offered) assert.equal(name, labels[key], key);
+});
+
 function setup() {
   const context = vm.createContext({ THREE, M: color => new THREE.MeshStandardMaterial({ color }) });
   vm.runInContext(source('const ANIMALS =', '// A look that stays'), context);
@@ -41,11 +48,4 @@ test('default pets are stable between visits and invalid species fall back to a 
   context.a.look.species = 'maltese'; assert.equal(run('petSpecies(a)'), 'maltese');
   context.sub = { name: 'Explorer', look: {}, parent: context.a };
   assert.equal(run('petSpecies(sub)'), 'maltese');
-});
-
-test('the rent dialog calls each robot model by the name the character page uses', () => {
-  const labels = vm.runInNewContext(`${between('const CLASSIC_BODIES', 'const FACE_STYLES')}\nObject.fromEntries(Object.entries(BODIES).map(([k, b]) => [k, b.label]))`);
-  const offered = vm.runInNewContext(`${between('const catRobots', 'const catVisible')}\ncatRobots`);
-  assert.ok(offered.length >= 6);
-  for (const [key, name] of offered) assert.equal(name, labels[key], key);
 });
