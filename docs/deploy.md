@@ -26,6 +26,21 @@ node scripts/sessions.mjs new-link <id>       # nuovo link per il cliente (il ve
 node scripts/sessions.mjs create "<progetto>" <email> "<descrizione>" [--no-mail] [--meeting]   # --meeting avvia la riunione con il modello (ha un costo)
 ```
 
+## Copie del database
+
+Il server fa da solo una copia al giorno, in `backups/` accanto al database, e tiene le ultime 14 (`BACKUP_KEEP` in `.env`).
+Le copie contengono i dati dei clienti: stanno sullo stesso disco e le legge solo l'utente del sito.
+Se si perde il server si perdono anche loro: conviene portarne una fuori ogni giorno, in un posto protetto.
+
+Per tornare a una copia, dalla cartella del database:
+
+```bash
+pm2 stop office3d
+mkdir prima && mv office3d.sqlite* prima/              # si mette da parte tutto, anche i file -wal e -shm
+cp backups/office3d-AAAA-MM-GG.sqlite office3d.sqlite
+pm2 start office3d
+```
+
 ## Email
 
 Finché `SMTP_HOST` è vuoto in `.env`, il link appare solo a schermo nella chat. Per attivare le email: compilare

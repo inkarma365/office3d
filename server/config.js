@@ -32,6 +32,7 @@ export function config(env = process.env) {
     // Host names the office answers to. Behind nginx this is the public domain; locally, 127.0.0.1/localhost.
     allowedHosts: [new URL(publicUrl).host, ...(env.ALLOWED_HOSTS || '').split(',')].map(h => h.trim().toLowerCase()).filter(Boolean),
     dbFile: env.DB_FILE || path.join(ROOT, 'data', 'office3d.sqlite'),
+    backupKeep: int('BACKUP_KEEP', 14, 0, 365),       // daily copies of the database to keep; 0 = no copies
     adminToken: env.ADMIN_TOKEN || '',
     adminPassword: env.ADMIN_PASSWORD || '',          // the /admin page; without it only ADMIN_TOKEN opens the admin API
     catalogDemoSeed: env.CATALOG_DEMO_SEED === '1',   // fills an empty catalogue with the demo listing
