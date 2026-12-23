@@ -55,7 +55,7 @@ const wsToken = req => String(req.headers['sec-websocket-protocol'] || '').split
 export const inlineScriptHashes = html => [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => `'sha256-${crypto.createHash('sha256').update(m[1].replace(/\r\n?/g, '\n')).digest('base64')}'`);
 const pagePolicy = (html, host) => [
   "default-src 'self'", `script-src 'self' ${inlineScriptHashes(html).join(' ')}`,
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com", "font-src 'self' https://fonts.gstatic.com",
+  "style-src 'self' 'unsafe-inline'", "font-src 'self'",
   "img-src 'self' data: blob:", `connect-src 'self' wss://${host} ws://${host} data: blob:`, "media-src 'self' data: blob:", "worker-src 'self' blob:",
   "object-src 'none'", "base-uri 'self'", "form-action 'none'", "frame-ancestors 'none'",
 ].join('; ');
@@ -160,7 +160,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       const buf = transform ? transform(original.toString('utf8')) : original;
       const type = MIME[path.extname(file)] || 'application/octet-stream';
       const page = type.startsWith('text/html') ? { 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': pagePolicy(buf.toString('utf8'), req.headers.host) } : {};
-      const cache = /\/(cities|vendor)\//.test(file.replace(/\\/g, '/')) ? 'public, max-age=86400' : 'no-cache';
+      const cache = /\/(cities|vendor|fonts)\//.test(file.replace(/\\/g, '/')) ? 'public, max-age=86400' : 'no-cache';
       res.writeHead(200, { 'Content-Type': type, 'Cache-Control': cache, 'X-Content-Type-Options': 'nosniff', ...page, ...extra });
       res.end(buf);
     });
