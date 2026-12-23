@@ -115,7 +115,9 @@ test('worktrees share one store but never conflict: their paths differ', async (
 test('two processes claim one file at once: exactly one wins', async () => {
   const d = repo(), f = path.join(d, 'src', 'a.js');
   await run(pre(d, path.join(d, 'src', 'warm.js')));                                                       // the table exists before the race
-  const rs = await Promise.all(Array.from({ length: 6 }, (_, i) => run(pre(d, f, { session_id: `racer${i}` }))));
+  // Six writes in a row can take longer than the hook's 250 ms on a slow disk, and a hook that waited too long lets the
+  // edit through (by design). Here only the race counts, so each one may wait for its turn.
+  const rs = await Promise.all(Array.from({ length: 6 }, (_, i) => run(pre(d, f, { session_id: `racer${i}` }), { CLAIMS_BUSY_MS: 10_000 })));
   const wins = rs.filter(r => r.out === ''), denied = rs.filter(r => decision(r)?.permissionDecision === 'deny');
   assert.equal(wins.length, 1); assert.equal(denied.length, 5);
 });

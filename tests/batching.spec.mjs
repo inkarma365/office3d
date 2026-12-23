@@ -34,16 +34,29 @@ test('themes, floors, the roof and desk changes leave GPU geometries and texture
   test.setTimeout(180_000);
   await open(page, office);
   const counts = await page.evaluate(async () => {
+    // Three.js uploads a shape or a picture the first time it is drawn, and some of what the page already holds is drawn
+    // late, by chance: a robot opens its laptop (two shapes) when it sits down to work, the helicopter flies by, a robot
+    // runs, chats or reacts. Draw all of it once now, so a number that moves later is something new that nobody freed.
+    const bits = new THREE.Group(), was = [];
+    for (const g of [DUST_GEO, clashGeo, ...Object.values(FX_GEO)]) bits.add(new THREE.Mesh(g, FX_MAT.soot));
+    scene.add(bits);
+    for (const a of agents) renderer.initTexture((a.B = a.B || canvasTex(512, 256)).t);   // its bubble, made on first use (see say)
+    scene.traverse(o => { if (o.isLight) return; was.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+    renderer.render(scene, camera);
+    for (const [o, visible, culled] of was) { o.visible = visible; o.frustumCulled = culled; }
+    scene.remove(bits);
     const out = [];
     for (let k = 0; k < 4; k++) {
       for (const key of ['night', 'golden', 'greenhouse', 'loft']) { applyScene(key); renderer.render(scene, camera); }
       goRoofView(); await window.agentOffice.advance(1.5); renderer.render(scene, camera);
       goToFloor(curFloor.i); await window.agentOffice.advance(1.5); renderer.render(scene, camera);
       rebuildTower(); refreshFloorVisuals(); drawDesks(); renderer.render(scene, camera);
+      // On a slow computer a robot is at work by now: here it always is, from the third round on.
+      if (k >= 2) { for (const a of agents) a.laptop.visible = true; renderer.render(scene, camera); }
       out.push({ geometries: renderer.info.memory.geometries, textures: renderer.info.memory.textures });
     }
     return out;
   });
-  // The first round uploads what only the roof and the other themes show; after that the numbers must not move.
+  // The first round lets the city settle on the detail for these views; after that the numbers must not move.
   for (const c of counts.slice(2)) expect(c).toEqual(counts[1]);
 });
