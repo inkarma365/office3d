@@ -470,7 +470,7 @@ function buildCustomize() {
         <p class="field-hint" id="name-hint-${a.id}" aria-live="polite"></p>
         <label class="field">Dove lavora <select id="pref-${a.id}" data-field="pref">${Object.entries(PREFS).map(([k, v]) => `<option value="${k}"${k === a.pref ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         <p class="field-hint">Vale dal prossimo compito.</p>
-        <span class="lbl">${uiPrefs.crew === 'pets' ? 'Corpo' : 'Modello'}</span>${seg(a, 'body', BODIES)}
+        <span class="lbl">${uiPrefs.crew === 'pets' ? 'Corpo' : 'Modello'}</span>${seg(a, 'body', uiPrefs.crew === 'pets' ? BODIES : OFFICE_BODIES)}
         ${uiPrefs.crew === 'pets' ? `<span class="lbl">Animale</span>${seg(a, 'species', ANIMALS)}` : `<span class="lbl">Faccia</span>${seg(a, 'face', FACE_STYLES)}`}
         <span class="lbl">Colore</span>${sw(a, 'color', 'Colore', PALETTE, a.color)}
         <span class="lbl">Finiture</span>${sw(a, 'trim', 'Finiture', TRIM_COLORS, a.look.trim)}

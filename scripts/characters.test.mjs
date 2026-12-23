@@ -42,3 +42,21 @@ test('default pets are stable between visits and invalid species fall back to a 
   context.sub = { name: 'Explorer', look: {}, parent: context.a };
   assert.equal(run('petSpecies(sub)'), 'maltese');
 });
+
+test('Rocca uses one instance buffer, rolls forward, turns and stays still at rest', () => {
+  const { context, run } = setup();
+  vm.runInContext(source('function updateRoccaTracks(', 'function buildAnimal('), context);
+  const links = new THREE.InstancedMesh(new THREE.BoxGeometry(), new THREE.MeshBasicMaterial(), 32);
+  context.tracks = { links, phases: [0, 0], matrix: new THREE.Matrix4() };
+  run('updateRoccaTracks(tracks, 0, 0, true)');
+  const start = links.instanceMatrix.array.slice();
+  assert.ok(start.every(Number.isFinite));
+  run('updateRoccaTracks(tracks, .18, 0)');
+  assert.equal(context.tracks.phases[0], context.tracks.phases[1]);
+  assert.notDeepEqual(links.instanceMatrix.array, start);
+  const version = links.instanceMatrix.version;
+  run('updateRoccaTracks(tracks, 0, 0)');
+  assert.equal(links.instanceMatrix.version, version);
+  run('updateRoccaTracks(tracks, 0, .3)');
+  assert.ok(context.tracks.phases[0] > .18 && context.tracks.phases[1] < .18);
+});
