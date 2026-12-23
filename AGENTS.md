@@ -64,6 +64,8 @@ The top of `web/office.css` defines the design tokens, for light and dark mode. 
 
 ## Browser performance
 
+For robot design, animation and profiling, read [Office3D avatar design](.agents/skills/office3d-avatar-design/SKILL.md).
+
 Treat browser performance as a requirement for every change. Optimize furniture, avatars, scenery, effects, and every element the browser renders. Use the least geometry, texture memory, draw calls, and per-frame work needed for the intended result.
 
 - Reuse geometry, materials, and textures. Batch or instance repeated objects where it reduces draw calls. Use simpler geometry, smaller textures, and fewer shadow casters where the difference is hard to see.
