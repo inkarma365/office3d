@@ -16,6 +16,7 @@ import { createCatalog, CatalogError } from './catalog.js';
 import { createKarma, KarmaError } from './karma.js';
 import { createSettings, SettingsError } from './settings.js';
 import { createLlm } from './llm.js';
+import { createUsage } from './usage.js';
 import { createPipeline, PipelineError } from './pipeline.js';
 import { createStripe } from './stripe.js';
 import { createPayments } from './payments.js';
@@ -63,9 +64,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const tenants = createTenants({ db, team });
   // The admin's choices for each agent and the office settings; every call to the model goes through llm.
   const settings = createSettings(db.raw, { team, defaults: { model: cfg.openrouter.model, max_tokens: cfg.openrouter.maxTokens } });
-  const llm = createLlm({ cfg, settings, fetchImpl });
+  const usage = createUsage(db.raw, { now, log });                   // what the model costs, for the admin
+  const llm = createLlm({ cfg, settings, usage, fetchImpl });
   // From the brief to the paid work: meeting, procedure, quote, questions, documents (server/pipeline.js).
-  const pipeline = createPipeline({ db, llm, settings, team, tenants, mailer, cfg, log, now });
+  const pipeline = createPipeline({ db, llm, usage, settings, team, tenants, mailer, cfg, log, now });
   // Deposit and balance: Stripe Checkout, its signed webhook, and the admin's "received by hand" (server/payments.js).
   // fetchImpl is shared with OpenRouter, so a test's fake fetch can answer both by URL.
   const stripe = createStripe({ secretKey: cfg.stripe?.secretKey, webhookSecret: cfg.stripe?.webhookSecret, fetchImpl, now });
@@ -352,7 +354,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
         if (m === 'GET') {
           // Only whether each service is set up, never a key.
           const status = { openrouter: !!cfg.openrouter.key, smtp: !!mailer.configured, stripe: !!cfg.stripe?.secretKey, stripeWebhook: !!cfg.stripe?.webhookSecret };
-          return json(res, 200, { settings: settings.all(), status });
+          return json(res, 200, { settings: settings.all(), status, cost: usage.lastDays(30) });
         }
         return m === 'PUT' ? json(res, 200, { settings: settings.setMany(await adminBody(req)) }) : wrong();
       }

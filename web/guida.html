@@ -934,7 +934,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
 -->
 <script type="application/json" id="guida-dati">
 {
-  "aggiornato": "2026-12-03",
+  "aggiornato": "2026-12-23",
   "intro": {
     "titolo": "Office3D, spiegato bene",
     "sottotitolo": "Tutto quello che la piattaforma fa oggi, in una pagina.",
@@ -4107,7 +4107,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "La consegna e il saldo",
           "inBreve": "Quando il lavoro è consegnato, il cliente paga il resto.",
           "dettagli": [
-            "L’amministratore segna il lavoro come consegnato: il cliente riceve una email.",
+            "L’amministratore segna il lavoro come consegnato: il cliente riceve una email, una volta sola anche se il lavoro torna in revisione.",
             "Nella scheda Progetto compare «Paga il saldo»: è il totale meno l’acconto.",
             "Dopo il pagamento il progetto risulta saldato e il cliente riceve un ringraziamento.",
             "Anche il saldo funziona solo con il servizio di pagamento collegato; altrimenti è l’agenzia a scrivere al cliente."
@@ -4644,8 +4644,9 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "inBreve": "L’elenco degli uffici, con la fase di ciascuno e tutto quello che serve per seguirli.",
           "dettagli": [
             "Per ogni ufficio: richiesta, riunione, procedura, preventivo con le versioni, domande del cliente, pagamenti e documenti.",
-            "Il preventivo si corregge voce per voce; con «Approva e invia» o «Manda la nuova versione» arriva al cliente.",
+            "Il preventivo si corregge voce per voce; con «Approva e invia» o «Manda la nuova versione» arriva al cliente. Se le ore del preventivo non tornano con quelle della procedura, compare un avviso.",
             "«Riprova» fa ripartire la riunione o il lavoro fermi (usa il modello, quindi ha un costo); «Avvia la riunione» serve per gli uffici creati a mano.",
+            "Si vede quanto è costato il modello per quell’ufficio, dalla riunione ai documenti.",
             "Si può cambiare la fase, creare un nuovo link per il cliente e una nuova chiave per l’orchestratore, che si vedono una volta sola.",
             "Si può segnare a mano un acconto o un saldo ricevuto."
           ],
@@ -4688,9 +4689,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "Admin: le impostazioni",
           "inBreve": "Il listino, l’IVA, i limiti e lo stato dei servizi collegati.",
           "dettagli": [
-            "Il listino e le regole di prezzo: Giulio li usa per i preventivi.",
+            "Il listino e le regole di prezzo: la squadra ne rispetta i limiti di ore in riunione e Giulio li usa per i preventivi.",
             "L’IVA (di base 22%) e le riunioni automatiche al giorno (di base 30).",
             "L’interruttore per inviare i preventivi in automatico, con un avviso prima di accenderlo.",
+            "Il costo dei modelli negli ultimi 30 giorni, chat con Nina compresa.",
             "Per i servizi collegati (modelli, posta e pagamenti) dice solo «Configurato» o «Non configurato».",
             "Si può mandare una email di prova."
           ],
@@ -5304,6 +5306,12 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     }
   ],
   "novita": [
+    {
+      "data": "2026-12-23",
+      "titolo": "Più controllo su costi e preventivi",
+      "testo": "L’amministratore vede quanto costa il modello di intelligenza artificiale per ogni ufficio e negli ultimi 30 giorni. Gli esperti leggono il listino già in riunione, e un avviso compare se le ore del preventivo non tornano. L’invito a pagare il saldo arriva al cliente una volta sola.",
+      "voci": ["st-admin-uffici", "st-admin-impostazioni", "pl-riunione", "pl-saldo"]
+    },
     {
       "data": "2026-12-03",
       "titolo": "Dalla chat con Nina al lavoro pagato",

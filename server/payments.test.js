@@ -13,6 +13,7 @@ const quiet = { log() {}, error() {}, warn() {} };
 const WHSEC = 'whsec_fake_for_tests', ADMIN = { Authorization: 'Bearer admin-secret' };
 const CLIENT = 'mario@example.com';
 let app, base, db, sent = [], stripeCalls = [], plain;
+let mailDown = false;                       // true: the mail server refuses every mail
 
 // The pipeline's JSON steps, as in server.test.js: one phase, one item of 600 € (total 732 €, deposit 366 €).
 function stepAnswer(body) {
@@ -42,7 +43,7 @@ async function start(env) {
   const cfg = config({ PORT: '0', PUBLIC_URL: 'https://office.example.test', OPENROUTER_API_KEY: 'test', ADMIN_TOKEN: 'admin-secret',
     ADMIN_PASSWORD: 'parola-segreta-lunga', ADMIN_EMAIL: 'admin@example.test', ...env });
   const d = openDb(':memory:');
-  const a = createApp({ cfg, db: d, team: loadTeam(), mailer: { configured: true, send: async m => { sent.push(m); return { sent: true }; } }, fetchImpl: fakeFetch, log: quiet });
+  const a = createApp({ cfg, db: d, team: loadTeam(), mailer: { configured: true, send: async m => { if (mailDown) throw new Error('posta ferma'); sent.push(m); return { sent: true }; } }, fetchImpl: fakeFetch, log: quiet });
   a.settings.set('price_list', 'Ora di lavoro: 60 €');
   await new Promise(r => a.server.listen(0, '127.0.0.1', r));
   return { a, d, base: `http://127.0.0.1:${a.server.address().port}` };
@@ -236,4 +237,19 @@ test('every new route checks its key; /pay allows 6 requests a minute per office
   const codes = [];
   for (let i = 0; i < 7; i++) codes.push((await pay(a, 'balance')).status);
   assert.deepEqual(codes, [409, 409, 409, 409, 409, 409, 429]);
+});
+
+test('back to review and delivered again: the client is not asked for the balance twice; a mail that failed is tried again', async () => {
+  const s = await quoted();
+  await webhook(paidEvent(s, csOf(await pay(s, 'deposit')), 36600)); await app.pipeline.running(s.id);
+  sent = [];
+  const stage = st => call('POST', `/api/admin/sessions/${s.id}/stage`, { stage: st }, ADMIN);
+  // The mail server refuses the first one: nothing left, so the next delivery must try again.
+  mailDown = true;
+  try { await stage('done'); await tick(); } finally { mailDown = false; }
+  assert.equal(mailsTo(CLIENT, /consegnato/).length, 0);
+  await stage('review'); await stage('done'); await tick();
+  assert.equal(mailsTo(CLIENT, /consegnato/).length, 1, 'tried again');
+  await stage('review'); await stage('done'); await tick();
+  assert.equal(mailsTo(CLIENT, /consegnato/).length, 1, 'sent once');
 });
