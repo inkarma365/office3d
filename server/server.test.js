@@ -300,6 +300,29 @@ test('admin login: 5 tries a minute per address', async () => {
   assert.equal((await login()).status, 200, 'another address can still log in');
 });
 
+test('admin login: a visitor cannot get more tries by writing another address in the headers', async () => {
+  const tries = (n, headers) => Promise.all(Array.from({ length: n }, (_, i) => call('POST', '/api/admin/login', { password: 'nope' }, headers(i)).then(r => r.status)));
+  const count = (list, s) => list.filter(x => x === s).length;
+  const cf = await tries(7, i => ({ 'X-Real-IP': '203.0.113.90', 'CF-Connecting-IP': `198.18.0.${i}` }));
+  assert.deepEqual([count(cf, 401), count(cf, 429)], [5, 2]);
+  const xff = await tries(7, i => ({ 'X-Forwarded-For': `198.18.1.${i}, 203.0.113.91` }));
+  assert.deepEqual([count(xff, 401), count(xff, 429)], [5, 2]);
+});
+
+test('admin login: 20 wrong passwords a minute from everybody together, then nobody can try', async () => {
+  const other = createApp({ cfg: config({ PORT: '0', PUBLIC_URL: 'https://office.example.test', ADMIN_PASSWORD: 'parola-segreta-lunga' }), db: openDb(':memory:'), team: loadTeam(),
+    mailer: { send: async () => ({ sent: false }) }, fetchImpl: fakeFetch, log: quiet });
+  await new Promise(r => other.server.listen(0, '127.0.0.1', r));
+  try {
+    let n = 0;
+    const attempt = async password => (await fetch(`http://127.0.0.1:${other.server.address().port}/api/admin/login`, { method: 'POST', body: JSON.stringify({ password }), headers: { 'X-Real-IP': `198.18.2.${++n}` } })).status;
+    for (let i = 0; i < 25; i++) assert.equal(await attempt('parola-segreta-lunga'), 200, 'right passwords do not count');
+    for (let i = 0; i < 20; i++) assert.equal(await attempt('nope'), 401);
+    assert.equal(await attempt('nope'), 429);
+    assert.equal(await attempt('parola-segreta-lunga'), 429);
+  } finally { await other.close(); }
+});
+
 test('without ADMIN_PASSWORD the login says so with 403; ADMIN_TOKEN still works', async () => {
   const other = createApp({ cfg: config({ PORT: '0', PUBLIC_URL: 'https://office.example.test', ADMIN_TOKEN: 'admin-secret' }), db: openDb(':memory:'), team: loadTeam(),
     mailer: { send: async () => ({ sent: false }) }, fetchImpl: fakeFetch, log: quiet });
