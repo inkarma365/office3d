@@ -1136,9 +1136,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "inBreve": "Chi apre la pagina principale entra nella lobby: la squadra lavora e Nina accoglie.",
           "dettagli": [
             "Nina parla con il visitatore nel pannello a destra.",
-            "Gli altri robot lavorano a compiti d’agenzia inventati, e a turno fanno pausa.",
+            "Gli altri robot mostrano compiti d’esempio, e a turno fanno pausa. In alto c’è scritto «Attività d’esempio».",
             "Nella lobby i robot non fanno suonare avvisi né mostrano notifiche: contano solo Nina e il visitatore.",
-            "In alto c’è scritto «Milano · in centro, accanto al Duomo»."
+            "In alto c’è scritto «Milano · in centro, accanto al Duomo».",
+            "Mostra solo quello che serve a chi arriva: Nina, la squadra, la vista e gli spazi in affitto. Gli altri strumenti sono negli uffici dei clienti."
           ],
           "dove": "La pagina principale",
           "per": [
@@ -1644,7 +1645,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
               "valore": "4 + automatica"
             }
           ],
-          "dove": "Personalizza → Atmosfera",
+          "dove": "Personalizza (nella lobby: Vista) → Atmosfera",
           "per": [
             "visitatore",
             "cliente",
@@ -3329,7 +3330,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "dettagli": [
             "Nella lobby parla con il visitatore.",
             "Mentre scrive prende appunti; quando risponde, ha finito.",
-            "Dopo aver salvato una richiesta esulta per qualche secondo."
+            "Dopo aver salvato una richiesta esulta per qualche secondo.",
+            "Dice subito di essere un’assistente AI, e non si fa mai passare per una persona."
           ],
           "dove": "Lobby, scheda Nina",
           "per": [
@@ -3614,11 +3616,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Il nome può avere al massimo 18 caratteri.",
             "«Dove lavora» permette di scegliere La sua scrivania, Prima il salotto o Ovunque.",
             "«Aspetto a caso» mischia le scelte; «Ascolta il suo motivetto» fa sentire il suo suono.",
-            "Le scelte restano nel browser."
+            "Le scelte restano nel browser.",
+            "Nella lobby non c’è."
           ],
           "dove": "Personalizza",
           "per": [
-            "visitatore",
             "cliente",
             "agente",
             "amministratore"
@@ -3832,7 +3834,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "dettagli": [
             "Elenca chi ha finito, chi ha consegnato, chi ha avuto comandi falliti e chi ha modificato lo stesso file.",
             "Un clic su una riga porta al robot.",
-            "Il riepilogo arriva fino agli ultimi 200 eventi; ciò che hai già visto è ricordato solo in questo browser."
+            "Il riepilogo arriva fino agli ultimi 200 eventi; ciò che hai già visto è ricordato solo in questo browser.",
+            "Nella lobby non c’è."
           ],
           "numeri": [
             {
@@ -3846,7 +3849,6 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           ],
           "dove": "Campanella in alto",
           "per": [
-            "visitatore",
             "cliente",
             "agente",
             "amministratore"
@@ -3861,10 +3863,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "id": "vita-diario",
           "titolo": "Il diario",
           "inBreve": "Una scheda elenca in ordine ciò che è successo, con testi in italiano semplice.",
-          "dettagli": [],
+          "dettagli": [
+            "Nella lobby non c’è."
+          ],
           "dove": "Scheda «Diario»",
           "per": [
-            "visitatore",
             "cliente",
             "agente",
             "amministratore"
@@ -3902,11 +3905,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "inBreve": "Ogni robot ha il suo motivetto quando finisce, e bussa quando ti aspetta.",
           "dettagli": [
             "Con la scheda in secondo piano, il titolo dice chi ha finito o aspetta.",
-            "Si possono spegnere i suoni da Personalizza."
+            "Si possono spegnere i suoni da Personalizza.",
+            "Nella lobby non c’è."
           ],
           "dove": "Personalizza → Suoni",
           "per": [
-            "visitatore",
             "cliente",
             "agente",
             "amministratore"
@@ -3939,10 +3942,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "vita-lobby",
           "titolo": "La lobby che lavora",
-          "inBreve": "Mentre nessuno ha un progetto, i colleghi fanno finta di lavorare a compiti d’agenzia.",
+          "inBreve": "Nella lobby i colleghi mostrano come lavorano, con compiti d’esempio.",
           "dettagli": [
-            "Per esempio un preventivo, un calendario social, le fatture, il test del checkout.",
-            "Sono compiti inventati e non fanno rumore."
+            "Ogni compito comincia con «Esempio». Non ci sono nomi, telefonate o file di clienti.",
+            "L’etichetta «Attività d’esempio» in alto lo dice sempre. I compiti non fanno rumore."
           ],
           "dove": "Lobby",
           "per": [
@@ -4059,7 +4062,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Quando è pronto, l’amministratore riceve una email e può correggere le voci, le note e i tempi.",
             "Con «Approva e invia» il preventivo va al cliente per email e compare nel suo ufficio.",
             "Chi vuole può accendere l’invio automatico dalle impostazioni: allora nessuno legge il preventivo prima che arrivi al cliente.",
-            "Il cliente non vede mai la bozza."
+            "Il cliente non vede mai la bozza.",
+            "Con l’invio automatico acceso, la pagina e Nina non dicono più che una persona controlla i preventivi."
           ],
           "dove": "Pagina di amministrazione → Uffici",
           "per": [
@@ -4189,7 +4193,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "inBreve": "Il cliente e l’amministratore ricevono una email a ogni passo importante.",
           "dettagli": [
             "Al cliente: il link al suo ufficio, il preventivo (e le nuove versioni), la conferma dell’acconto, l’avviso di consegna con l’invito al saldo e il grazie per il saldo.",
-            "All’amministratore: il preventivo da approvare, una riunione o un lavoro che si è fermato, una richiesta di modifiche, l’acconto con i compiti per gli agenti esterni e il saldo ricevuto.",
+            "All’amministratore: il preventivo da approvare, una riunione o un lavoro che si è fermato, una richiesta di modifiche, l’acconto con i compiti per gli agenti esterni, il saldo ricevuto e chi chiede di parlare con una persona.",
             "Alcuni avvisi segnalano anche un pagamento da controllare: importo diverso, doppio o su un preventivo sostituito.",
             "Le email dopo la prima rimandano al link personale già ricevuto: il server non lo conserva.",
             "Senza posta configurata le email non partono; il cliente vede tutto nel suo ufficio."
@@ -4663,10 +4667,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "La pagina di amministrazione",
           "inBreve": "Una pagina con password per seguire gli uffici dei clienti, gli agenti e le impostazioni.",
           "dettagli": [
-            "Ha tre parti: Uffici, Agenti e Impostazioni.",
+            "Ha quattro parti: Uffici, Richieste, Agenti e Impostazioni.",
             "Si entra con una password; la sessione dura 12 ore e si chiude con «Esci».",
             "È scritta in italiano semplice e non è 3D.",
-            "Dopo troppi tentativi sbagliati chiede di aspettare un minuto. Senza password configurata non ci si entra."
+            "Dopo troppi tentativi sbagliati chiede di aspettare un minuto. Senza password configurata non ci si entra.",
+            "In «Richieste» c’è chi ha chiesto di parlare con una persona, con quelle da fare in alto. «Fatto» chiude una richiesta, «Riapri» la riapre."
           ],
           "dove": "Pagina di amministrazione, con password",
           "per": [
@@ -4711,7 +4716,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Si cambiano il testo che dice all’agente chi è e quelli di ogni suo passo: ad esempio, la convocazione, l’intervento in riunione, il preventivo, il documento di lavoro. Il primo messaggio di Nina è un testo fisso, che si può cambiare.",
             "Si regolano anche la temperatura (la fantasia delle risposte) e la lunghezza massima.",
             "Ogni passo mostra i segnaposto che si possono usare, con un clic per inserirli.",
-            "«Ripristina i valori di base» annulla le modifiche; quello che non si cambia resta com’è."
+            "«Ripristina i valori di base» annulla le modifiche; quello che non si cambia resta com’è.",
+            "Qualunque testo si scriva, il server ricorda sempre a Nina di dire che è un’assistente AI."
           ],
           "dove": "Pagina di amministrazione → Agenti",
           "per": [
@@ -4796,7 +4802,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "st-pannello",
           "titolo": "Il pannello a schede",
-          "inBreve": "A destra c’è un pannello con le schede Nina o Progetto, Squadra, Diario, Personalizza e Spazi.",
+          "inBreve": "A destra c’è un pannello con le schede Progetto, Squadra, Diario, Personalizza e Spazi. Nella lobby: Nina, Squadra, Vista e Spazi.",
           "dettagli": [
             "Si nasconde e si mostra con il tasto «]».",
             "Sul telefono diventa un foglio che si alza e si abbassa.",
@@ -4825,7 +4831,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Alla fine un pulsante «Apri il tuo ufficio» porta all’ufficio personale.",
             "Nina non dà prezzi né tempi: dopo la riunione della squadra, il preventivo arriva con Giulio, per email e nell’ufficio.",
             "Il modello e i testi di Nina li sceglie l’amministratore.",
-            "La chat resta se ricarichi la pagina."
+            "La chat resta se ricarichi la pagina.",
+            "Sotto la chat una riga fissa dice che Nina è un’assistente AI e che una persona di inKarma controlla ogni preventivo prima dell’invio. Se l’amministratore accende l’invio automatico, questa promessa sparisce.",
+            "Un’altra riga dice che quello che scrivi viene elaborato da un servizio esterno di intelligenza artificiale.",
+            "Se Nina non può rispondere, la chat propone di parlare con una persona."
           ],
           "dove": "Lobby → scheda «Nina»",
           "per": [
@@ -4845,7 +4854,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "In alto dice la fase: richiesta ricevuta, la squadra è in riunione, preventivo in preparazione, preventivo pronto, preventivo accettato, acconto ricevuto, lavori in corso, in revisione, consegnato, saldo ricevuto.",
             "Mostra richiesta, obiettivi e tempi, con i servizi richiesti.",
             "Poi la riunione, il preventivo con le domande, i documenti e i pulsanti per pagare.",
-            "Si aggiorna da sola quando succede qualcosa."
+            "Si aggiorna da sola quando succede qualcosa.",
+            "In fondo c’è il pulsante «Parla con una persona»."
           ],
           "numeri": [
             {
@@ -4862,6 +4872,30 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "etichette": [
             "strumento",
             "progetto"
+          ]
+        },
+        {
+          "id": "st-parla-persona",
+          "titolo": "Parla con una persona",
+          "inBreve": "Un pulsante sempre in vista apre un piccolo modulo per scrivere a una persona di inKarma, non all’assistente AI.",
+          "dettagli": [
+            "Nella lobby chiede il nome, un’email o un telefono, e il messaggio.",
+            "Nell’ufficio di un cliente basta il messaggio: sappiamo già chi scrive. Il telefono è facoltativo.",
+            "La richiesta viene salvata anche se la posta non funziona. Poi la pagina dice «Abbiamo ricevuto il messaggio».",
+            "Se chiudi il modulo per sbaglio, quello che hai scritto resta finché non lasci la pagina.",
+            "L’amministratore trova le richieste nella sua pagina, in «Richieste»."
+          ],
+          "dove": "Lobby, sotto la chat con Nina; ufficio del cliente, scheda «Progetto»",
+          "per": [
+            "visitatore",
+            "cliente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "strumento",
+            "contatto"
           ]
         },
         {
@@ -4889,7 +4923,9 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "id": "st-personalizza",
           "titolo": "La scheda Personalizza",
           "inBreve": "Atmosfera, città, aspetto dei robot, cartellini, griglia e suoni.",
-          "dettagli": [],
+          "dettagli": [
+            "Nella lobby si chiama «Vista» e ha solo l’aspetto della squadra, l’atmosfera e la città."
+          ],
           "dove": "Scheda «Personalizza»",
           "per": [
             "visitatore",
@@ -4929,10 +4965,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "id": "st-vista-pianta",
           "titolo": "3D e Pianta",
           "inBreve": "Due viste: la scena in 3D oppure la pianta dall’alto.",
-          "dettagli": [],
+          "dettagli": [
+            "Nella lobby non c’è."
+          ],
           "dove": "In alto: 3D | Pianta",
           "per": [
-            "visitatore",
             "cliente",
             "agente",
             "amministratore"
@@ -4970,11 +5007,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "inBreve": "Schermo intero con solo il palazzo, il riquadro «Ti aspetta» e una grande luce di stato per ogni robot.",
           "dettagli": [
             "Serve per tenere l’ufficio acceso su un monitor.",
-            "Si esce con «Esci dalla modalità parete»."
+            "Si esce con «Esci dalla modalità parete».",
+            "Nella lobby non c’è."
           ],
           "dove": "Pulsante «Parete», in alto",
           "per": [
-            "visitatore",
             "cliente",
             "agente",
             "amministratore"
@@ -5010,7 +5047,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "dettagli": [
             "Appare solo quando la città è Milano."
           ],
-          "dove": "Personalizza → Città",
+          "dove": "Personalizza (nella lobby: Vista) → Città",
           "per": [
             "visitatore",
             "cliente",
@@ -5030,7 +5067,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "dettagli": [
             "Appare solo con Milano e le sue tessere caricate."
           ],
-          "dove": "Personalizza → Città",
+          "dove": "Personalizza (nella lobby: Vista) → Città",
           "per": [
             "visitatore",
             "cliente",
@@ -5057,7 +5094,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
               "valore": "4"
             }
           ],
-          "dove": "Personalizza → Città",
+          "dove": "Personalizza (nella lobby: Vista) → Città",
           "per": [
             "visitatore",
             "cliente",
@@ -5091,10 +5128,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "id": "st-opzioni",
           "titolo": "Cartellini, griglia, suoni",
           "inBreve": "Si possono nascondere i cartellini, mostrare la griglia sul pavimento e spegnere i suoni.",
-          "dettagli": [],
+          "dettagli": [
+            "Nella lobby non c’è."
+          ],
           "dove": "Personalizza",
           "per": [
-            "visitatore",
             "cliente",
             "agente",
             "amministratore"
@@ -5224,7 +5262,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Ai modelli di intelligenza artificiale vanno la chat con Nina, la richiesta del cliente (senza nome né email), le domande sul preventivo e il listino dei prezzi.",
             "Le email partono dal server di posta; se la posta non è attiva, il link appare solo nella chat.",
             "Al servizio di pagamento vanno solo l’email del cliente, il nome del progetto e l’importo. I dati della carta non toccano Office3D.",
-            "I caratteri di scrittura arrivano dal nostro server: chi visita non contatta altri siti."
+            "I caratteri di scrittura arrivano dal nostro server: chi visita non contatta altri siti.",
+            "I messaggi di «Parla con una persona» restano nel nostro server e nella posta dell’amministratore: non vanno all’intelligenza artificiale."
           ],
           "per": [
             "agente",
@@ -5244,7 +5283,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Massimo 12 conversazioni al giorno per indirizzo, 30 scambi per conversazione e 2.000 caratteri per messaggio.",
             "Sul preventivo: 10 domande e 3 al minuto; il pagamento e l’accesso all’amministrazione hanno limiti al minuto.",
             "Le riunioni automatiche sono limitate al giorno (di base 30).",
-            "Anche gli strumenti dell’ufficio hanno un limite di richieste al minuto."
+            "Anche gli strumenti dell’ufficio hanno un limite di richieste al minuto.",
+            "«Parla con una persona»: 5 messaggi al giorno per indirizzo o per ufficio, e 200 al giorno in tutto dalla lobby."
           ],
           "per": [
             "agente",
@@ -5396,6 +5436,18 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   "novita": [
     {
       "data": "2026-12-24",
+      "titolo": "Nina dice chi è, e si può parlare con una persona",
+      "testo": "Nina dice subito di essere un’assistente AI. Il pulsante «Parla con una persona» porta il messaggio a inKarma. La lobby è più semplice e dice che le attività dei robot sono un esempio.",
+      "voci": [
+        "st-parla-persona",
+        "st-scheda-nina",
+        "lobby",
+        "vita-lobby",
+        "st-admin"
+      ]
+    },
+    {
+      "data": "2026-12-24",
       "titolo": "Un tetto alla spesa e un pulsante che ferma tutti",
       "testo": "Ogni ufficio ha un tetto di spesa per i modelli di intelligenza artificiale: quando lo raggiunge, la squadra si ferma e l’amministratore riceve una mail. Con «Ferma tutti» l’amministratore ferma tutti gli agenti in una volta, e con «Riaccendi» il lavoro riprende da solo.",
       "voci": [
@@ -5403,10 +5455,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         "st-admin-ferma-tutti",
         "st-admin-impostazioni",
         "pl-domande"
-        ]
-      },
-      {
-        "data": "2026-12-24",
+      ]
+    },
+    {
+      "data": "2026-12-24",
       "titolo": "Una persona controlla ogni documento",
       "testo": "I documenti scritti dagli esperti restano bozze finché una persona non li approva. Il cliente vede solo quelli approvati e quanti sono ancora in controllo.",
       "voci": [

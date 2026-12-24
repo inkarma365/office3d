@@ -449,7 +449,7 @@ $('#sf-skyline').onclick = () => {
 const TYPED_NAME_MAX = 18, TYPED_NAME_FULL = `Il nome può avere al massimo ${TYPED_NAME_MAX} caratteri.`;
 // A portrait costs a second renderer and a read-back from the GPU, so the creator draws them only once it can be seen
 // (panel open, Personalizza tab on). Until then each robot shows its initial; layout() calls this when the view changes.
-const customVisible = () => panelOpen() && !$('#tab-custom').hidden;
+const customVisible = () => panelOpen() && !$('#tab-custom').hidden && !$('#cust-agents').hidden;   // the lobby has no creator
 function fillCustomFaces() {
   const box = $('#cust-agents'); if (!box.querySelector('[data-face]') || !customVisible()) return;
   for (const el of box.querySelectorAll('summary .av[data-face]')) {

@@ -12,32 +12,70 @@ test('the lobby: the whole team plus Nina, in Milan, and Nina greets you', async
   expect(await page.evaluate(() => uiPrefs.city)).toBe(await page.evaluate(() => O3D_CITY));
 });
 
-test('new robot models can be selected in the lobby and the choice survives a reload', async ({ page, office }, testInfo) => {
-  await page.goto(office.url);
-  const nina = page.locator('#cust-agents details').filter({ has: page.getByText('Nina', { exact: true }) });
+test('the lobby shows only what a visitor needs, and says that the work is an example', async ({ page, office }) => {
+  test.setTimeout(180_000);   // three loads of the building in software WebGL
+  await page.goto(office.url + '/');
+  await expect.poll(() => robotNames(page), { timeout: 30_000 }).toHaveLength(9);
+  await expect(page.locator('#panel .tabs [role=tab]:visible')).toHaveText(['Nina', /Squadra/, 'Vista', 'Spazi']);
+  for (const hidden of ['#stats', '#view-plan', '#wall-btn', '#hint kbd']) await expect(page.locator(hidden).first()).toBeHidden();
+  await expect(page.locator('.o3d-example')).toBeVisible();
+  await expect(page.locator('.o3d-example')).toHaveText('Attività d’esempio');
+  // The team's tasks are called examples wherever they show, and name no client and no paperwork.
+  const chores = await page.evaluate(() => JSON.stringify(O3D_CHORES));
+  expect(chores).not.toMatch(/client|fattur|crm|pasticc|€/i);
+  await expect.poll(() => page.evaluate(() => agents.filter(a => /^Esempio: /.test(a.activity || '') || (a.log || []).some(l => /Esempio: /.test(JSON.stringify(l)))).length), { timeout: 30_000 }).toBeGreaterThan(0);
+  // With the keyboard: the arrows skip the hidden diary. Vista has the light, the city and its views, and no robot creator.
+  await page.getByRole('tab', { name: /Squadra/ }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Vista' })).toHaveAttribute('aria-selected', 'true');
+  for (const kept of ['#themes', '#cities', '#milan-duomo']) await expect(page.locator(kept)).toBeVisible();
+  for (const hidden of ['#cust-agents', '#opt-labels', '#opt-sound']) await expect(page.locator(hidden)).toBeHidden();
+  expect(await page.evaluate(() => document.querySelectorAll('#cust-agents .av img').length)).toBe(0);   // and draws no portraits for it
+  // Back after a while: the bell does not list example work as something that was missed.
+  expect(await page.evaluate(() => {
+    o3dLocal(o3d.team.members[0], 'UserPromptSubmit', 'thinking', 'Prova', { prompt: 'Prova' }); o3dLocal(o3d.team.members[0], 'Stop', 'done', 'Finito');
+    missedSince = 1; missedUntil = serverNow() + 60_000; const lines = recapLines(missedSince, missedUntil).length; refreshMissed();
+    return { lines: lines > 0, bell: !bellEl.hidden };
+  })).toEqual({ lines: true, bell: false });
+  // A client's office and the demo keep every tool.
+  await page.goto((await office.newOffice()).url);
+  await expect.poll(() => robotNames(page), { timeout: 30_000 }).toHaveLength(8);
+  await expect(page.locator('#panel .tabs [role=tab]:visible')).toHaveText(['Progetto', /Squadra/, 'Diario', 'Personalizza', 'Spazi']);
+  for (const kept of ['#stats', '#view-plan', '#wall-btn']) await expect(page.locator(kept)).toBeVisible();
+  await expect(page.locator('.o3d-example')).toBeHidden();
+  await page.goto(office.url + '/?demo');
+  await expect(page.getByRole('tab', { name: 'Diario' })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('tab', { name: 'Personalizza' })).toBeVisible();
+  await expect(page.locator('#wall-btn')).toBeVisible();
+  await expect(page.locator('.o3d-example')).toBeHidden();
+});
+
+test('new robot models can be selected in a client office and the choice survives a reload', async ({ page, office }, testInfo) => {
+  await page.goto((await office.newOffice()).url);
+  const robot = page.locator('#cust-agents details').filter({ has: page.getByText('Marta', { exact: true }) });
   const openModels = async () => {
     // Keep the 3D scene still while testing the controls and inspecting the live rig.
     await page.evaluate(() => renderer.setAnimationLoop(null));
-    await expect(page.locator('#o3d-team li')).toHaveCount(8, { timeout: 15_000 });
+    await expect(page.locator('#cust-agents details')).toHaveCount(8, { timeout: 30_000 });
     await page.getByRole('tab', { name: 'Personalizza' }).click();
-    await nina.locator('summary').click();
+    await robot.locator('summary').click();
   };
   await openModels();
   const screenSize = () => page.evaluate(() => {
-    const a = window.agentOffice.agents.find(agent => agent.name === 'Nina');
+    const a = window.agentOffice.agents.find(agent => agent.name === 'Marta');
     const screen = a.head.children.find(part => part.material?.map === a.faceTex);
     return [screen.geometry.parameters.width, screen.geometry.parameters.height];
   });
   const screens = [await screenSize()];
   for (const name of ['Orbita', 'Prisma', 'Modulo', 'Rocca']) {
-    const choice = nina.getByRole('button', { name, exact: true });
+    const choice = robot.getByRole('button', { name, exact: true });
     await choice.click();
     await expect(choice).toHaveAttribute('aria-pressed', 'true');
     screens.push(await screenSize());
   }
   expect(new Set(screens.map(size => size.join(','))).size).toBe(5);
   const trackStats = await page.evaluate(() => {
-    const a = window.agentOffice.agents.find(agent => agent.name === 'Nina');
+    const a = window.agentOffice.agents.find(agent => agent.name === 'Marta');
     a.path = [new THREE.Vector2(a.g.position.x, a.g.position.z + 1)];
     a.g.visible = true;
     a.floor = curFloor;
@@ -60,7 +98,7 @@ test('new robot models can be selected in the lobby and the choice survives a re
   await page.screenshot({path: testInfo.outputPath('rocca-after.png')});
   await page.reload();
   await openModels();
-  await expect(nina.getByRole('button', { name: 'Rocca', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(robot.getByRole('button', { name: 'Rocca', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(await screenSize()).toEqual(screens.at(-1));
 });
 

@@ -3,6 +3,19 @@
 
 export const clip = (s, n = 140) => { s = String(s ?? '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; };
 
+/**
+ * The address a daily limit counts on. An IPv6 connection comes with a whole /64 block, so a visitor could take a new
+ * address for each request: the block counts as one visitor. An IPv4 address stays as it is, also written as ::ffff:1.2.3.4.
+ */
+export function addressBlock(ip) {
+  const s = String(ip ?? '').trim().split('%')[0], v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(s);
+  if (v4) return v4[1];
+  if (!s.includes(':') || !URL.canParse(`http://[${s}]`)) return s;
+  const [head, tail] = new URL(`http://[${s}]`).hostname.slice(1, -1).split('::'), parts = x => x ? x.split(':') : [];
+  const left = parts(head), right = parts(tail);
+  return [...left, ...Array(8 - left.length - right.length).fill('0'), ...right].slice(0, 4).join(':') + '::/64';
+}
+
 // A T3 Code thread: a UUID, or "thread:…" for a task T3 Code handed to another agent.
 export const validUuid = v => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v || '');
 export const validT3Thread = v => validUuid(v) || /^thread:[A-Za-z0-9%._:-]{1,300}$/.test(v || '');

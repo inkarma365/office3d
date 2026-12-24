@@ -60,6 +60,9 @@ export function config(env = process.env) {
       turnsPerChat: num('LIMIT_TURNS_PER_CHAT', 30),
       turnsPerDay: num('LIMIT_TURNS_PER_DAY', 1500),
       messageChars: num('LIMIT_MESSAGE_CHARS', 2000),
+      // "Parla con una persona": messages a day from one address (or one office), and from the whole lobby.
+      contactsPerIpPerDay: num('LIMIT_CONTACTS_PER_IP_DAY', 5),
+      contactsPerDay: num('LIMIT_CONTACTS_PER_DAY', 200),
     },
   };
 }

@@ -418,7 +418,8 @@ test('Nina takes her model, greeting and message template from the admin setting
     const req = fakeFetch.calls[0];
     assert.equal(req.model, 'acme/nina-3'); assert.equal(req.temperature, 0.7);
     assert.match(req.messages[0].content, /^Sei Nina/);
-    assert.deepEqual(req.messages.slice(1), [{ role: 'assistant', content: 'Salve, sono Nina!' }, { role: 'user', content: 'Messaggio del cliente: Vorrei un sito' }]);
+    assert.equal(req.messages[1].role, 'system'); assert.match(req.messages[1].content, /assistente AI, non una persona/);
+    assert.deepEqual(req.messages.slice(2), [{ role: 'assistant', content: 'Salve, sono Nina!' }, { role: 'user', content: 'Messaggio del cliente: Vorrei un sito' }]);
     assert.deepEqual(db.getChat(first.chatId).messages.map(m => m.content), ['Salve, sono Nina!', 'Vorrei un sito', 'Che bello!']);
   } finally { await call('POST', '/api/admin/agents/nina/reset', {}, admin); }
 });

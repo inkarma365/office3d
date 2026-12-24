@@ -34,6 +34,14 @@ function o3dSetup() {
   const tab = $('#panel .tabs [data-tab="o3d"]');
   if (!tab) return;
   tab.textContent = O3D_MODE === 'lobby' ? 'Nina' : 'Progetto';
+  // A first-time visitor needs Nina, the team, the spaces and the view, not the tools for following work: no diary, and
+  // of Personalizza only the light and the city (.lobby-hide in office.css hides the rest). `hidden` also keeps the
+  // arrow keys off that tab.
+  if (O3D_MODE === 'lobby') {
+    $('#panel .tabs [data-tab="feed"]').hidden = true;
+    $('#panel .tabs [data-tab="custom"]').textContent = 'Vista';
+    $('#cust-agents').hidden = true;                                 // so ui.js draws no portraits for it
+  }
   tab.click();
   if (O3D_MODE === 'lobby') o3dChatSetup();
 }
@@ -50,16 +58,17 @@ function o3dLocal(m, type, status, activity, extra = {}) {
   try { onLiveEvent(e, false); } finally { o3d.muted = false; }
 }
 
-// What the team does in the lobby while nobody's project is on: everyday agency work, in Italian.
+// What the team does in the lobby while nobody's project is on. It is a show, and it says so: each task starts with
+// "Esempio:", works on files named as examples, and never names a client, an invoice or anything that looks like real data.
 const O3D_CHORES = {
-  paolo: [['Pianifica le consegne della settimana', [['Read', 'planning/settimana.md'], ['Write', 'planning/assegnazioni.md']]]],
-  giulio: [['Prepara un preventivo', [['WebSearch', 'costi hosting e-commerce'], ['Write', 'preventivi/bozza.pdf']]], ['Richiama un cliente', [['Read', 'crm/contatti.csv']]]],
-  sara: [['Calendario social di dicembre', [['WebSearch', 'trend Instagram Natale'], ['Write', 'marketing/calendario.md']]], ['Analisi concorrenti', [['WebFetch', 'concorrenti.example'], ['Read', 'marketing/report.md']]]],
-  alessi: [['Registra le fatture del mese', [['Read', 'amministrazione/fatture.xlsx'], ['Write', 'amministrazione/prima-nota.xlsx']]]],
-  marta: [['Moodboard per una pasticceria', [['WebFetch', 'pinterest.com/dolci'], ['Write', 'design/moodboard.fig']]], ['Rivede la homepage', [['Read', 'design/home.fig']]]],
-  luca: [['Sistema la pagina prodotto', [['Read', 'src/pages/prodotto.tsx'], ['Edit', 'src/pages/prodotto.tsx'], ['Bash', 'npm run build']]]],
-  davide: [['API per gli ordini', [['Read', 'api/ordini.ts'], ['Edit', 'api/ordini.ts'], ['Bash', 'npm test']]]],
-  elena: [['Test del checkout', [['Bash', 'npx playwright test checkout'], ['Read', 'test/report.html']]]],
+  paolo: [['pianifica le fasi di un progetto', [['Read', 'fasi-esempio.md'], ['Write', 'piano-esempio.md']]]],
+  giulio: [['ripassa la struttura di un preventivo', [['Read', 'modello-esempio.md'], ['Write', 'voci-esempio.md']]]],
+  sara: [['prepara un calendario editoriale', [['WebSearch', 'idee per un calendario editoriale'], ['Write', 'calendario-esempio.md']]], ['scrive il testo di una newsletter', [['Read', 'tono-esempio.md'], ['Write', 'newsletter-esempio.md']]]],
+  alessi: [['riordina una lista di scadenze', [['Read', 'scadenze-esempio.md'], ['Write', 'promemoria-esempio.md']]]],
+  marta: [['prova una palette di colori', [['WebSearch', 'abbinamenti di colori'], ['Write', 'palette-esempio.md']]], ['disegna una pagina iniziale', [['Read', 'pagina-esempio.md']]]],
+  luca: [['costruisce una pagina di prova', [['Read', 'pagina-esempio.html'], ['Edit', 'pagina-esempio.html'], ['Bash', 'npm run build']]]],
+  davide: [['scrive un servizio di prova', [['Read', 'servizio-esempio.js'], ['Edit', 'servizio-esempio.js'], ['Bash', 'npm test']]]],
+  elena: [['controlla un modulo di prova', [['Bash', 'npm test'], ['Read', 'risultati-esempio.md']]]],
 };
 
 async function o3dStartLobby() {
@@ -74,7 +83,7 @@ async function o3dStartLobby() {
   const busy = new Set();
   const work = async m => {
     if (busy.has(m.id)) return; busy.add(m.id);
-    const [prompt, steps] = pick(O3D_CHORES[m.id] || [['Riordina la scrivania', [['Read', 'note.md']]]]);
+    const [task, steps] = pick(O3D_CHORES[m.id] || [['riordina gli appunti', [['Read', 'appunti-esempio.md']]]]), prompt = 'Esempio: ' + task;
     o3dLocal(m, 'UserPromptSubmit', 'thinking', prompt, { prompt });
     for (const [tool, arg] of steps) {
       await wait(rand(6, 14));
@@ -104,13 +113,18 @@ function o3dChatSetup() {
   input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(140, input.scrollHeight) + 'px'; });
   // A conversation left open in this tab carries on after a reload.
   try { const saved = JSON.parse(sessionStorage.getItem('office3d:chat') || 'null'); if (saved && saved.chatId) { o3d.chatId = saved.chatId; o3d.done = !!saved.done; (saved.log || []).forEach(m => o3dBubble(m.role, m.text, m.url, false)); } } catch (_) {}
+  fetch('/api/onboarding/info').then(r => r.ok ? r.json() : null).then(d => { if (d) o3dChecks(d.personChecks); }).catch(() => {});
   if (!o3d.chatId) o3dCall({}).then(r => r && o3dBubble('nina', r.reply));
   o3dLock(o3d.done);
 }
+// The page promises that a person checks each quote only once the server says so: without an answer it says nothing.
+function o3dChecks(on) { $('#o3d-checks').hidden = on !== true; }
 const o3dLog = [];
 function o3dBubble(role, text, url, save = true) {
   const li = document.createElement('li'); li.className = 'o3d-msg ' + (role === 'nina' ? 'from-nina' : role === 'error' ? 'from-error' : 'from-me');
-  li.innerHTML = (role === 'nina' ? o3dRich(text) : `<p>${o3dEsc(text).replace(/\n/g, '<br>')}</p>`) + (url ? `<a class="btn primary o3d-open" href="${o3dEsc(url)}">Apri il tuo ufficio</a>` : '');
+  li.innerHTML = (role === 'nina' ? o3dRich(text) : `<p>${o3dEsc(text).replace(/\n/g, '<br>')}</p>`) + (url ? `<a class="btn primary o3d-open" href="${o3dEsc(url)}">Apri il tuo ufficio</a>` : '')
+    + (role === 'error' ? '<button type="button" class="btn sm" data-human>Parla con una persona</button>' : '');   // Nina cannot answer: a way out
+  li.style.scrollMarginBottom = $('#o3d-form').parentElement.offsetHeight + 'px';   // the foot stays over the chat: stop above it
   $('#o3d-chat').appendChild(li); li.scrollIntoView({ block: 'end', behavior: reduced ? 'auto' : 'smooth' });
   if (save && role !== 'error') { o3dLog.push({ role, text, url }); o3dKeep(); }
 }
@@ -141,6 +155,7 @@ async function o3dSend() {
   o3dTyping(true);
   const r = await o3dCall({ text });
   o3dTyping(false); o3d.busy = false;
+  o3d.unsent = r ? '' : text;                                        // offered as the message for a person (contact.js)
   if (!r) return;
   o3dBubble('nina', r.reply, r.done ? r.sessionUrl : null);
   if (r.done) {
@@ -177,7 +192,7 @@ function o3dHead() {
     ${o3d.pj.data ? '' : '<p class="note">Qui vedi la squadra al lavoro sul tuo progetto. Clicca un robot per sapere cosa sta facendo. Giulio ti scriverà via email con il preventivo.</p>'}`;
 }
 function o3dLocked() {
-  o3d.locked = true;
+  o3d.locked = true; $('#o3d-human').hidden = true;                  // without the key the server does not know who writes
   const pane = $('#o3d-project'); if (!pane) return;
   pane.innerHTML = '<h3 class="o3d-title">Questo ufficio è privato</h3><p class="note">Aprilo con il link personale che ti abbiamo mandato via email. Se l’hai perso, scrivici a info@inkarma.it.</p>';
   $('#mode-line').textContent = 'Serve il link personale';

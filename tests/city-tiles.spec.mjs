@@ -74,7 +74,7 @@ test('the Via Torino view shows the street, its 18 buildings and their addresses
   });
   expect(seen).toEqual({ name: 'Via Torino', count: 18, address: 'Via Torino 20', side: 'R', mesh: true, shadow: false });
   // the button, reached from the keyboard like the Duomo one, turns the camera down the street
-  await page.getByRole('tab', { name: 'Personalizza' }).click();
+  await page.getByRole('tab', { name: 'Vista' }).click();
   const button = page.locator('#milan-street');
   await expect(button).toHaveText('Guarda Via Torino');
   await button.focus(); await page.keyboard.press('Enter');

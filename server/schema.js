@@ -8,6 +8,7 @@
 // Step 3 adds the agents' settings and the path from Nina's brief to the paid work.
 // Step 4 adds what each call to the model costs, and the mails a client must get only once.
 // Step 5 makes each document a draft until a person approves it.
+// Step 6 adds the requests to talk to a person ("Parla con una persona").
 import { ROBOT_MODELS, KINDS, STATUSES, rentKarmaFor } from './catalog.js';
 import { LEASE_STATES, END_REASONS, ACTORS, MAX_AMOUNT, MINT, TREASURY } from './karma.js';
 
@@ -413,7 +414,27 @@ const STEP_5 = `
   UPDATE documents SET status = 'approved', approved_at = created_at;
 `;
 
-const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5)];
+// Step 6: who asked to talk to a person: a visitor of the lobby (they leave a name and an email or a phone number), or a
+// client from their office (the server knows them, so name and contact may be missing). `done_at` is the admin's
+// "Fatto"; NULL means that somebody still has to answer.
+const STEP_6 = `
+  CREATE TABLE contact_requests (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT REFERENCES sessions(id),        -- NULL: from the lobby
+    name TEXT CHECK (name IS NULL OR length(name) BETWEEN 1 AND 80),
+    email TEXT CHECK (email IS NULL OR length(email) BETWEEN 3 AND 254),
+    phone TEXT CHECK (phone IS NULL OR length(phone) BETWEEN 6 AND 30),
+    message TEXT NOT NULL CHECK (length(message) BETWEEN 1 AND 2000),
+    ip_hash TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    done_at INTEGER,
+    CHECK (session_id IS NOT NULL OR (name IS NOT NULL AND (email IS NOT NULL OR phone IS NOT NULL)))
+  );
+  CREATE INDEX contact_requests_created ON contact_requests(created_at);
+  CREATE INDEX contact_requests_office ON contact_requests(session_id);
+`;
+
+const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6)];
 export const SCHEMA_VERSION = STEPS.length;
 
 /** Brings the database to SCHEMA_VERSION. Each step and its version number commit together, or not at all. */

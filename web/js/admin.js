@@ -143,8 +143,9 @@
   function openTab(name) {
     state.tab = name;
     for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
-    for (const t of ['offices', 'agents', 'settings']) $('a-' + t).hidden = t !== name;
+    for (const t of ['offices', 'contacts', 'agents', 'settings']) $('a-' + t).hidden = t !== name;
     if (name === 'offices') loadList();
+    if (name === 'contacts') loadContacts();
     if (name === 'agents' && !state.agentsLoaded) loadAgents();
     if (name === 'settings' && !state.settingsLoaded) loadSettings();
   }
@@ -177,6 +178,36 @@
     say(stop ? 'Agenti fermi: da ora nessuna richiesta parte per i modelli. Chi scrive a Nina legge l’invito a mandare una mail.' : 'Agenti attivi: quello che era in pausa riparte da solo.');
     if (state.office) loadOffice(state.office, { quiet: true });
   }));
+
+  // =====================================================================================================
+  // RICHIESTE: who asked to talk to a person ("Parla con una persona"), the open ones first
+  // =====================================================================================================
+  async function loadContacts() {
+    try { renderContacts(await api('GET', '/contacts')); } catch (err) { fail(err); }
+  }
+  function renderContacts(data) {
+    const list = data.requests || [], open = data.open || 0;
+    put($('a-contacts'),
+      el('div', { class: 'a-row' }, el('h2', { text: 'Richieste di contatto' }), el('span', { class: 'a-grow' }), btn('Aggiorna', loadContacts, 'sm')),
+      el('p', { class: 'a-note', role: 'status', text: !list.length ? 'Nessuno ha ancora chiesto di parlare con una persona.' : open === 1 ? '1 richiesta da fare.' : open ? `${open} richieste da fare.` : 'Tutte le richieste sono fatte.' }),
+      list.map(contactCard));
+  }
+  function contactCard(c) {
+    const done = !!c.doneAt;
+    return el('article', { class: 'a-card a-stack', 'data-contact': c.id },
+      el('div', { class: 'a-row' }, el('h3', { text: c.name || 'Senza nome' }), el('span', { class: 'pill ' + (done ? 's-done' : 's-idle'), text: done ? 'Fatta' : 'Da fare' }),
+        el('span', { class: 'a-grow' }), el('small', { class: 'a-muted', text: when(c.createdAt) })),
+      el('p', { class: 'a-text', text: c.message }),
+      el('dl', { class: 'a-kv' },
+        c.email && [el('dt', { text: 'Email' }), el('dd', {}, el('a', { href: 'mailto:' + encodeURIComponent(c.email).replace('%40', '@'), text: c.email }))],
+        c.phone && [el('dt', { text: 'Telefono' }), el('dd', {}, el('a', { href: 'tel:' + c.phone.replace(/[^\d+]/g, ''), text: c.phone }))],
+        el('dt', { text: 'Da' }), el('dd', {}, c.office ? btn(c.office.project || 'Ufficio del cliente', () => { openTab('offices'); openOffice(c.office.id); }, 'sm') : 'Lobby')),
+      el('div', { class: 'a-row a-end' }, btn(done ? 'Riapri' : 'Fatto', e => run(e.currentTarget, async () => {
+        renderContacts(await api('POST', '/contacts/' + c.id, { done: !done }));
+        // The list is new: keep the keyboard on the same request, which may have moved.
+        const again = document.querySelector(`[data-contact="${c.id}"] .a-end .btn`); if (again) again.focus();
+      }), done ? '' : 'primary')));
+  }
 
   // =====================================================================================================
   // UFFICI
