@@ -418,10 +418,10 @@ test('the spending caps are written in dollars, checked, and each office shows s
   await expect(page.locator('#a-cost')).toContainText('0,03 $ sono una stima');
   await expect(page.locator('#a-detail')).toContainText('In pausa: gli agenti sono fermi');
   await page.getByRole('tab', { name: 'Impostazioni' }).click();
-  await expect(page.locator('#st-cap-first')).toHaveValue('0,50');
-  await expect(page.locator('#st-cap-total')).toHaveValue('3,00');
+  await expect(page.locator('#st-cap-first')).toHaveValue('1,50');
+  await expect(page.locator('#st-cap-total')).toHaveValue('10,00');
   const save = page.getByRole('button', { name: 'Salva servizi e impostazioni' });
-  await page.locator('#st-cap-first').fill('4');
+  await page.locator('#st-cap-first').fill('11');
   await save.click();
   await expect(page.locator('#a-msg')).toContainText('non può essere più basso');
   await page.locator('#st-cap-first').fill('0,80');
@@ -528,6 +528,76 @@ test('a slow approval leaves the next document alone, and each editor sends the 
   await expect(body).toHaveValue('Scritto mentre il server risponde');
   await page.getByRole('button', { name: 'Salva senza approvare' }).click();
   await expect.poll(() => calls.map(c => [c.n, c.what, c.sent.rev])).toEqual([[1, 'approve', 'uno'], [2, 'save', 'due']]);
+});
+
+// The drafts of the agents: a text and a page, with the routes that decide on them.
+const marta = { id: 'marta', name: 'Marta' };
+const piece = (n, over = {}) => ({ n, title: `Parte ${n}`, owner: marta, hours: 4, after: [], status: 'admin', ...over });
+const version = (id, over = {}) => ({ id, n: 1, version: 1, kind: 'testo', title: 'Testi della home', summary: 'Guarda se ti piace il tono.', member: marta, status: 'admin', at: 1796000000000, sent_at: null, decided_at: null, gaps: 0,
+  review: { by: { id: 'elena', name: 'Elena' }, esito: 'ok', problemi: [], corretto: false }, comments: [], ...over });
+async function draftRoutes(page, id, state) {
+  const calls = [], bodies = { 7: 'Benvenuti in pasticceria', 8: '<h1>Dolci</h1><script>parent.document.title = "preso"</script><img src="https://fuori.example/x.png">' };
+  await page.route(/\/api\/admin\/sessions\/[^/]+$/, r => r.fulfill({ json: detail(id, state) }));
+  await page.route(/\/drafts\/(\d+)(\/\w+)?$/, r => {
+    const [, n, what] = /\/drafts\/(\d+)(?:\/(\w+))?$/.exec(r.request().url()), d = state.drafts.find(x => x.id === Number(n));
+    if (!what) return r.fulfill({ json: { ...d, body: bodies[n] } });
+    calls.push({ n: Number(n), what, sent: r.request().postDataJSON() });
+    d.status = what === 'approve' ? 'client' : 'changes';
+    return r.fulfill({ json: detail(id, state) });
+  });
+  return calls;
+}
+
+test('a draft of the agents: read, corrected and sent to the client; or sent back with a reason', async ({ page, office }) => {
+  const o = await office.newOffice();
+  const state = { tasks: [piece(1), piece(2, { status: 'todo', after: [1] })], drafts: [version(6, { status: 'changes', sent_at: 1, comments: [{ author: 'client', x: null, y: null, text: 'Più <b>caldo</b>', at: 1 }] }), version(7, { version: 2, gaps: 1 }), version(8, { n: 2, kind: 'pagina', title: 'La home' })],
+    messages: [{ id: 1, from: marta, to: { id: 'luca', name: 'Luca' }, kind: 'domanda', text: 'Quante foto?', public: null, reply_to: null, at: 1 }],
+    chat: [{ member: marta, from: 'client', text: 'Posso vedere il blu?', draft: null, person: false, at: 1 }, { member: marta, from: 'agent', text: 'Chiedo a una persona', draft: null, person: true, at: 2 }] };
+  const calls = await draftRoutes(page, o.id, state);
+  await login(page, office);
+  await page.locator('.a-item').first().click();
+  const works = page.locator('#a-works'), open = page.locator('#a-draft-open'), waiting = page.locator('#a-works-waiting .chip');
+  await expect(works).toContainText('Da leggere (2)'); await expect(works).toContainText('dopo la parte 1');
+  await expect(page.locator('#a-talk')).toContainText('Passato a una persona'); await expect(page.locator('#a-talk')).toContainText('Marta chiede a Luca');
+  await waiting.first().click();
+  await expect(open).toContainText('Più <b>caldo</b>'); await expect(open).toContainText('Manca ancora un dato');
+  await open.getByLabel('Titolo').fill('Testi della home, più caldi');
+  // What is typed is not lost by accident.
+  await waiting.nth(1).click();
+  await expect(page.locator('#a-dlg')).toContainText('Aprire un’altra bozza?');
+  await page.locator('#a-dlg-no').click();
+  await open.getByRole('button', { name: 'Manda al cliente' }).click();
+  await expect(page.locator('#a-dlg')).toContainText('Testi della home, più caldi');
+  await page.locator('#a-dlg-yes').click();
+  await expect(page.locator('#a-msg')).toContainText('Bozza inviata al cliente');
+  await expect(works).toContainText('Da leggere (1)'); await expect(open).toBeEmpty();
+  // The page of an agent opens in a frame that can do nothing.
+  const title = await page.title(), out = []; await page.route(/fuori\.example/, r => { out.push(r.request().url()); return r.abort(); });
+  await waiting.first().click();
+  await expect(open.locator('iframe')).toHaveAttribute('sandbox', '');
+  await expect(page.frameLocator('#a-draft-open iframe').locator('h1')).toHaveText('Dolci');
+  expect(await page.title()).toBe(title); expect(out).toEqual([]);
+  await open.getByText('Non va bene: falla correggere').click();
+  await open.getByRole('button', { name: 'Manda a Marta' }).click();
+  await expect(page.locator('#a-msg')).toContainText('Scrivi che cosa deve cambiare');
+  await open.getByLabel('Che cosa deve cambiare').fill('Mancano gli orari');
+  await open.getByRole('button', { name: 'Manda a Marta' }).click();
+  await expect(page.locator('#a-msg')).toContainText('Marta prepara una nuova versione');
+  expect(calls).toEqual([{ n: 7, what: 'approve', sent: { title: 'Testi della home, più caldi' } }, { n: 8, what: 'changes', sent: { comments: [{ text: 'Mancano gli orari' }] } }]);
+});
+
+test('settings: the drafts go straight to the client only after a clear question; the data of the agency are saved', async ({ page, office }) => {
+  await login(page, office, { tab: 'Impostazioni' });
+  await expect(page.locator('#st-direct')).not.toBeChecked();
+  await page.locator('#st-agency').fill('Agenzia Prova, P. IVA 00000000000');
+  await page.locator('#st-direct').check();
+  const save = page.getByRole('button', { name: 'Salva servizi e impostazioni' });
+  await save.click();
+  await expect(page.locator('#a-dlg')).toContainText('Mandare le bozze senza leggerle?');
+  await page.locator('#a-dlg-no').click();
+  await page.locator('#st-direct').uncheck(); await save.click();
+  await expect(page.locator('#a-msg')).toContainText('Impostazioni salvate');
+  await expect(page.locator('#st-agency')).toHaveValue('Agenzia Prova, P. IVA 00000000000');
 });
 
 test('marking the work as delivered warns first when documents still wait for approval', async ({ page, office }) => {

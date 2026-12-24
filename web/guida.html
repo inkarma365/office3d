@@ -4821,7 +4821,6 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Strumenti e skill si accendono e si spengono con un interruttore. Ognuno dice a che cosa serve.",
             "Quello che è diverso dalla base si vede subito. Si torna indietro per un solo valore o per tutto l’agente.",
             "In «Avanzate» ci sono i testi di ogni passo del lavoro, con i segnaposto da inserire con un clic, e il primo messaggio di Nina.",
-            "Ragionamento, passaggi, strumenti e skill per ora si salvano ma gli agenti non li seguono ancora: lo faranno quando si accende il loro nuovo modo di lavorare. La pagina lo dice con un avviso.",
             "Qualunque testo si scriva, il server ricorda sempre a Nina di dire che è un’assistente AI."
           ],
           "dove": "Pagina di amministrazione → Agenti → La squadra",
@@ -4835,6 +4834,30 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "agenti",
             "modelli",
             "strumenti"
+          ]
+        },
+        {
+          "id": "st-admin-bozze",
+          "titolo": "Admin: le bozze da leggere prima del cliente",
+          "inBreve": "Ogni lavoro degli agenti passa da una persona, poi va al cliente per l’approvazione.",
+          "dettagli": [
+            "Nella pagina di un ufficio c’è l’elenco delle parti del lavoro: chi le fa, a che punto sono e tutte le versioni.",
+            "Una bozza da leggere si apre con l’osservazione dell’agente che l’ha controllata. Se è una pagina web, si vede com’è.",
+            "Si corregge e si manda al cliente, oppure si rimanda indietro scrivendo che cosa deve cambiare: l’agente prepara una nuova versione.",
+            "Se nel testo manca ancora un dato, un avviso lo dice e la bozza non parte.",
+            "Si leggono anche i messaggi fra il cliente e gli agenti, e quelli che gli agenti si scrivono fra loro.",
+            "Dalle impostazioni si può scegliere di mandare le bozze al cliente senza passare da una persona. Di solito è spento."
+          ],
+          "dove": "Pagina di amministrazione → Uffici → un ufficio → Le bozze",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "amministrazione",
+            "bozze",
+            "approvazione"
           ]
         },
         {
@@ -5653,6 +5676,15 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     }
   ],
   "novita": [
+    {
+      "data": "2026-12-24",
+      "titolo": "Le bozze passano da una persona, poi dal cliente",
+      "testo": "L’amministratore legge ogni bozza, la corregge o la fa rifare, e poi la manda. Il cliente la approva o chiede modifiche, e il lavoro va avanti.",
+      "voci": [
+        "st-admin-bozze",
+        "st-admin-oggi"
+      ]
+    },
     {
       "data": "2026-12-24",
       "titolo": "Ogni agente si regola da una pagina",

@@ -106,7 +106,9 @@
   const state = { tab: 'today', office: null, view: null, quoteDirty: false, docDirty: false, teamDirty: false, agentsLoaded: false, settingsLoaded: false, secret: null };
   const many = (n, one, more) => n === 1 ? one : `${n} ${more}`;
   const agents = createAgentAdmin({ $, el, put, clear, api, say, fail, ask, run, btn, many, when, insertAt });
-  const unsaved = () => agents.dirty() || state.quoteDirty || state.docDirty || state.teamDirty || state.settingsDirty;
+  const work = createWorkAdmin({ el, put, clear, api, say, ask, run, btn, many, when, reviewNode: r => reviewNode(r), gapsNode: n => gapsNode(n),   // defined further down
+    saved: (id, view) => { if (state.office === id) { state.view = view; renderOffice(view, true); loadList(); } } });
+  const unsaved = () => agents.dirty() || work.dirty() || state.quoteDirty || state.docDirty || state.teamDirty || state.settingsDirty;
   window.addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 
   // ---------- login ----------
@@ -135,7 +137,7 @@
       if (!await ask('Uscire senza salvare?', 'Ci sono modifiche non salvate. Se esci, si perdono.', 'Esci')) return;
     }
     try { await api('POST', '/logout', {}); } catch { /* leaving anyway */ }
-    agents.forget(); state.quoteDirty = false; state.docDirty = false; state.teamDirty = false; state.settingsDirty = false;
+    agents.forget(); work.forget(); state.quoteDirty = false; state.docDirty = false; state.teamDirty = false; state.settingsDirty = false;
     state.agentsLoaded = false; state.settingsLoaded = false;
     showLogin();
   });
@@ -337,12 +339,13 @@
     const teamNode = quiet && state.teamDirty ? box.querySelector('#a-team') : null;      // questions being corrected
     // The document being read or corrected stays open, with the cursor where it was: the page refreshes by itself.
     const openDoc = box.querySelector('#a-doc-open'), keepDoc = openDoc && openDoc.dataset.office === sessionOf(v).id ? openDoc : null;
+    const openDraft = box.querySelector('#a-draft-open'), keepDraft = openDraft && openDraft.dataset.office === sessionOf(v).id ? openDraft : null;
     const oldRuns = box.querySelector('#a-runs'), runs = oldRuns && oldRuns.dataset.office === sessionOf(v).id ? oldRuns : agents.runsBlock(sessionOf(v).id);
     const focused = document.activeElement, top = focused ? focused.scrollTop : 0;
     const blocks = [
       headBlock(v), requestBlock(v), meetingBlock(v), teamNode || teamBlock(v),
-      quoteNode || quoteBlock(v), questionsBlock(v), paymentsBlock(v), documentsBlock(v, keepDoc), runs,
-    ];
+      quoteNode || quoteBlock(v), questionsBlock(v), paymentsBlock(v), work.worksBlock(v, keepDraft), work.talkBlock(v), documentsBlock(v, keepDoc), work.legalBlock(v), runs,
+    ].filter(Boolean);
     put(box, el('div', { class: 'a-stack' }, blocks));
     if (focused && focused !== document.activeElement && box.contains(focused)) { focused.focus({ preventScroll: true }); focused.scrollTop = top; }
     if (runs === oldRuns) runs.reload();
@@ -381,10 +384,12 @@
     if (stage === current) return say('La fase è già questa.');
     const mails = ['done'].includes(stage) ? '\nIl cliente riceve una mail per pagare il saldo, se non l’ha già ricevuta.' : '';
     // Delivered with drafts left: the client would be asked for the balance without having seen them. Counted on fresh data.
-    const drafts = stage === 'done' || stage === 'settled' ? ((await api('GET', '/sessions/' + encodeURIComponent(id))).documents || []).filter(isDraft).length : 0;
-    if (drafts) {
-      const text = drafts === 1 ? 'Un documento aspetta ancora la tua approvazione: il cliente non lo vede.' : `${drafts} documenti aspettano ancora la tua approvazione: il cliente non li vede.`;
-      if (!await ask('Ci sono documenti da approvare', `Attenzione. ${text}\nDa «${stageName(current)}» a «${stageName(stage)}».${mails}`, 'Cambia fase lo stesso')) return;
+    const v = stage === 'done' || stage === 'settled' ? await api('GET', '/sessions/' + encodeURIComponent(id)) : {}, drafts = (v.documents || []).filter(isDraft).length;
+    const open = (v.tasks || []).filter(t => t.status !== 'done').length;
+    if (drafts || open) {
+      const text = [open ? open === 1 ? 'Una parte del lavoro non è ancora approvata dal cliente.' : `${open} parti del lavoro non sono ancora approvate dal cliente.` : '',
+        drafts ? drafts === 1 ? 'Un documento aspetta ancora la tua approvazione: il cliente non lo vede.' : `${drafts} documenti aspettano ancora la tua approvazione: il cliente non li vede.` : ''].filter(Boolean).join(' ');
+      if (!await ask(open ? 'Il lavoro non è finito' : 'Ci sono documenti da approvare', `Attenzione. ${text}\nDa «${stageName(current)}» a «${stageName(stage)}».${mails}`, 'Cambia fase lo stesso')) return;
     } else if (!await ask('Cambiare la fase?', `Da «${stageName(current)}» a «${stageName(stage)}».${mails}`)) return;
     await api('POST', `/sessions/${encodeURIComponent(id)}/stage`, { stage });
     say('Fase cambiata.');
@@ -442,6 +447,8 @@
       if ((m.agenda || []).length) card.append(el('div', { class: 'a-sub' }, el('b', { text: 'Ordine del giorno' }), el('ol', { class: 'a-ul' }, m.agenda.map(a => el('li', { text: a })))));
       for (const c of m.contributions || []) card.append(contributionNode(c));
       if ((m.objections || []).length) card.append(objectionsNode(m));
+      if (m.sintesi || (m.decisions || []).length) card.append(el('div', { class: 'a-sub', id: 'a-agreed' }, el('b', { text: 'Che cosa ha deciso la squadra' }), m.sintesi ? el('p', { class: 'a-text', text: m.sintesi }) : null,
+        (m.decisions || []).length ? el('ul', { class: 'a-ul' }, m.decisions.map(d => el('li', { class: 'a-text', text: `${d.punto}: ${d.decisione}${d.motivo ? ` Perché: ${d.motivo}` : ''}${d.per_cliente ? ` Il cliente legge: «${d.per_cliente}»` : ''}` }))) : null));
       if (m.procedure) card.append(procedureNode(m.procedure));
     }
     if (work && work.status && work.status !== 'idle') {
@@ -517,7 +524,7 @@
       }), 'primary')));
     return card;
   }
-  const PHASE = { todo: ['s-idle', 'Da fare'], doing: ['s-working', 'In corso'], check: ['s-waiting', 'Da approvare'], done: ['s-done', 'Fatta'] };
+  const PHASE = { todo: ['s-idle', 'Da fare'], doing: ['s-working', 'In corso'], check: ['s-waiting', 'Da approvare'], client: ['s-waiting', 'Aspetta il cliente'], done: ['s-done', 'Fatta'] };
   function procedureNode(p) {
     return el('div', { class: 'a-sub' }, el('b', { text: 'La procedura' }),
       el('ol', { class: 'a-ul' }, (p.fasi || []).map(f => el('li', {},
@@ -707,6 +714,8 @@
       el('p', { class: 'a-note', text: `${doc.approved_at ? `Approvato il ${when(doc.approved_at)}. ` : ''}Il cliente lo vede: non si può più cambiare.` }),
       el('div', { class: 'a-doc', text: doc.body || '' })));
   }
+  /** The server refuses to show the client a text with an empty place in it. */
+  const gapsNode = n => n ? el('p', { class: 'a-warn', text: `${n === 1 ? 'Manca ancora un dato' : `Mancano ancora ${n} dati`}: cerca «[DA COMPLETARE» nel testo, scrivi il dato o togli la frase. Finché ${n === 1 ? 'manca' : 'mancano'}, non si può mandare al cliente.` }) : null;
   /** What a colleague found in the document before the person reads it. */
   function reviewNode(r) {
     if (!r) return null;
@@ -743,6 +752,7 @@
     };
     const form = el('div', { class: 'a-sub', oninput: mark },
       el('div', { class: 'a-row' }, el('b', { text: doc.member ? `Bozza di ${doc.member.name}` : 'Bozza' }), el('span', { class: 'pill s-waiting', text: 'Da approvare' })), reviewNode(doc.review),
+      gapsNode((((state.view || {}).documents || []).find(d => d.n === doc.n) || {}).gaps),
       el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'doc-title', text: 'Titolo' }), title),
       el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'doc-body', text: 'Testo' }), body),
       el('div', { class: 'a-row a-sub' }, btn('Approva e mostra al cliente', e => run(e.currentTarget, approve), 'primary'),
@@ -808,13 +818,15 @@
     } catch (err) { fail(err); }
   }
   function renderSettings(root, s, status, cost, messages) {
+    const direct = el('input', { type: 'checkbox', role: 'switch', id: 'st-direct', checked: !!s.client_direct });
+    const agency = el('textarea', { class: 'a-ta', id: 'st-agency', maxlength: 2000, placeholder: 'Ragione sociale, sede, partita IVA, email, PEC, telefono' }); agency.value = s.agency_details || '';
     const auto = el('input', { type: 'checkbox', role: 'switch', id: 'st-auto', checked: !!s.quote_auto_send });
     const catalogue = servicesCard(s.services || []);
     const price = el('textarea', { class: 'a-ta', id: 'st-price', placeholder: RULES_EXAMPLE }); price.value = s.price_list || '';
     const vat = el('input', { class: 'a-in num', id: 'st-vat', type: 'number', min: 0, max: 100, step: 1, value: String(s.vat_percent ?? 22) });
     const per = el('input', { class: 'a-in num', id: 'st-per', type: 'number', min: 0, max: 1000, step: 1, value: String(s.meetings_per_day ?? 30) });
-    const first = el('input', { class: 'a-in num', id: 'st-cap-first', inputmode: 'decimal', value: eurText(s.cap_before_deposit_cents ?? 50) });
-    const total = el('input', { class: 'a-in num', id: 'st-cap-total', inputmode: 'decimal', value: eurText(s.cap_total_cents ?? 300) });
+    const first = el('input', { class: 'a-in num', id: 'st-cap-first', inputmode: 'decimal', value: eurText(s.cap_before_deposit_cents ?? 150) });
+    const total = el('input', { class: 'a-in num', id: 'st-cap-total', inputmode: 'decimal', value: eurText(s.cap_total_cents ?? 1000) });
     const mail = el('input', { class: 'a-in', id: 'st-mail', type: 'email', placeholder: 'Lascia vuoto per usare la mail dell’amministratore' });
     if (!root.dataset.dirtyWatch) { root.dataset.dirtyWatch = '1'; root.addEventListener('input', () => { state.settingsDirty = true; }); }   // once: the same root is drawn again after a save
     const yes = ok => el('span', { class: 'pill ' + (ok ? 's-done' : 's-idle'), text: ok ? 'Configurato' : 'Non configurato' });
@@ -828,7 +840,9 @@
       let services; try { services = catalogue.read(); } catch (e) { return say(e.message, 'bad'); }
       if (auto.checked && !s.quote_auto_send && !await ask('Accendere l’invio automatico?',
         'I preventivi scritti dal modello vanno al cliente senza che tu li legga. Nessuno controlla prezzi e testi prima dell’invio.', 'Accendi')) return;
-      const r = await api('PUT', '/settings', { services, quote_auto_send: auto.checked, price_list: price.value, vat_percent: v, meetings_per_day: m,
+      if (direct.checked && !s.client_direct && !await ask('Mandare le bozze senza leggerle?',
+        'Le bozze e le domande degli agenti vanno al cliente da sole. Le controlla solo un altro agente, nessuna persona.', 'Accendi')) return;
+      const r = await api('PUT', '/settings', { services, quote_auto_send: auto.checked, client_direct: direct.checked, agency_details: agency.value, price_list: price.value, vat_percent: v, meetings_per_day: m,
         cap_before_deposit_cents: capFirst, cap_total_cents: capTotal });
       state.settingsDirty = false;
       renderSettings(clear(root), r.settings || {}, status, cost, messages);
@@ -846,6 +860,11 @@
         el('div', { class: 'a-switch' }, auto,
           el('div', {}, el('label', { class: 'a-label', for: 'st-auto', text: 'Invia i preventivi in automatico' }),
             el('p', { class: 'a-warn', text: 'Attenzione: se è acceso, il preventivo scritto dal modello arriva al cliente per mail senza che tu lo approvi. Spento, resta in bozza finché non lo approvi tu. Se il cliente chiede qualcosa fuori catalogo, resta comunque in bozza.' }))),
+        el('div', { class: 'a-switch a-sub' }, direct,
+          el('div', {}, el('label', { class: 'a-label', for: 'st-direct', text: 'Manda le bozze al cliente senza passare da te' }),
+            el('p', { class: 'a-warn', text: 'Attenzione: se è acceso, le bozze controllate da un altro agente e le domande degli agenti arrivano al cliente senza che tu le legga. Spento, le trovi prima in «Oggi». I testi legali li approvi sempre tu.' }))),
+        el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'st-agency', text: 'I dati dell’agenzia' }),
+          el('span', { class: 'a-note', text: 'Livia li scrive nei testi legali. Se mancano, lascia uno spazio da completare.' }), agency),
         el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'st-price', text: 'Regole per la squadra (facoltative)' }),
           el('span', { class: 'a-note', text: 'La squadra legge questo testo in riunione e quando scrive il preventivo. I prezzi non vanno qui: si scrivono sopra, in «Servizi e prezzi».' }), price),
         el('div', { class: 'a-grid a-sub' },

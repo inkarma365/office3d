@@ -161,3 +161,7 @@ details>*{box-sizing:border-box}   /* the browser's own box around the content b
 .a-dlg p{margin:0 0 var(--sp-4);white-space:pre-wrap}
 .a-secret{display:flex;gap:var(--sp-2);flex-wrap:wrap;margin:var(--sp-2) 0}
 .a-secret input{flex:1;min-width:200px;font-family:var(--font-m)}
+
+/* a page made by an agent, as the client will see it: always on white, like a browser */
+.a-preview{display:block;width:100%;height:480px;margin-top:var(--sp-2);border:1px solid var(--line);border-radius:var(--r-md);background:Canvas;color-scheme:light}
+#a-works .chips{margin:var(--sp-1) 0 var(--sp-2)}
