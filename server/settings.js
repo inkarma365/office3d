@@ -12,7 +12,13 @@ export class SettingsError extends Error {
 const MODEL = /^[\w.:/-]{3,100}$/;
 const MAX_PROMPT = 12000;
 const MIN_CAP = 10, MAX_CAP = 100_00;                             // US cents
-const FIELDS = ['model', 'system_prompt', 'temperature', 'max_tokens', 'prompts'];
+const FIELDS = ['model', 'system_prompt', 'temperature', 'max_tokens', 'effort', 'max_steps', 'tools', 'skills', 'prompts'];
+const EFFORTS = ['low', 'medium', 'high'];
+const NAME = /^[a-z][a-z0-9_-]{0,39}$/;
+
+// The columns of an agent that the admin can fill; NULL means the default.
+const OWN = ['model', 'system_prompt', 'temperature', 'max_tokens', 'effort', 'max_steps', 'tools', 'skills'];
+const list = text => { try { const v = JSON.parse(text); return Array.isArray(v) ? v : null; } catch { return null; } };
 
 const fail = msg => { throw new SettingsError(400, msg); };
 const wholeIn = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max;
@@ -24,6 +30,8 @@ const SETTINGS = {
   services: { value: DEFAULT_SERVICES, check: v => { const err = servicesError(v); return !err || fail(err); } },
   // The team's own rules next to the catalogue, in free text. It never sets a price.
   price_list: { value: '', check: v => (typeof v === 'string' && v.length <= 20000) || fail('Le regole per la squadra sono un testo di al massimo 20000 caratteri.') },
+  // The rules every agent reads before its own prompt (server/harness/context.js).
+  house_rules: { value: '', check: v => (typeof v === 'string' && v.length <= 12000) || fail('Le istruzioni per tutti sono un testo di al massimo 12000 caratteri.') },
   // Who we are, for the contracts Livia writes. Company data only: it goes to the model.
   agency_details: { value: '', check: v => (typeof v === 'string' && v.length <= 2000) || fail('I dati dell’agenzia sono un testo di al massimo 2000 caratteri.') },
   vat_percent: { value: 22, check: v => wholeIn(v, 0, 100) || fail('L’IVA è un numero intero tra 0 e 100.') },
@@ -49,9 +57,8 @@ export function createSettings(db, { team, defaults = {} } = {}) {
 
   const q = {
     agent: db.prepare('SELECT * FROM agents WHERE id = ?'),
-    saveAgent: db.prepare(`INSERT INTO agents (id, model, system_prompt, temperature, max_tokens, updated_at) VALUES (?, ?, ?, ?, ?, ?)
-                           ON CONFLICT(id) DO UPDATE SET model = excluded.model, system_prompt = excluded.system_prompt,
-                           temperature = excluded.temperature, max_tokens = excluded.max_tokens, updated_at = excluded.updated_at`),
+    saveAgent: db.prepare(`INSERT INTO agents (id, ${OWN.join(', ')}, updated_at) VALUES (?, ${OWN.map(() => '?').join(', ')}, ?)
+                           ON CONFLICT(id) DO UPDATE SET ${[...OWN, 'updated_at'].map(k => `${k} = excluded.${k}`).join(', ')}`),
     dropAgent: db.prepare('DELETE FROM agents WHERE id = ?'),
     prompt: db.prepare('SELECT text FROM prompts WHERE agent_id = ? AND step = ?'),
     savePrompt: db.prepare(`INSERT INTO prompts (agent_id, step, text, updated_at) VALUES (?, ?, ?, ?)
@@ -87,7 +94,9 @@ export function createSettings(db, { team, defaults = {} } = {}) {
       system_prompt: set('system_prompt') ? row.system_prompt : b.system_prompt,
       temperature: set('temperature') ? row.temperature : b.temperature,
       max_tokens: set('max_tokens') ? row.max_tokens : b.max_tokens,
-      steps, custom: ['model', 'system_prompt', 'temperature', 'max_tokens'].some(set) || steps.some(s => s.custom),
+      // null: whatever the kind of work and the model give; for tools and skills, all of them.
+      effort: row.effort ?? null, max_steps: row.max_steps ?? null, tools: set('tools') ? list(row.tools) : null, skills: set('skills') ? list(row.skills) : null,
+      steps, custom: OWN.some(set) || steps.some(s => s.custom),
     };
   }
 
@@ -110,7 +119,7 @@ export function createSettings(db, { team, defaults = {} } = {}) {
     const who = known(id);
     if (!isObject(patch)) fail('Il corpo della richiesta deve essere un oggetto JSON.');
     for (const k of Object.keys(patch)) if (!FIELDS.includes(k)) fail(`Campo non previsto: ${k.slice(0, 30)}.`);
-    const b = base(id), row = q.agent.get(id) || {}, next = { model: row.model ?? null, system_prompt: row.system_prompt ?? null, temperature: row.temperature ?? null, max_tokens: row.max_tokens ?? null };
+    const b = base(id), row = q.agent.get(id) || {}, next = Object.fromEntries(OWN.map(k => [k, row[k] ?? null]));
     // A value equal to the default is not stored: the agent keeps following the default.
     const keep = (k, v) => { next[k] = v === null || v === b[k] ? null : v; };
     if ('model' in patch) {
@@ -134,6 +143,19 @@ export function createSettings(db, { team, defaults = {} } = {}) {
       if (n !== null && !wholeIn(n, 100, 8000)) fail('La lunghezza massima della risposta (max_tokens) è un numero intero tra 100 e 8000.');
       keep('max_tokens', n);
     }
+    if ('effort' in patch) {
+      if (patch.effort !== null && !EFFORTS.includes(patch.effort)) fail('Il ragionamento è basso (low), medio (medium), alto (high) oppure automatico (null).');
+      next.effort = patch.effort;
+    }
+    if ('max_steps' in patch) {
+      if (patch.max_steps !== null && !wholeIn(patch.max_steps, 2, 40)) fail('I passaggi di un lavoro sono un numero intero tra 2 e 40.');
+      next.max_steps = patch.max_steps;
+    }
+    for (const [k, what] of [['tools', 'Gli strumenti'], ['skills', 'Le skill']]) if (k in patch) {
+      const v = patch[k];
+      if (v !== null && !(Array.isArray(v) && v.length <= 100 && v.every(x => typeof x === 'string' && NAME.test(x)))) fail(`${what} sono un elenco di nomi, oppure null per averli tutti.`);
+      next[k] = v === null ? null : JSON.stringify([...new Set(v)]);
+    }
     const prompts = [];
     if ('prompts' in patch) {
       if (!isObject(patch.prompts)) fail('I prompt dei passi vanno dati come oggetto { passo: testo }.');
@@ -147,7 +169,7 @@ export function createSettings(db, { team, defaults = {} } = {}) {
     }
     tx(() => {
       if (Object.values(next).every(v => v === null)) q.dropAgent.run(id);
-      else q.saveAgent.run(id, next.model, next.system_prompt, next.temperature, next.max_tokens, Date.now());
+      else q.saveAgent.run(id, ...OWN.map(k => next[k]), Date.now());
       for (const [step, text] of prompts) text === null ? q.dropPrompt.run(id, step) : q.savePrompt.run(id, step, text, Date.now());
     });
     return agent(id);

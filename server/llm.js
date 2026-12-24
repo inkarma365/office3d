@@ -65,7 +65,54 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
     return out;
   }
 
+  /** Sends one request, with the cap, the pause, the attempts and the costs. Every call to the model goes through here. */
+  async function request(body, { office, agentId, step }) {
+    const save = (used, assumed) => usage?.record({ office, agentId, step, model: body.model, usage: used, assumed });
+    let answer;
+    for (let attempt = 0; !answer; attempt++) {
+      if (settings.get('agents_paused')) throw new LlmError('Gli agenti sono fermi: li ha fermati l’amministratore con «Ferma tutti».', { code: 'paused' });
+      // The likely highest cost of this attempt is set aside until its real cost is saved. Throws at the cap.
+      const hold = office === null ? null : budget?.reserve(office, body);
+      try {
+        answer = await once(body);
+        // Before the answer is read: an answer that is not usable was paid for too. A cost that could not be saved
+        // stays set aside, so the cap still counts it.
+        if (save(answer.usage, hold?.assumed) !== false) hold?.release();
+      } catch (err) {
+        // A failed attempt costs nothing, with two exceptions: OpenRouter says that the empty answer was paid, or the
+        // answer got lost on its way. Then the model may have written all of it: it counts for its likely highest cost.
+        const billed = priceOf(err.usage) > 0 || err.maybePaid;
+        if (!billed || save(err.usage, hold?.assumed) !== false) hold?.release();
+        if (!err.retryable || attempt >= retryDelays.length) throw err;
+      } finally { if (office !== null) budget?.look(office); }
+      if (!answer) await sleep(retryDelays[attempt]);
+    }
+    return answer.msg;
+  }
+
+  // Anthropic's models read a long system prompt from the cache only where it is marked; the others do it on their own.
+  const systemMessage = (model, text) => ({ role: 'system', content: model.startsWith('anthropic/') ? [{ type: 'text', text, cache_control: { type: 'ephemeral' } }] : text });
+
   return {
+    /**
+     * One step of an agent at work (server/harness/engine.js): the conversation as it is, with tools.
+     * -> { message } ready to be saved and sent back. What a model says about its own reasoning goes back to it untouched.
+     */
+    async turn({ agentId, step, office, system, messages, tools = [], toolChoice = 'auto' }) {
+      if (!or.key) throw new LlmError('OpenRouter non è configurato.');
+      const agent = settings.agent(agentId);
+      if (!agent) throw new LlmError(`Agente sconosciuto: ${agentId}`);
+      const body = { model: agent.model, messages: [systemMessage(agent.model, system), ...messages.map(({ nudge, ...m }) => m)], max_tokens: agent.max_tokens, temperature: agent.temperature };
+      if (agent.effort) body.reasoning = { effort: agent.effort };
+      if (tools.length) { body.tools = tools; body.tool_choice = toolChoice; }
+      const msg = await request(body, { office, agentId, step });
+      const message = { role: 'assistant', content: typeof msg.content === 'string' ? msg.content : '' };
+      const calls = (Array.isArray(msg.tool_calls) ? msg.tool_calls : []).filter(c => typeof c?.function?.name === 'string')
+        .map((c, i) => ({ id: typeof c.id === 'string' && c.id ? c.id : `call_${i}`, type: 'function', function: { name: c.function.name, arguments: typeof c.function.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function.arguments ?? {}) } }));
+      if (calls.length) message.tool_calls = calls;
+      if (Array.isArray(msg.reasoning_details) && msg.reasoning_details.length) message.reasoning_details = msg.reasoning_details;
+      return { message, model: agent.model };
+    },
     /** `office` is the office that pays for the answer. -> { content, tool_calls? }, and with json: true also `data`, the parsed object. */
     async chat({ agentId, step, office = null, vars = {}, messages, tools, json = false } = {}) {
       if (!or.key) throw new LlmError('OpenRouter non è configurato.');
@@ -78,27 +125,7 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
       if (Array.isArray(tools) && tools.length) { body.tools = tools; body.tool_choice = 'auto'; }
       if (json) body.response_format = { type: 'json_object' };
 
-      const save = (used, assumed) => usage?.record({ office, agentId, step, model: agent.model, usage: used, assumed });
-      let answer;
-      for (let attempt = 0; !answer; attempt++) {
-        if (settings.get('agents_paused')) throw new LlmError('Gli agenti sono fermi: li ha fermati l’amministratore con «Ferma tutti».', { code: 'paused' });
-        // The likely highest cost of this attempt is set aside until its real cost is saved. Throws at the cap.
-        const hold = office === null ? null : budget?.reserve(office, body);
-        try {
-          answer = await once(body);
-          // Before the answer is read: an answer that is not usable was paid for too. A cost that could not be saved
-          // stays set aside, so the cap still counts it.
-          if (save(answer.usage, hold?.assumed) !== false) hold?.release();
-        } catch (err) {
-          // A failed attempt costs nothing, with two exceptions: OpenRouter says that the empty answer was paid, or the
-          // answer got lost on its way. Then the model may have written all of it: it counts for its likely highest cost.
-          const billed = priceOf(err.usage) > 0 || err.maybePaid;
-          if (!billed || save(err.usage, hold?.assumed) !== false) hold?.release();
-          if (!err.retryable || attempt >= retryDelays.length) throw err;
-        } finally { if (office !== null) budget?.look(office); }
-        if (!answer) await sleep(retryDelays[attempt]);
-      }
-      const { msg } = answer;
+      const msg = await request(body, { office, agentId, step });
       const out = { content: typeof msg.content === 'string' ? msg.content : '' };
       if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) out.tool_calls = msg.tool_calls;
       if (json) out.data = readJsonAnswer(out.content);

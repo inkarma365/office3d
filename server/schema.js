@@ -477,7 +477,123 @@ const STEP_11 = `
   ALTER TABLE meetings ADD COLUMN legal TEXT CHECK (legal IS NULL OR json_valid(legal));
 `;
 
-const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7), db => db.exec(STEP_8), db => db.exec(STEP_9), db => db.exec(STEP_10), db => db.exec(STEP_11)];
+// Step 12: the engine of the agents (server/harness/). A run is one agent with one goal; run_events is its whole story, only
+// ever added to; run_waits holds the calls that will be answered later. Then what the agents make together: messages, notes,
+// tasks and drafts. The agents get their own tools, skills and number of steps (NULL: all, the default).
+const STEP_12 = `
+  ALTER TABLE agents ADD COLUMN tools TEXT CHECK (tools IS NULL OR json_type(tools) = 'array');
+  ALTER TABLE agents ADD COLUMN skills TEXT CHECK (skills IS NULL OR json_type(skills) = 'array');
+  ALTER TABLE agents ADD COLUMN max_steps INTEGER CHECK (max_steps IS NULL OR (${int('max_steps')} AND max_steps BETWEEN 2 AND 40));
+  ALTER TABLE agents ADD COLUMN effort TEXT CHECK (effort IS NULL OR effort IN ('low', 'medium', 'high'));
+  CREATE TABLE skills (                                    -- only what the admin wrote or changed: the others are files in server/skills/
+    id TEXT PRIMARY KEY CHECK (${agentId('id')}),
+    title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 80),
+    use_when TEXT NOT NULL CHECK (length(use_when) BETWEEN 1 AND 400),
+    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 12000),
+    updated_at INTEGER NOT NULL
+  );
+
+  CREATE TABLE runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    agent_id TEXT NOT NULL CHECK (${agentId('agent_id')}),
+    kind TEXT NOT NULL CHECK (${oneWord('kind', 30)}),
+    parent_id INTEGER REFERENCES runs(id),
+    key TEXT UNIQUE CHECK (key IS NULL OR length(key) BETWEEN 1 AND 200),        -- starting the same thing twice finds the first
+    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'running', 'waiting', 'done', 'failed', 'cancelled')),
+    steps INTEGER NOT NULL DEFAULT 0 CHECK (${int('steps')} AND steps >= 0),
+    data TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(data)),
+    result TEXT CHECK (result IS NULL OR json_valid(result)),
+    error TEXT CHECK (error IS NULL OR length(error) <= 2000),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX runs_office ON runs(session_id, id);
+  CREATE INDEX runs_open ON runs(status) WHERE status IN ('queued', 'running', 'waiting');
+  CREATE TABLE run_events (
+    run_id INTEGER NOT NULL REFERENCES runs(id),
+    seq INTEGER NOT NULL CHECK (${int('seq')} AND seq >= 1),
+    at INTEGER NOT NULL,
+    type TEXT NOT NULL CHECK (type IN ('message', 'system', 'note')),
+    data TEXT NOT NULL CHECK (json_valid(data)),
+    PRIMARY KEY (run_id, seq)
+  ) WITHOUT ROWID;
+  CREATE TABLE run_waits (
+    run_id INTEGER NOT NULL REFERENCES runs(id),
+    call_id TEXT NOT NULL,
+    key TEXT NOT NULL CHECK (length(key) BETWEEN 1 AND 200),
+    PRIMARY KEY (run_id, call_id)
+  ) WITHOUT ROWID;
+  CREATE INDEX run_waits_key ON run_waits(key);
+
+  CREATE TABLE agent_messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    from_id TEXT NOT NULL CHECK (${agentId('from_id')}),
+    to_id TEXT CHECK (to_id IS NULL OR (${agentId('to_id')})),                   -- NULL: for the whole team
+    kind TEXT NOT NULL CHECK (kind IN ('domanda', 'risposta', 'nota')),
+    text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 4000),
+    public TEXT CHECK (public IS NULL OR length(public) BETWEEN 1 AND 300),      -- the sentence the client may read; NULL: none
+    reply_to INTEGER REFERENCES agent_messages(id),
+    run_id INTEGER REFERENCES runs(id),
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX agent_messages_office ON agent_messages(session_id, id);
+  CREATE TABLE project_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    agent_id TEXT NOT NULL CHECK (${agentId('agent_id')}),
+    text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 1000),
+    source TEXT CHECK (source IS NULL OR length(source) <= 200),
+    certain INTEGER NOT NULL DEFAULT 0 CHECK (certain IN (0, 1)),                -- 0: the agent supposes it
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX project_notes_office ON project_notes(session_id, id);
+
+  CREATE TABLE tasks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    n INTEGER NOT NULL CHECK (${int('n')} AND n >= 1),
+    title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+    owner_id TEXT NOT NULL CHECK (${agentId('owner_id')}),
+    goal TEXT NOT NULL CHECK (length(goal) BETWEEN 1 AND 2000),
+    done_when TEXT NOT NULL CHECK (length(done_when) BETWEEN 1 AND 1000),        -- agreed before the work starts; the check reads it
+    hours INTEGER NOT NULL DEFAULT 0 CHECK (${int('hours')} AND hours BETWEEN 0 AND 2000),
+    after TEXT NOT NULL DEFAULT '[]' CHECK (json_type(after) = 'array'),         -- the n of the tasks that must be done before
+    status TEXT NOT NULL DEFAULT 'todo' CHECK (status IN ('todo', 'doing', 'check', 'admin', 'client', 'done', 'stuck')),
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    UNIQUE (session_id, n)
+  );
+  CREATE TABLE drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id INTEGER NOT NULL REFERENCES tasks(id),
+    version INTEGER NOT NULL CHECK (${int('version')} AND version >= 1),
+    kind TEXT NOT NULL CHECK (kind IN ('testo', 'pagina')),                      -- 'pagina': HTML, shown only in a closed frame
+    title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 200),
+    summary TEXT NOT NULL CHECK (length(summary) BETWEEN 1 AND 600),             -- what the client reads beside it
+    body TEXT NOT NULL CHECK (length(body) BETWEEN 1 AND 100000),
+    status TEXT NOT NULL DEFAULT 'check' CHECK (status IN ('check', 'admin', 'client', 'approved', 'changes', 'superseded')),
+    review TEXT CHECK (review IS NULL OR json_valid(review)),
+    created_at INTEGER NOT NULL,
+    sent_at INTEGER,
+    decided_at INTEGER,
+    UNIQUE (task_id, version)
+  );
+  CREATE TABLE draft_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    draft_id INTEGER NOT NULL REFERENCES drafts(id),
+    author TEXT NOT NULL CHECK (author IN ('client', 'admin')),
+    x REAL CHECK (x IS NULL OR x BETWEEN 0 AND 1),                               -- the point on the preview, as a part of its width and height
+    y REAL CHECK (y IS NULL OR y BETWEEN 0 AND 1),
+    text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 2000),
+    created_at INTEGER NOT NULL,
+    CHECK ((x IS NULL) = (y IS NULL))
+  );
+  CREATE INDEX draft_comments_draft ON draft_comments(draft_id, id);
+`;
+
+const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7), db => db.exec(STEP_8), db => db.exec(STEP_9), db => db.exec(STEP_10), db => db.exec(STEP_11), db => db.exec(STEP_12)];
 export const SCHEMA_VERSION = STEPS.length;
 
 /** Brings the database to SCHEMA_VERSION. Each step and its version number commit together, or not at all. */

@@ -84,8 +84,8 @@ test('every wrong value is refused in Italian, and a refused change saves nothin
 const COSTS = { cap_before_deposit_cents: 50, cap_total_cents: 300, agents_paused: false };
 test('office settings: defaults, checks before any write, and the database keeps JSON', () => {
   const { db, s } = fresh();
-  assert.deepEqual(s.all(), { quote_auto_send: false, price_list: '', agency_details: '', services: DEFAULT_SERVICES, vat_percent: 22, meetings_per_day: 30, ...COSTS });
-  assert.deepEqual(s.setMany({ quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', vat_percent: 10 }), { quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', agency_details: '', services: DEFAULT_SERVICES, vat_percent: 10, meetings_per_day: 30, ...COSTS });
+  assert.deepEqual(s.all(), { quote_auto_send: false, price_list: '', house_rules: '', agency_details: '', services: DEFAULT_SERVICES, vat_percent: 22, meetings_per_day: 30, ...COSTS });
+  assert.deepEqual(s.setMany({ quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', vat_percent: 10 }), { quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', house_rules: '', agency_details: '', services: DEFAULT_SERVICES, vat_percent: 10, meetings_per_day: 30, ...COSTS });
   assert.equal(s.set('meetings_per_day', 5), 5);
   refused(() => s.setMany({ vat_percent: 4, meetings_per_day: -1 }), /riunioni/);
   assert.equal(s.get('vat_percent'), 10, 'nothing of a refused change is saved');
