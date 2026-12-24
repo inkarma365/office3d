@@ -123,3 +123,79 @@ test('the admin sees the cost of the models, and a warning when the hours of the
   await page.getByRole('tab', { name: 'Impostazioni' }).click();
   await expect(page.locator('#st-cost')).toHaveText('Nessuna risposta');
 });
+
+/** The documents of one office, answered here like the server does: `docs` is what the admin's calls change. */
+async function docRoutes(page, id, docs, over = {}) {
+  const calls = [], view = () => detail(id, { quotes: [], work: { status: 'running', error: null }, documents: docs.map(({ body, ...d }) => d), ...over });
+  await page.route(/\/api\/admin\/sessions\/[^/]+$/, r => r.fulfill({ json: view() }));
+  await page.route(/\/api\/admin\/sessions\/[^/]+\/documents\/\d+(\/(save|approve))?$/, r => {
+    const [, n, what] = /documents\/(\d+)(?:\/(\w+))?$/.exec(r.request().url()), d = docs.find(x => x.n === Number(n));
+    if (!what) return r.fulfill({ json: d });
+    const sent = r.request().postDataJSON(); calls.push({ n: d.n, what, sent });
+    Object.assign(d, sent, what === 'approve' ? { status: 'approved', approved_at: 1796000500000 } : {});
+    return r.fulfill({ json: view() });
+  });
+  return calls;
+}
+const doc = (n, title, over = {}) => ({ n, title, body: `Testo di ${title}`, member: { id: 'marta', name: 'Marta' }, status: 'draft', at: 1796000000000, approved_at: null, ...over });
+
+test('a draft document is corrected, saved without approving and then approved; approved ones are apart and read only', async ({ page, office }) => {
+  const o = await office.newOffice();
+  const docs = [doc(1, 'Piano grafico'), doc(2, 'Mappa del sito'), doc(3, 'Testi', { status: 'approved', approved_at: 1796000100000 })];
+  const calls = await docRoutes(page, o.id, docs);
+  await login(page, office);
+  await page.locator('.a-item').first().click();
+  const drafts = page.locator('#a-docs-drafts'), approved = page.locator('#a-docs-approved'), title = page.getByLabel('Titolo'), body = page.getByLabel('Testo', { exact: true });
+  await expect(drafts).toContainText('Da approvare (2)');
+  await expect(drafts.locator('.chip')).toHaveText(['Piano grafico — Marta', 'Mappa del sito — Marta']);
+  await expect(approved.locator('.chip')).toHaveText(['Testi — Marta']);
+  // An approved document can only be read.
+  await approved.locator('.chip').click();
+  await expect(page.locator('#a-doc-open')).toContainText('non si può più cambiare');
+  await expect(page.locator('#a-doc-open .a-doc')).toHaveText('Testo di Testi');
+  await expect(title).toHaveCount(0);
+  // A draft: what is typed survives a refresh of the page's data, and opening another one asks first.
+  await drafts.locator('.chip').first().click();
+  await expect(body).toHaveValue('Testo di Piano grafico');
+  await title.fill('Piano grafico corretto'); await body.fill('Prima riga\nSeconda riga');
+  await Promise.all([page.waitForResponse(/\/api\/admin\/sessions\/[^/]+$/), page.locator('#a-reload').click()]);
+  await expect(body).toHaveValue('Prima riga\nSeconda riga');
+  await drafts.locator('.chip').nth(1).click();
+  await expect(page.locator('#a-dlg')).toContainText('senza salvare');
+  await page.locator('#a-dlg-no').click();
+  await page.getByRole('button', { name: 'Salva senza approvare' }).click();
+  await expect(page.locator('#a-msg')).toContainText('Il cliente non lo vede ancora');
+  await expect(drafts.locator('.chip').first()).toHaveText('Piano grafico corretto — Marta');
+  // Approving sends what is on the screen, after a confirmation.
+  await body.fill('Testo finale');
+  await page.getByRole('button', { name: 'Approva e mostra al cliente' }).click();
+  await expect(page.locator('#a-dlg')).toContainText('compare nell’ufficio del cliente');
+  await page.locator('#a-dlg-yes').click();
+  await expect(page.locator('#a-msg')).toContainText('ora il cliente lo vede');
+  await expect(drafts).toContainText('Da approvare (1)');
+  await expect(approved.locator('.chip')).toHaveText(['Piano grafico corretto — Marta', 'Testi — Marta']);
+  await expect(title).toHaveCount(0);
+  expect(calls).toEqual([{ n: 1, what: 'save', sent: { title: 'Piano grafico corretto', body: 'Prima riga\nSeconda riga' } },
+    { n: 1, what: 'approve', sent: { title: 'Piano grafico corretto', body: 'Testo finale' } }]);
+});
+
+test('marking the work as delivered warns first when documents still wait for approval', async ({ page, office }) => {
+  const o = await office.newOffice(), docs = [doc(1, 'Piano grafico'), doc(2, 'Mappa del sito')], stages = [];
+  await docRoutes(page, o.id, docs, { session: { ...detail(o.id).session, stage: 'working' } });
+  await page.route(/\/api\/admin\/sessions\/[^/]+\/stage$/, r => { stages.push(r.request().postDataJSON()); r.fulfill({ json: { ok: true } }); });
+  await login(page, office);
+  await page.locator('.a-item').first().click();
+  await page.locator('#a-stage-sel').selectOption('done');
+  await page.getByRole('button', { name: 'Cambia fase' }).click();
+  await expect(page.locator('#a-dlg')).toContainText('2 documenti aspettano ancora la tua approvazione');
+  await expect(page.locator('#a-dlg')).toContainText('mail per pagare il saldo');
+  await page.locator('#a-dlg-no').click();
+  expect(stages).toEqual([]);
+  // Approved meanwhile, for example from another window: the count is fresh, so the usual question comes back.
+  docs.forEach(d => { d.status = 'approved'; d.approved_at = 1; });
+  await page.getByRole('button', { name: 'Cambia fase' }).click();
+  await expect(page.locator('#a-dlg')).toContainText('Cambiare la fase?');
+  await expect(page.locator('#a-dlg')).not.toContainText('approvazione');
+  await page.locator('#a-dlg-yes').click();
+  await expect.poll(() => stages).toEqual([{ stage: 'done' }]);
+});

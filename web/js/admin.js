@@ -103,10 +103,10 @@
   }
   const btn = (label, onclick, cls = '', extra = {}) => el('button', { type: 'button', class: 'btn ' + cls, onclick, text: label, ...extra });
 
-  const state = { tab: 'offices', office: null, view: null, quoteDirty: false, agentsLoaded: false, settingsLoaded: false, secret: null };
+  const state = { tab: 'offices', office: null, view: null, quoteDirty: false, docDirty: false, agentsLoaded: false, settingsLoaded: false, secret: null };
   const dirtyAgents = new Set();
   window.addEventListener('beforeunload', e => {
-    if (dirtyAgents.size || state.quoteDirty || state.settingsDirty) { e.preventDefault(); e.returnValue = ''; }
+    if (dirtyAgents.size || state.quoteDirty || state.docDirty || state.settingsDirty) { e.preventDefault(); e.returnValue = ''; }
   });
 
   // ---------- login ----------
@@ -129,11 +129,11 @@
     } catch (ex) { err.textContent = ex.message; }
   });
   $('a-logout').addEventListener('click', async () => {
-    if (dirtyAgents.size || state.quoteDirty || state.settingsDirty) {
+    if (dirtyAgents.size || state.quoteDirty || state.docDirty || state.settingsDirty) {
       if (!await ask('Uscire senza salvare?', 'Ci sono modifiche non salvate. Se esci, si perdono.', 'Esci')) return;
     }
     try { await api('POST', '/logout', {}); } catch { /* leaving anyway */ }
-    dirtyAgents.clear(); state.quoteDirty = false; state.settingsDirty = false;
+    dirtyAgents.clear(); state.quoteDirty = false; state.docDirty = false; state.settingsDirty = false;
     state.agentsLoaded = false; state.settingsLoaded = false;
     showLogin();
   });
@@ -170,8 +170,12 @@
   }
 
   async function openOffice(id) {
-    if (state.quoteDirty && id !== state.office && !await ask('Cambiare ufficio?', 'Hai modificato il preventivo e non l’hai salvato. Se cambi ufficio, le modifiche si perdono.', 'Cambia')) return;
-    state.quoteDirty = false; state.secret = null;
+    if (state.quoteDirty || state.docDirty) {
+      if (id === state.office) { $('a-offices').classList.add('open'); return; }   // back to the same office: what was typed is still there
+      const what = !state.docDirty ? 'il preventivo' : !state.quoteDirty ? 'un documento' : 'il preventivo e un documento';
+      if (!await ask('Cambiare ufficio?', `Hai modificato ${what} senza salvare. Se cambi ufficio, le modifiche si perdono.`, 'Cambia')) return;
+    }
+    state.quoteDirty = false; state.docDirty = false; state.secret = null;
     state.office = id;
     for (const b of document.querySelectorAll('.a-item')) b.setAttribute('aria-current', String(b.dataset.id === id));
     $('a-offices').classList.add('open');
@@ -199,11 +203,15 @@
     const box = $('a-detail');
     const keepQuote = quiet && state.quoteDirty && box.querySelector('#a-quote');
     const quoteNode = keepQuote ? box.querySelector('#a-quote') : null;
+    // The document being read or corrected stays open, with the cursor where it was: the page refreshes by itself.
+    const openDoc = box.querySelector('#a-doc-open'), keepDoc = openDoc && openDoc.dataset.office === sessionOf(v).id ? openDoc : null;
+    const focused = document.activeElement, top = focused ? focused.scrollTop : 0;
     const blocks = [
       headBlock(v), requestBlock(v), meetingBlock(v),
-      quoteNode || quoteBlock(v), questionsBlock(v), paymentsBlock(v), documentsBlock(v),
+      quoteNode || quoteBlock(v), questionsBlock(v), paymentsBlock(v), documentsBlock(v, keepDoc),
     ];
     put(box, el('div', { class: 'a-stack' }, blocks));
+    if (focused && focused !== document.activeElement && box.contains(focused)) { focused.focus({ preventScroll: true }); focused.scrollTop = top; }
   }
 
   function sessionOf(v) { return v.session || {}; }
@@ -236,7 +244,12 @@
   async function changeStage(id, stage, current) {
     if (stage === current) return say('La fase è già questa.');
     const mails = ['done'].includes(stage) ? '\nIl cliente riceve una mail per pagare il saldo, se non l’ha già ricevuta.' : '';
-    if (!await ask('Cambiare la fase?', `Da «${stageName(current)}» a «${stageName(stage)}».${mails}`)) return;
+    // Delivered with drafts left: the client would be asked for the balance without having seen them. Counted on fresh data.
+    const drafts = stage === 'done' || stage === 'settled' ? ((await api('GET', '/sessions/' + encodeURIComponent(id))).documents || []).filter(isDraft).length : 0;
+    if (drafts) {
+      const text = drafts === 1 ? 'Un documento aspetta ancora la tua approvazione: il cliente non lo vede.' : `${drafts} documenti aspettano ancora la tua approvazione: il cliente non li vede.`;
+      if (!await ask('Ci sono documenti da approvare', `Attenzione. ${text}\nDa «${stageName(current)}» a «${stageName(stage)}».${mails}`, 'Cambia fase lo stesso')) return;
+    } else if (!await ask('Cambiare la fase?', `Da «${stageName(current)}» a «${stageName(stage)}».${mails}`)) return;
     await api('POST', `/sessions/${encodeURIComponent(id)}/stage`, { stage });
     say('Fase cambiata.');
     await loadOffice(id, { quiet: true }); loadList();
@@ -450,16 +463,62 @@
         paid('deposit') && !paid('balance') ? mark('balance', 'Segna saldo ricevuto', 'il saldo') : null));
   }
 
-  function documentsBlock(v) {
-    const docs = v.documents || [], id = sessionOf(v).id, view = el('div');
-    return el('section', { class: 'a-card' }, el('h3', { text: 'I documenti' }),
-      docs.length ? el('div', { class: 'chips' }, docs.map(d => el('button', {
-        type: 'button', class: 'chip', text: `${d.title}${d.member ? ' — ' + d.member.name : ''}`,
-        onclick: e => run(e.currentTarget, async () => {
-          const doc = await api('GET', `/sessions/${encodeURIComponent(id)}/documents/${encodeURIComponent(d.n)}`);
-          put(view, el('div', { class: 'a-sub' }, el('b', { text: doc.title }), el('div', { class: 'a-doc', text: doc.body || '' })));
-        }),
-      }))) : el('p', { class: 'a-muted', text: 'Nessun documento: arrivano dopo l’acconto.' }), view);
+  // --- the documents: drafts wait for a person, the client sees only the approved ones ---
+  const isDraft = d => d.status === 'draft';
+  const DOC_TITLE_CHARS = 200, DOC_BODY_CHARS = 20000;       // the server refuses more
+  function documentsBlock(v, openDoc) {
+    const docs = v.documents || [], id = sessionOf(v).id, view = openDoc || el('div', { id: 'a-doc-open', 'data-office': id });
+    const chips = list => el('div', { class: 'chips' }, list.map(d => el('button', {
+      type: 'button', class: 'chip', text: `${d.title}${d.member ? ' — ' + d.member.name : ''}`,
+      onclick: e => run(e.currentTarget, () => openDocument(view, id, d.n)),
+    })));
+    const drafts = docs.filter(isDraft), approved = docs.filter(d => !isDraft(d));
+    return el('section', { class: 'a-card', id: 'a-docs' }, el('h3', { text: 'I documenti' }),
+      docs.length ? null : el('p', { class: 'a-muted', text: 'Nessun documento: arrivano dopo l’acconto.' }),
+      drafts.length ? el('div', { class: 'a-stack', id: 'a-docs-drafts' }, el('div', { class: 'a-warn' }, el('b', { text: `Da approvare (${drafts.length})` }),
+        el('p', { class: 'a-note', text: 'Il cliente non li vede finché non li approvi. Aprine uno per leggerlo e correggerlo.' })), chips(drafts)) : null,
+      approved.length ? el('div', { class: drafts.length ? 'a-sub' : '', id: 'a-docs-approved' }, el('b', { text: `Approvati (${approved.length})` }),
+        el('p', { class: 'a-note', text: 'Il cliente li legge nel suo ufficio.' }), chips(approved)) : null,
+      view);
+  }
+  async function openDocument(box, id, n) {
+    if (state.docDirty && !await ask('Aprire un altro documento?', 'Hai modificato il documento aperto senza salvare. Se ne apri un altro, le modifiche si perdono.', 'Apri')) return;
+    box.dataset.want = n;
+    const doc = await api('GET', `/sessions/${encodeURIComponent(id)}/documents/${encodeURIComponent(n)}`);
+    if (box.dataset.want !== String(n)) return;              // another document was opened meanwhile
+    state.docDirty = false;
+    put(box, isDraft(doc) ? documentEditor(doc, id, box) : el('div', { class: 'a-sub' }, el('b', { text: doc.title }),
+      el('p', { class: 'a-note', text: `${doc.approved_at ? `Approvato il ${when(doc.approved_at)}. ` : ''}Il cliente lo vede: non si può più cambiare.` }),
+      el('div', { class: 'a-doc', text: doc.body || '' })));
+  }
+  /** A draft: the title and the text can be corrected. Approving sends what is on the screen, so nothing unseen goes out. */
+  function documentEditor(doc, id, box) {
+    const title = el('input', { class: 'a-in', id: 'doc-title', maxlength: DOC_TITLE_CHARS, value: doc.title || '' });
+    const body = el('textarea', { class: 'a-ta big', id: 'doc-body', maxlength: DOC_BODY_CHARS }); body.value = doc.body || '';
+    let saved = { title: title.value, body: body.value };
+    const now = () => ({ title: title.value, body: body.value });
+    const mark = () => { state.docDirty = title.value !== saved.title || body.value !== saved.body; };
+    const post = (what, sent) => api('POST', `/sessions/${encodeURIComponent(id)}/documents/${encodeURIComponent(doc.n)}/${what}`, sent);
+    const save = async () => {
+      const sent = now(), view = await post('save', sent);
+      saved = sent; if (box.isConnected) mark();             // what was typed while saving is still to save
+      say('Documento salvato. Il cliente non lo vede ancora.');
+      if (state.office === id) { state.view = view; renderOffice(view, true); }
+    };
+    const approve = async () => {
+      if (!await ask('Approvare il documento?', `«${title.value.trim()}» compare nell’ufficio del cliente, con il testo che vedi qui.\nDopo non si può più cambiare.`, 'Approva')) return;
+      const view = await post('approve', now());
+      say('Documento approvato: ora il cliente lo vede.');
+      if (box.isConnected) state.docDirty = false;
+      clear(box);
+      if (state.office === id) { state.view = view; renderOffice(view, true); }
+    };
+    return el('div', { class: 'a-sub', oninput: mark },
+      el('div', { class: 'a-row' }, el('b', { text: doc.member ? `Bozza di ${doc.member.name}` : 'Bozza' }), el('span', { class: 'pill s-waiting', text: 'Da approvare' })),
+      el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'doc-title', text: 'Titolo' }), title),
+      el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'doc-body', text: 'Testo' }), body),
+      el('div', { class: 'a-row a-sub' }, btn('Approva e mostra al cliente', e => run(e.currentTarget, approve), 'primary'),
+        btn('Salva senza approvare', e => run(e.currentTarget, save))));
   }
 
   // =====================================================================================================

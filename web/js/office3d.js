@@ -288,11 +288,14 @@ function o3dQuoteHtml(d) {
 function o3dRestHtml(d) {
   const c = d.canPay || {}, pj = o3d.pj;
   const docs = (d.documents || []).map(x => `<li><button type="button" class="o3d-docbtn" data-doc="${o3dEsc(x.n)}"><b>${o3dEsc(x.title)}</b><span>${o3dEsc(x.member && x.member.name)}</span></button></li>`).join('');
+  // Documents that a person still has to read before the client: only how many, never which.
+  const n = Number(d.documentsWaiting) || 0;
+  const checking = !n ? '' : `<p class="o3d-calm">${n === 1 ? 'Un documento è scritto: una persona lo controlla prima di mostrartelo.' : `${o3dEsc(n)} documenti sono scritti: una persona li controlla prima di mostrarteli.`}</p>`;
   let end = '';
   if (d.stage === 'done' && c.balance) end = c.online ? `<button type="button" class="btn primary o3d-pay" data-pay="balance"${pj.pay.busy ? ' disabled' : ''}>${pj.pay.busy === 'balance' ? 'Ti porto al pagamento…' : 'Paga il saldo'}</button>`
     : '<p class="o3d-calm">Per il saldo ti scriviamo noi, per metterci d’accordo.</p>';
   else if (d.stage === 'settled') end = '<p class="o3d-thanks">Grazie! Il progetto è saldato.</p>';
-  return `${docs ? `<section class="o3d-block"><h3 class="o3d-sec">Documenti</h3><ul class="o3d-docs">${docs}</ul></section>` : ''}
+  return `${docs || checking ? `<section class="o3d-block"><h3 class="o3d-sec">Documenti</h3>${docs ? `<ul class="o3d-docs">${docs}</ul>` : ''}${checking}</section>` : ''}
     ${end ? `<section class="o3d-block">${end}${d.stage === 'done' && pj.pay.error ? `<p class="o3d-err" role="alert">${o3dEsc(pj.pay.error)}</p>` : ''}</section>` : ''}`;
 }
 // Built only when the data or a local state changes. The question being typed survives it.
