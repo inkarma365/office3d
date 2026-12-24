@@ -52,7 +52,7 @@ test('the lobby shows only what a visitor needs, and says that the work is an ex
   })).toEqual({ lines: true, bell: false });
   // A client's office and the demo keep every tool.
   await page.goto((await office.newOffice()).url);
-  await expect.poll(() => robotNames(page), { timeout: 30_000 }).toHaveLength(8);
+  await expect.poll(() => robotNames(page), { timeout: 30_000 }).toHaveLength(9);
   await expect(page.locator('#panel .tabs [role=tab]:visible')).toHaveText(['Progetto', /Squadra/, 'Diario', 'Personalizza', 'Spazi']);
   for (const kept of ['#stats', '#view-plan', '#wall-btn']) await expect(page.locator(kept)).toBeVisible();
   await expect(page.locator('.o3d-example')).toBeHidden();
