@@ -192,7 +192,7 @@ function refreshFloorVisuals() {
 }
 function goToFloor(i) {
   const f = floors[i]; if (!f) return;
-  flight = null;
+  flight = null; aimY = 0;
   if (unseenOf(f).size) { unseenOf(f).clear(); uiDirty = true; }
   if (f !== curFloor) {
     curFloor = f; yOffTarget = -f.i * FLOOR_H; rebuildTower(); refreshFloorVisuals();

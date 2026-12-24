@@ -429,7 +429,7 @@ function hexA(hex, alpha) { const n = parseInt(hex.slice(1), 16); return `rgba($
 function drawFace(a) {
   if (a.animalEyes) { drawAnimalFace(a); return; }
   const x = a.faceCtx, W = 256, H = 200, L = a.look, t = a.animT;
-  const st = a.faceErrorUntil > t ? 'error' : a.state, col = FACE_COLORS[st], glow = st === 'error' ? '#E5534B' : STATUS[st].hex;
+  const st = a.faceErrorUntil > t ? 'error' : a.state, dozing = st === 'idle' && !a.awake, col = FACE_COLORS[st === 'idle' && !dozing ? 'done' : st], glow = st === 'error' ? '#E5534B' : STATUS[st].hex;
   x.fillStyle = '#0C1216'; x.fillRect(0, 0, W, H);
   const g = x.createRadialGradient(W / 2, H / 2, 30, W / 2, H / 2, 170); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, hexA(glow, st === 'waiting' ? .28 + .14 * Math.sin(t * 6) : .2));
   x.fillStyle = g; x.fillRect(0, 0, W, H);
@@ -440,7 +440,7 @@ function drawFace(a) {
   if (st === 'thinking') look = { x: 12, y: -16 };
   if (st === 'working') { open = .55; look = { x: Math.sin(t * 1.6) * 12, y: 4 }; }
   if (st === 'waiting') open = 1.25;
-  if (st === 'idle') { open = .32 + .06 * Math.sin(t * .8); look.y = 6; }
+  if (dozing) { open = .32 + .06 * Math.sin(t * .8); look.y = 6; }
   if (st === 'error') { open = .85; look = { x: -4, y: 2 }; }
   if (lost) { look = { x: -12, y: -8 }; open = .9; }
   if (a.blink > 0 && !happy) open = .08;
@@ -465,11 +465,12 @@ function drawFace(a) {
   else if (st === 'error') { x.beginPath(); x.arc(mx, my + 10, 16, Math.PI * 1.2, Math.PI * 1.8); x.stroke(); }
   else if (st === 'waiting') { x.beginPath(); x.ellipse(mx, my, 8, 10, 0, 0, 7); x.stroke(); }
   else if (st === 'thinking') { x.beginPath(); x.moveTo(mx - 6, my); x.lineTo(mx + 10, my - 3); x.stroke(); }
+  else if (st === 'idle' && a.awake) { x.beginPath(); x.arc(mx, my - 10, 16, Math.PI * .15, Math.PI * .85); x.stroke(); }   // awake and free: a small smile
   else if (st === 'idle') { x.beginPath(); x.moveTo(mx - 8, my); x.lineTo(mx + 8, my); x.stroke(); }
   if (lost) { x.fillStyle = LOST; x.globalAlpha = .75 + .25 * Math.sin(t * 5); x.font = '700 60px "Bricolage Grotesque", sans-serif'; x.textAlign = 'center'; x.fillText('?', 214, 86); x.textAlign = 'left'; x.globalAlpha = 1; x.fillStyle = col; }
   else if (st === 'thinking') { for (let k = 0; k < 3; k++) { x.globalAlpha = (Math.floor(t * 3) % 3) === k ? 1 : .35; x.beginPath(); x.arc(196 + k * 16, 42, 6, 0, 7); x.fill(); } x.globalAlpha = 1; }
   if (st === 'waiting') { x.globalAlpha = .7 + .3 * Math.sin(t * 8); x.font = '700 64px "Bricolage Grotesque", sans-serif'; x.textAlign = 'center'; x.fillText('!', 214, 88); x.textAlign = 'left'; x.globalAlpha = 1; }
-  if (st === 'idle') { x.font = '700 22px "IBM Plex Sans", sans-serif'; ['z', 'Z'].forEach((z, k) => { const u = (t * .35 + k * .5) % 1; x.globalAlpha = Math.sin(u * Math.PI); x.fillText(z, 190 + k * 16 + u * 10, 70 - u * 40); }); x.globalAlpha = 1; }
+  if (dozing) { x.font = '700 22px "IBM Plex Sans", sans-serif'; ['z', 'Z'].forEach((z, k) => { const u = (t * .35 + k * .5) % 1; x.globalAlpha = Math.sin(u * Math.PI); x.fillText(z, 190 + k * 16 + u * 10, 70 - u * 40); }); x.globalAlpha = 1; }
   if (st === 'error') { x.fillStyle = '#8FD3FF'; x.beginPath(); const sy = 40 + ((t * 30) % 30); x.moveTo(206, sy); x.quadraticCurveTo(216, sy + 16, 206, sy + 20); x.quadraticCurveTo(196, sy + 16, 206, sy); x.fill(); }
   if (st === 'working') { x.fillStyle = hexA(col, .55); for (let k = 0; k < 3; k++) { const w = 20 + ((k * 37 + Math.floor(t * 4) * 13) % 40); x.fillRect(40, 160 + k * 9, w, 4); } }
   a.faceTex.needsUpdate = true;
@@ -480,7 +481,7 @@ function drawFace(a) {
 let faceRig = null;
 const faceCache = new Map();
 function faceShot(a, mood = 'done') {
-  if (!a || !a.head || a.gone) return '';
+  if (!a || !a.head || a.gone || NO_3D) return '';
   const id = `${a.id}|${mood}`, key = `${uiPrefs.crew}|${a.color}|${JSON.stringify(a.look)}`, hit = faceCache.get(id);
   if (hit && hit.key === key) return hit.url;
   try {

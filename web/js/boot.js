@@ -83,7 +83,7 @@ function step(dt) {
     lift.lamp.color.set(want ? '#59CD90' : '#2A3238'); }
   screenT += dt; if (screensDirty || screenT > .5) { drawScreens(screensDirty); screensDirty = false; screenT = 0; }
   let n = 0; for (const a of agents) if (a.labelDirty && a.g.visible && n < 4) { drawLabel(a); n++; }   // a hidden robot redraws its tag when it comes back (see animateLook)
-  if (!renderer.xr.isPresenting) { keyPan(dt); updateCam(dt); updateShell(); }
+  if (!renderer.xr.isPresenting) { keyPan(dt); ninaTick(dt); updateCam(dt); updateShell(); }
   else vrStep();
   cityTiles.tick();   // only reads the camera; the level of detail changes after it moved TILE_RECHECK_M
   uiT += dt;

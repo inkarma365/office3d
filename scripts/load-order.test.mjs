@@ -78,6 +78,7 @@ test('office3d.js comes after ui.js and watchdogs.js, skyline-tiles.js after the
   const skylines = pageOrder.filter(f => /^js\/skyline-(?!tiles)/.test(f));
   assert.ok(skylines.every(f => at('js/skyline-tiles.js') > at(f)), 'skyline-tiles.js uses the Milan and city helpers: load it after every skyline-*.js');
   assert.ok(at('js/office3d.js') > at('js/watchdogs.js'), 'office3d.js replaces chime from watchdogs.js: load it after');
+  assert.ok(at('js/nina.js') > at('js/office3d.js'), 'nina.js uses the lobby and its chat: load it after office3d.js');
   assert.ok(at('js/catalog.js') > at('js/office3d.js'), 'catalog.js uses the lobby (O3D_MODE) and the creator portraits: load it after office3d.js');
   assert.equal(pageOrder.at(-1), 'js/boot.js', 'boot.js starts the app and must be the last script');
   const others = pageOrder.filter(f => f !== 'js/auth.js' && f !== 'js/core.js');

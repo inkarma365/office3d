@@ -48,6 +48,9 @@ test('a click on a building in the city opens its card only when it is in the ca
   await page.goto(office.url + '/');
   await page.waitForFunction(() => typeof cityKey !== 'undefined' && cityKey === 'milan', null, { timeout: 150_000, polling: 250 });
   await page.evaluate(() => cityTiles.loaded());
+  // The visitor starts in front of Nina: the city around the office is in view from the usual place.
+  await page.getByRole('button', { name: 'Guarda l’ufficio' }).press('Enter', { timeout: 60_000 });
+  await page.waitForFunction(() => !ninaUi.fly, null, { timeout: 30_000 });
   await page.waitForFunction(() => Math.abs(cam.radius - goal.radius) < .01 && Math.abs(cam.phi - goal.phi) < .001, null, { timeout: 30_000 });
   // A screen point on the listed building and one on another building, both with nothing in front of the canvas.
   const at = await page.evaluate(want => {

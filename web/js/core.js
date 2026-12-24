@@ -96,12 +96,24 @@ const PREFS = { anywhere:'Ovunque', desk:'La sua scrivania', lounge:'Prima il sa
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 900);
 const rig = new THREE.Group(); rig.add(camera); scene.add(rig);
-const renderer = new THREE.WebGLRenderer({ antialias: true });
+// A browser without WebGL can still open the office: Nina's chat, the services and a client's project need no 3D. This
+// stand-in draws nothing and keeps the loop slow, so timers and panels go on as usual.
+function flatRenderer() {
+  let loop = 0;
+  return { flat: true, domElement: document.createElement('canvas'), shadowMap: {}, capabilities: { getMaxAnisotropy: () => 1 },
+    xr: { enabled: false, isPresenting: false, getSession: () => null, setSession: async () => {}, setReferenceSpaceType() {}, getController: () => new THREE.Group() },
+    setPixelRatio() {}, setSize() {}, render() {}, getContext: () => null,
+    setAnimationLoop(f) { clearInterval(loop); loop = f ? setInterval(f, 200) : 0; } };
+}
+const renderer = (() => { try { return new THREE.WebGLRenderer({ antialias: true }); } catch (_) { return flatRenderer(); } })();
+const NO_3D = !!renderer.flat;
 renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
 renderer.outputColorSpace = THREE.LinearSRGBColorSpace;     // the r128 output: colours are not converted (see js/three-global.js)
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;                // soft since r182, which removed PCFSoftShadowMap
 stage.appendChild(renderer.domElement);
+if (NO_3D) document.documentElement.classList.add('flat');
+if (NO_3D) stage.insertAdjacentHTML('beforeend', '<p class="fail no-3d">Questo dispositivo non riesce a mostrare l’ufficio in 3D. Tutto il resto funziona.</p>');
 const canvas = renderer.domElement;
 
 /* three r155 removed the old light units the office was lit with. Two steps keep the r128 look:

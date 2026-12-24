@@ -1,9 +1,9 @@
 /* ---------- Office3D: the lobby with Nina, and a client's own office ---------- */
-// At / the team works in the Milan office while Nina, at reception, chats with the visitor in the side panel. When she
+// At / the team works in the Milan office while Nina, at reception, chats with the visitor in a speech bubble next to her (nina.js). When she
 // has what the squad needs, the server opens the client's own office (/s/<id>) and mails them its link.
 // In a client's office the side panel's first tab shows their project, and the war-room whiteboard shows the brief.
 const O3D_CITY = Object.hasOwn(CITIES, 'milan') ? 'milan' : 'generic';
-const o3d = { team: null, brief: null, chatId: null, busy: false, done: false, muted: false, lobbySeq: 0,
+const o3d = { team: null, brief: null, chatId: null, busy: false, done: false, muted: false, hush: false, lobbySeq: 0,
   // The client's project (see /api/s/<id>/project) and the small states of its page.
   pj: { init: false, data: null, raw: '', last: 0, timer: 0, loading: false, again: false, q: { text: '', busy: false, error: '', asked: '' }, a: { text: {}, busy: false, error: '' }, pay: { busy: '', error: '' } } };
 const O3D_STAGES = { brief: 'Richiesta ricevuta', meeting: 'La squadra è in riunione', quote_draft: 'Preventivo in preparazione', quote: 'Preventivo pronto',
@@ -11,7 +11,7 @@ const O3D_STAGES = { brief: 'Richiesta ricevuta', meeting: 'La squadra è in riu
 
 // The lobby's ambient work shouldn't ring or pop toasts: only Nina and the visitor matter there.
 { const realToast = toast, realChime = chime;
-  toast = (...args) => o3d.muted ? null : realToast(...args);
+  toast = (...args) => o3d.muted || o3d.hush ? null : realToast(...args);
   chime = (...args) => o3d.muted ? null : realChime(...args); }
 
 const o3dEsc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -33,8 +33,8 @@ function o3dSetup() {
   document.body.classList.add('o3d', 'o3d-' + O3D_MODE);
   const tab = $('#panel .tabs [data-tab="o3d"]');
   if (!tab) return;
-  tab.textContent = O3D_MODE === 'lobby' ? 'Nina' : 'Progetto';
-  // A first-time visitor needs Nina, the team, the spaces and the view, not the tools for following work: no diary, and
+  tab.textContent = O3D_MODE === 'lobby' ? 'Servizi' : 'Progetto';
+  // A first-time visitor needs the services, the team, the spaces and the view, not the tools for following work: no diary, and
   // of Personalizza only the light and the city (.lobby-hide in office.css hides the rest). `hidden` also keeps the
   // arrow keys off that tab.
   if (O3D_MODE === 'lobby') {
@@ -54,8 +54,8 @@ function o3dSession(m, status, activity, extra = {}) {
 // A local event, shaped like the ones the server sends, so the lobby uses the same choreography as a live office.
 function o3dLocal(m, type, status, activity, extra = {}) {
   const e = { type, sessionId: m.id, at: Date.now(), agentId: null, agentType: null, ...extra, session: o3dSession(m, status, activity) };
-  o3d.muted = m.id !== 'nina';
-  try { onLiveEvent(e, false); } finally { o3d.muted = false; }
+  o3d.muted = m.id !== 'nina'; o3d.hush = !o3d.muted;                // Nina's answer shows in her bubble or on its pill: no toast says it again
+  try { onLiveEvent(e, false); } finally { o3d.muted = o3d.hush = false; }
 }
 
 // What the team does in the lobby while nobody's project is on. It is a show, and it says so: each task starts with
@@ -74,11 +74,12 @@ const O3D_CHORES = {
 async function o3dStartLobby() {
   live.connected = live.everConnected = true;
   try { o3d.team = await (await fetch('/api/team')).json(); } catch (_) { o3d.team = null; }
-  if (!o3d.team) { $('#mode-line').textContent = 'Ufficio non raggiungibile'; return; }
+  if (!o3d.team) { $('#mode-line').textContent = 'Ufficio non raggiungibile'; ninaOpen(); return; }   // the bubble says what went wrong
   const all = [o3d.team.reception, ...o3d.team.members];
   onSnapshot({ sessions: all.map(m => ({ ...o3dSession(m, 'idle', m.id === 'nina' ? 'Accoglie chi arriva' : 'In pausa caffè'), subagents: [], messages: [] })),
     recent: [], recentMax: 200, now: Date.now(), showCode: true });
   setModeLine(); o3dTeamCard();
+  ninaWelcome(live.byId.get(o3d.team.reception.id));
   // A few teammates are always busy; the rest take breaks around the office.
   const busy = new Set();
   const work = async m => {
@@ -116,20 +117,20 @@ async function o3dServicesLoad() {
   $('#o3d-services').hidden = false;
   $('#o3d-services-list').addEventListener('click', e => {
     const b = e.target.closest('[data-service]'); if (!b) return;
-    const input = $('#o3d-input'); if (input.disabled) return;
-    if (!input.value.trim()) input.value = `Mi interessa: ${b.dataset.service}. `;   // what the visitor was writing stays
-    input.focus();
+    const input = $('#o3d-input'); if (input.disabled) return ninaOpen({ focus: true });
+    ninaTalk(input.value.trim() ? input.value : `Mi interessa: ${b.dataset.service}. `);   // what the visitor was writing stays
   });
 }
 
 /* ---------- Nina's chat ---------- */
 function o3dChatSetup() {
   const form = $('#o3d-form'), input = $('#o3d-input');
+  ninaSetup();
   form.addEventListener('submit', e => { e.preventDefault(); o3dSend(); });
   input.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); o3dSend(); } });
   input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(140, input.scrollHeight) + 'px'; });
   // A conversation left open in this tab carries on after a reload.
-  try { const saved = JSON.parse(sessionStorage.getItem('office3d:chat') || 'null'); if (saved && saved.chatId) { o3d.chatId = saved.chatId; o3d.done = !!saved.done; (saved.log || []).forEach(m => o3dBubble(m.role, m.text, m.url, false)); } } catch (_) {}
+  try { const saved = JSON.parse(sessionStorage.getItem('office3d:chat') || 'null'); if (saved && saved.chatId) { o3d.chatId = saved.chatId; o3d.done = !!saved.done; (saved.log || []).forEach(m => { o3dLog.push(m); o3dBubble(m.role, m.text, m.url, false); }); } } catch (_) {}
   fetch('/api/onboarding/info').then(r => r.ok ? r.json() : null).then(d => { if (d) o3dChecks(d.personChecks); }).catch(() => {});
   if (!o3d.chatId) o3dCall({}).then(r => r && o3dBubble('nina', r.reply));
   o3dLock(o3d.done);
@@ -142,14 +143,15 @@ function o3dBubble(role, text, url, save = true) {
   const li = document.createElement('li'); li.className = 'o3d-msg ' + (role === 'nina' ? 'from-nina' : role === 'error' ? 'from-error' : 'from-me');
   li.innerHTML = (role === 'nina' ? o3dRich(text) : `<p>${o3dEsc(text).replace(/\n/g, '<br>')}</p>`) + (url ? `<a class="btn primary o3d-open" href="${o3dEsc(url)}">Apri il tuo ufficio</a>` : '')
     + (role === 'error' ? '<button type="button" class="btn sm" data-human>Parla con una persona</button>' : '');   // Nina cannot answer: a way out
-  li.style.scrollMarginBottom = $('#o3d-form').parentElement.offsetHeight + 'px';   // the foot stays over the chat: stop above it
-  $('#o3d-chat').appendChild(li); li.scrollIntoView({ block: 'end', behavior: reduced ? 'auto' : 'smooth' });
+  if (role === 'nina') li.dataset.text = text;
+  $('#o3d-chat').appendChild(li);
   if (save && role !== 'error') { o3dLog.push({ role, text, url }); o3dKeep(); }
+  ninaRead(role, save);
 }
 function o3dKeep() { try { sessionStorage.setItem('office3d:chat', JSON.stringify({ chatId: o3d.chatId, done: o3d.done, log: o3dLog.slice(-60) })); } catch (_) {} }
 function o3dLock(on) { $('#o3d-input').disabled = on; $('#o3d-send').disabled = on; if (on) $('#o3d-input').placeholder = 'Ci sentiamo via email!'; }
 function o3dTyping(on) {
-  $('#o3d-typing').hidden = !on;
+  $('#o3d-typing').hidden = !on; ninaThinks(on);
   const nina = o3d.team && o3d.team.reception; if (!nina) return;
   if (on) o3dLocal(nina, 'PreToolUse', 'working', 'Prende appunti', { tool: 'Write', summary: 'appunti-cliente.md' });
   else o3dLocal(nina, 'Stop', 'done', 'Ti ha risposto');
@@ -172,7 +174,7 @@ async function o3dSend() {
   if (nina) o3dLocal(nina, 'UserPromptSubmit', 'thinking', 'Ti ascolta', { prompt: text.slice(0, 160) });
   o3dTyping(true);
   const r = await o3dCall({ text });
-  o3dTyping(false); o3d.busy = false;
+  o3d.busy = false; o3dTyping(false);
   o3d.unsent = r ? '' : text;                                        // offered as the message for a person (contact.js)
   if (!r) return;
   o3dBubble('nina', r.reply, r.done ? r.sessionUrl : null);
@@ -181,7 +183,8 @@ async function o3dSend() {
     if (nina) { const a = live.byId.get(nina.id); if (a) a.cheerUntil = performance.now() + 5000; }
     toast({ title: 'Il tuo ufficio è pronto', detail: r.mailed ? 'Ti abbiamo mandato il link via email' : 'Aprilo dal link nella chat' }, 'Apri', () => { location.href = r.sessionUrl; });
   }
-  input.focus();
+  // On a phone the focus brings up the keyboard over the answer: only for someone who is typing.
+  if (ninaUi.open && (!isMobile() || document.activeElement === input)) input.focus({ preventScroll: true });
 }
 
 /* ---------- a client's office ---------- */

@@ -29,7 +29,7 @@ test('the lobby shows only what a visitor needs, and says that the work is an ex
   test.setTimeout(180_000);   // three loads of the building in software WebGL
   await page.goto(office.url + '/');
   await expect.poll(() => robotNames(page), { timeout: 30_000 }).toHaveLength(9);
-  await expect(page.locator('#panel .tabs [role=tab]:visible')).toHaveText(['Nina', /Squadra/, 'Vista', 'Spazi']);
+  await expect(page.locator('#panel .tabs [role=tab]:visible')).toHaveText(['Servizi', /Squadra/, 'Vista', 'Spazi']);   // Nina's chat is in her own bubble (nina.spec.mjs)
   for (const hidden of ['#stats', '#view-plan', '#wall-btn', '#hint kbd']) await expect(page.locator(hidden).first()).toBeHidden();
   await expect(page.locator('.o3d-example')).toBeVisible();
   await expect(page.locator('.o3d-example')).toHaveText('Attività d’esempio');

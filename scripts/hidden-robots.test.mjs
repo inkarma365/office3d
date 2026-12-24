@@ -6,7 +6,7 @@ import { between } from './office-source.mjs';
 // A robot on another floor is not drawn, so only its look may stop: the walk, the arrival and the timers go on.
 const lookCalls = [];
 const context = vm.createContext({
-  performance, Math, lookCalls, curFloor: 'a', roofGroup: { visible: false }, reduced: false, showLabels: true, viewMode: 'floor',
+  performance, Math, lookCalls, curFloor: 'a', roofGroup: { visible: false }, reduced: false, showLabels: true, hideTags: false, viewMode: 'floor',
   renderer: { xr: { isPresenting: false } }, simTime: 0, sceneT: { screenOff: '#000' }, STATUS: { waiting: { hex: '#fa0' } },
   COFFEE_MS: 1000, SKID: 3, SPRINT: 2, lerpAngle: (x, y, k) => x + (y - x) * k, yawOf: () => 0, pathLeft: () => 1, dustBurst() {}, puff() {}, rand: () => 1,
   animateLook: (...args) => lookCalls.push(args),

@@ -1135,7 +1135,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "La lobby",
           "inBreve": "Chi apre la pagina principale entra nella lobby: la squadra lavora e Nina accoglie.",
           "dettagli": [
-            "Nina parla con il visitatore nel pannello a destra.",
+            "Appena la pagina è pronta, la vista si avvicina a Nina e accanto a lei si apre il suo fumetto.",
             "Gli altri robot mostrano compiti d’esempio, e a turno fanno pausa. In alto c’è scritto «Attività d’esempio».",
             "Nella lobby i robot non fanno suonare avvisi né mostrano notifiche: contano solo Nina e il visitatore.",
             "In alto c’è scritto «Milano · in centro, accanto al Duomo».",
@@ -3333,7 +3333,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Dopo aver salvato una richiesta esulta per qualche secondo.",
             "Dice subito di essere un’assistente AI, e non si fa mai passare per una persona."
           ],
-          "dove": "Lobby, scheda Nina",
+          "dove": "Lobby, accanto al bancone del bar",
           "per": [
             "visitatore",
             "cliente"
@@ -4903,7 +4903,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "st-pannello",
           "titolo": "Il pannello a schede",
-          "inBreve": "A destra c’è un pannello con le schede Progetto, Squadra, Diario, Personalizza e Spazi. Nella lobby: Nina, Squadra, Vista e Spazi.",
+          "inBreve": "A destra c’è un pannello con le schede Progetto, Squadra, Diario, Personalizza e Spazi. Nella lobby: Servizi, Squadra, Vista e Spazi.",
           "dettagli": [
             "Si nasconde e si mostra con il tasto «]».",
             "Sul telefono diventa un foglio che si alza e si abbassa.",
@@ -4923,21 +4923,48 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           ]
         },
         {
+          "id": "st-benvenuto-nina",
+          "titolo": "Il benvenuto di Nina",
+          "inBreve": "All’arrivo nella lobby la vista vola da Nina in un secondo e mezzo, e lei fa la prima domanda.",
+          "dettagli": [
+            "Se trascini, usi la rotella o premi un tasto, il volo si ferma subito e la vista resta dove l’hai lasciata.",
+            "Chi ha chiesto al proprio computer meno animazioni vede subito Nina, senza volo.",
+            "Sul telefono il fumetto diventa un foglio in basso, con Nina sopra. La tastiera non copre il campo dove si scrive.",
+            "Se il computer non riesce a mostrare l’ufficio in 3D, la pagina lo dice e la chat con Nina funziona lo stesso.",
+            "Chi riduce il fumetto e ricarica la pagina lo ritrova ridotto.",
+            "Negli uffici dei clienti non cambia niente."
+          ],
+          "dove": "La pagina principale, appena si apre",
+          "per": [
+            "visitatore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "lobby",
+            "nina"
+          ]
+        },
+        {
           "id": "st-scheda-nina",
-          "titolo": "La scheda Nina",
-          "inBreve": "Nella lobby, la prima scheda è la chat con Nina.",
+          "titolo": "Il fumetto di Nina",
+          "inBreve": "Nella lobby la chat con Nina è un fumetto accanto a lei: si legge la domanda e si risponde lì sotto.",
           "dettagli": [
             "Nina fa poche domande, una alla volta: nome, cosa serve, obiettivi, tempi, budget ed email.",
+            "Si può scrivere la risposta, o toccare una di quelle già pronte.",
+            "Il fumetto mostra l’ultimo messaggio di Nina. Con «Messaggi di prima» si rilegge tutta la conversazione.",
+            "Mentre Nina prepara la risposta, il fumetto dice che cosa sta facendo.",
+            "«Guarda l’ufficio», o il tasto Esc, riduce il fumetto a un pulsante e mostra tutto l’ufficio. «Torna a parlare con Nina» lo riapre. Se intanto Nina ha risposto, il pulsante lo dice.",
             "Prima di salvare, riepiloga e chiede conferma dell’email.",
             "Alla fine un pulsante «Apri il tuo ufficio» porta all’ufficio personale.",
             "Nina non calcola prezzi e non promette tempi: indica i prezzi di partenza in «Servizi e prezzi». Dopo la riunione della squadra, il preventivo arriva con Giulio, per email e nell’ufficio.",
             "Il modello e i testi di Nina li sceglie l’amministratore.",
             "La chat resta se ricarichi la pagina.",
-            "Sotto la chat una riga fissa dice che Nina è un’assistente AI e che una persona di inKarma controlla ogni preventivo prima dell’invio. Se l’amministratore accende l’invio automatico, questa promessa sparisce.",
-            "Un’altra riga dice che quello che scrivi viene elaborato da un servizio esterno di intelligenza artificiale.",
+            "Sotto la risposta una riga fissa dice che Nina è un’assistente AI e che una persona di inKarma controlla ogni preventivo prima dell’invio. Se l’amministratore accende l’invio automatico, questa promessa sparisce.",
+            "«Cosa succede a quello che scrivi» spiega che il testo viene elaborato da un servizio esterno di intelligenza artificiale.",
             "Se Nina non può rispondere, la chat propone di parlare con una persona."
           ],
-          "dove": "Lobby → scheda «Nina»",
+          "dove": "Lobby, accanto a Nina",
           "per": [
             "visitatore"
           ],
@@ -4950,15 +4977,15 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "st-servizi-prezzi",
           "titolo": "Servizi e prezzi",
-          "inBreve": "Che cosa vende inKarma e quanto costa, sotto la chat con Nina.",
+          "inBreve": "Che cosa vende inKarma e quanto costa, nel pannello a destra della lobby.",
           "dettagli": [
             "Sei servizi: siti web, SEO, marketing, social, grafiche e creazione di agenti AI.",
             "Ogni servizio si apre e mostra le sue voci, che cosa è compreso e il prezzo di partenza, IVA esclusa.",
             "Il prezzo è a progetto, a pagina, a pezzo o al mese.",
-            "«Parlane con Nina» prepara il primo messaggio della chat.",
+            "«Parlane con Nina» riapre il fumetto e prepara il messaggio.",
             "Sono gli stessi prezzi che il server usa nei preventivi: se l’amministratore ne cambia uno, cambia in tutti e due i posti."
           ],
-          "dove": "Lobby → scheda «Nina» → Servizi e prezzi",
+          "dove": "Lobby → scheda «Servizi»",
           "per": [
             "visitatore",
             "amministratore"
@@ -5011,7 +5038,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Se chiudi il modulo per sbaglio, quello che hai scritto resta finché non lasci la pagina.",
             "L’amministratore trova le richieste nella sua pagina, in «Richieste». Se dalla lobby ne arrivano molte in un giorno, dalla ventunesima non riceve più una mail per ognuna."
           ],
-          "dove": "Lobby, sotto la chat con Nina; ufficio del cliente, scheda «Progetto»",
+          "dove": "Lobby, nel fumetto di Nina; ufficio del cliente, scheda «Progetto»",
           "per": [
             "visitatore",
             "cliente",
@@ -5560,6 +5587,18 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     }
   ],
   "novita": [
+    {
+      "data": "2026-12-24",
+      "titolo": "Nina ti viene incontro",
+      "testo": "Chi entra nella lobby si trova davanti a Nina, con la sua domanda in un fumetto grande e la risposta subito sotto. Un pulsante riduce il fumetto e mostra tutto l’ufficio. I servizi con i prezzi hanno una scheda loro.",
+      "voci": [
+        "st-benvenuto-nina",
+        "st-scheda-nina",
+        "st-servizi-prezzi",
+        "st-pannello",
+        "lobby"
+      ]
+    },
     {
       "data": "2026-12-24",
       "titolo": "I servizi e i prezzi, uguali per tutti",
