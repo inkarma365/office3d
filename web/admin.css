@@ -37,6 +37,13 @@ main{padding:var(--sp-4);max-width:1280px;margin:0 auto}
 .a-warn{padding:var(--sp-3);border-radius:var(--r-md);background:color-mix(in srgb,var(--s-wait) 16%,var(--panel));border:1px solid color-mix(in srgb,var(--s-wait) 50%,var(--line));color:var(--ink)}
 .a-note{color:var(--muted);font-size:var(--fs-body);line-height:16px}
 
+/* «Oggi»: one row for each thing to do, and the numbers in a grid */
+.a-todo{display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap}
+.a-todo>div{flex:1;min-width:200px;overflow-wrap:anywhere}
+.a-todo p{margin:0}
+.a-num{display:flex;flex-direction:column;gap:var(--sp-1)}
+.a-num b{font-size:var(--fs-title);line-height:24px;font-variant-numeric:tabular-nums}
+
 /* two columns on a desktop, one on a phone */
 .a-split{display:grid;grid-template-columns:minmax(260px,340px) minmax(0,1fr);gap:var(--sp-4);align-items:start}
 .a-list-col{display:flex;flex-direction:column;gap:var(--sp-2);position:sticky;top:96px;max-height:calc(100vh - 112px);overflow:auto}

@@ -26,7 +26,8 @@
   <header class="a-top">
     <h1>Amministrazione</h1>
     <div class="seg" role="tablist" aria-label="Sezioni">
-      <button type="button" role="tab" id="tab-offices" data-tab="offices" aria-selected="true">Uffici</button>
+      <button type="button" role="tab" id="tab-today" data-tab="today" aria-selected="true">Oggi</button>
+      <button type="button" role="tab" id="tab-offices" data-tab="offices" aria-selected="false">Uffici</button>
       <button type="button" role="tab" id="tab-contacts" data-tab="contacts" aria-selected="false">Richieste</button>
       <button type="button" role="tab" id="tab-agents" data-tab="agents" aria-selected="false">Agenti</button>
       <button type="button" role="tab" id="tab-settings" data-tab="settings" aria-selected="false">Impostazioni</button>
@@ -41,7 +42,8 @@
   <p id="a-msg" class="a-msg" role="status" aria-live="polite" hidden></p>
 
   <main>
-    <section id="a-offices" class="a-split" aria-labelledby="tab-offices">
+    <section id="a-today" class="a-page" aria-labelledby="tab-today"></section>
+    <section id="a-offices" class="a-split" aria-labelledby="tab-offices" hidden>
       <aside class="a-list-col">
         <div class="a-row">
           <h2>Uffici dei clienti</h2>

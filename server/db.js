@@ -27,6 +27,7 @@ export function openDb(file) {
     listSessions: db.prepare('SELECT id, created_at, client_name, company, email, project, stage FROM sessions ORDER BY created_at DESC LIMIT ?'),
     saveState: db.prepare('UPDATE sessions SET state = ?, updated_at = ? WHERE id = ?'),
     setStage: db.prepare('UPDATE sessions SET stage = ?, updated_at = ? WHERE id = ?'),
+    setAside: db.prepare('UPDATE sessions SET set_aside_at = ? WHERE id = ?'),
     setViewer: db.prepare('UPDATE sessions SET viewer_hash = ?, updated_at = ? WHERE id = ?'),
     setOrch: db.prepare('UPDATE sessions SET orch_hash = ?, updated_at = ? WHERE id = ?'),
     insertChat: db.prepare('INSERT INTO chats (id, created_at, updated_at, ip_hash, messages, turns) VALUES (?, ?, ?, ?, ?, 0)'),
@@ -52,6 +53,8 @@ export function openDb(file) {
     listSessions: (limit = 50) => q.listSessions.all(limit),
     saveState: (id, state) => q.saveState.run(JSON.stringify(state), Date.now(), id),
     setStage: (id, stage) => q.setStage.run(stage, Date.now(), id),
+    /** «Metti da parte»: what waits in this office until `at` leaves «Oggi»; null brings it back. */
+    setAside: (id, at) => q.setAside.run(at, id),
     /** New link for the client (the old one stops working). Returns the token. */
     rotateViewer(id) { const t = newId(24); q.setViewer.run(hashToken(t), Date.now(), id); return t; },
     rotateOrch(id) { const t = newId(24); q.setOrch.run(hashToken(t), Date.now(), id); return t; },

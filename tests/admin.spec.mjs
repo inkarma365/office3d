@@ -4,10 +4,12 @@ import { test, expect } from './office.mjs';
 process.env.ADMIN_PASSWORD = 'e2e-password';
 const bearer = { Authorization: 'Bearer e2e-admin' };
 
-async function login(page, office, password = 'e2e-password') {
+// The page opens on «Oggi»; most tests work on the offices.
+async function login(page, office, { password = 'e2e-password', tab = 'Uffici' } = {}) {
   await page.goto(office.url + '/admin');
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Entra' }).click();
+  if (tab) await page.getByRole('tab', { name: tab }).click();
 }
 
 // The shape of "Contratti precisi" in docs/design/2026-12-03-nina-preventivi.md, for the routes of packages B and C.
@@ -20,11 +22,11 @@ const detail = (id, over = {}) => ({
 });
 
 test('login: a wrong password is refused, the right one opens the page', async ({ page, office }) => {
-  await login(page, office, 'sbagliata');
+  await login(page, office, { password: 'sbagliata', tab: null });
   await expect(page.locator('#a-login-err')).toContainText('Password non corretta');
   await page.getByLabel('Password').fill('e2e-password');
   await page.getByRole('button', { name: 'Entra' }).click();
-  await expect(page.getByRole('heading', { name: 'Uffici dei clienti' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Oggi' })).toBeVisible();
   await page.getByRole('button', { name: 'Esci' }).click();
   await expect(page.getByRole('button', { name: 'Entra' })).toBeVisible();
 });
@@ -269,4 +271,70 @@ test('marking the work as delivered warns first when documents still wait for ap
   await expect(page.locator('#a-dlg')).not.toContainText('approvazione');
   await page.locator('#a-dlg-yes').click();
   await expect.poll(() => stages).toEqual([{ stage: 'done' }]);
+});
+
+test('«Oggi» opens first: what waits, what is stopped, money, costs and agents; each row leads to its place', async ({ page, office }) => {
+  await login(page, office, { tab: null });
+  await expect(page.locator('#a-today-waiting')).toContainText('Niente: hai fatto tutto');
+  await expect(page.locator('#a-today-stopped')).toContainText('Niente è fermo');
+  await expect(page.locator('[data-agent-now]')).toHaveCount(9);
+  const o = await office.newOffice(), at = { id: o.id, project: 'Sito <b>Bianchi</b>', client: 'Bianchi' };
+  await office.api('POST', '/api/contact', { name: 'Anna Verdi', email: 'anna@example.com', message: 'Mi richiamate?' });
+  await page.getByRole('button', { name: 'Aggiorna' }).click();
+  await expect(page.locator('[data-todo="contact"]')).toContainText('Mi richiamate?');
+  await page.route(/\/api\/admin\/today$/, async r => {
+    const real = await (await r.fetch()).json();
+    await r.fulfill({ json: { ...real, waiting: [...real.waiting, { kind: 'quote', at: 1796000000000, office: at, total_cents: 146400 }, { kind: 'documents', at: 1796000000000, office: at, n: 2 }],
+      stopped: [{ kind: 'work', at: 1796000000000, office: at, reason: 'Tetto di spesa raggiunto' }], paused: true, held: 1,
+      money: { received: { n: 1, cents: 73200 }, deposits: { n: 2, cents: 100000 }, balances: { n: 0, cents: 0 } },
+      cost: { day: { calls: 3, usd: 0.12, unpriced: 0 }, month: { calls: 9, usd: 1.5, unpriced: 1 }, near: [{ office: at, spent: 0.45, estimated: 0, which: 'first', cap_cents: 50 }] } } });
+  });
+  await page.getByRole('button', { name: 'Aggiorna' }).click();
+  await expect(page.locator('#a-today-waiting h3')).toHaveText('Aspetta te (3)');
+  await expect(page.locator('[data-todo="quote"]')).toContainText('1.464,00');
+  await expect(page.locator('[data-todo="quote"]')).toContainText('Sito <b>Bianchi</b>');     // text, never HTML
+  await expect(page.locator('[data-todo="documents"]')).toContainText('2 documenti da approvare');
+  await expect(page.locator('#a-today-stopped')).toContainText('Tetto di spesa raggiunto');
+  await expect(page.locator('#a-today-stopped')).toContainText('Un lavoro riparte');
+  await expect(page.locator('#a-today-money')).toContainText('732,00');
+  await expect(page.locator('#a-today-cost')).toContainText('Spesi 0,45 $ su 0,50 $');
+  await expect(page.locator('#a-today-reload')).toBeFocused();         // the page is new, the keyboard stays
+  await page.locator('[data-todo="contact"] .btn').click();
+  await expect(page.getByRole('heading', { name: 'Richieste di contatto' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Richieste' })).toBeFocused();
+  await page.getByRole('tab', { name: 'Oggi' }).click();
+  await page.locator('[data-todo="quote"] .btn').click();
+  await expect(page.locator('#a-offices')).toBeVisible();
+  await expect(page.locator(`.a-item[data-id="${o.id}"]`)).toHaveAttribute('aria-current', 'true');
+});
+
+test('an office leaves «Oggi» from its page: a change is closed with «Fatto», the rest is put aside, a paid deposit starts the work', async ({ page, office }) => {
+  const o = await office.newOffice(), asked = [];
+  let view = detail(o.id, { quotes: [2, 1].map(version => ({ ...detail(o.id).quotes[0], id: version, version, status: version === 2 ? 'sent' : 'superseded', deposit_cents: version === 2 ? 73200 : 61000 })),
+    questions: [{ id: 7, quote_version: 2, question: 'Meno pagine?', answer: 'Chiedo.', wants_change: true, handled: false, at: 1796000000000 }],
+    payments: [{ kind: 'deposit', status: 'paid', method: 'stripe', amount_cents: 61000, paid_at: 1796000000000 }] });
+  await page.route(new RegExp(`/api/admin/sessions/${o.id}(/.*)?$`), async r => {
+    const what = r.request().url().split(o.id)[1], body = r.request().postDataJSON();
+    if (what) asked.push([what, body]);
+    if (what === '/questions/7') view = { ...view, questions: [{ ...view.questions[0], handled: body.done }] };
+    if (what === '/aside') view = { ...view, session: { ...view.session, set_aside_at: body.aside ? 1796000000000 : null } };
+    if (what === '/retry') { view = { ...view, work: { status: 'running', error: null } }; return r.fulfill({ json: { ok: true } }); }
+    return r.fulfill({ json: view });
+  });
+  await login(page, office);
+  await page.locator(`.a-item[data-id="${o.id}"]`).click();
+  await page.locator('[data-change="7"]').click();
+  await expect(page.locator('[data-change="7"]')).toHaveText('Riapri');
+  await expect(page.locator('[data-change="7"]')).toBeFocused();
+  await page.getByRole('button', { name: 'Metti da parte' }).click();
+  await page.locator('#a-dlg-yes').click();
+  await expect(page.locator('#a-detail')).toContainText('Messo da parte il');
+  await page.getByRole('button', { name: 'Rimetti in Oggi' }).click();
+  await expect(page.locator('#a-detail')).not.toContainText('Messo da parte il');
+  await page.getByRole('button', { name: 'Avvia il lavoro' }).click();
+  await expect(page.locator('#a-dlg-text')).toContainText('ha pagato 610,00');
+  await expect(page.locator('#a-dlg-text')).toContainText('versione 2 è 732,00');
+  await page.locator('#a-dlg-yes').click();
+  await expect(page.getByRole('button', { name: 'Avvia il lavoro' })).toHaveCount(0);
+  expect(asked).toEqual([['/questions/7', { done: true }], ['/aside', { aside: true }], ['/aside', { aside: false }], ['/retry', {}]]);
 });

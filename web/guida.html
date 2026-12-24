@@ -4667,7 +4667,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "La pagina di amministrazione",
           "inBreve": "Una pagina con password per seguire gli uffici dei clienti, gli agenti e le impostazioni.",
           "dettagli": [
-            "Ha quattro parti: Uffici, Richieste, Agenti e Impostazioni.",
+            "Ha cinque parti: Oggi, Uffici, Richieste, Agenti e Impostazioni.",
             "Si entra con una password; la sessione dura 12 ore e si chiude con «Esci».",
             "È scritta in italiano semplice e non è 3D.",
             "Dopo troppi tentativi sbagliati chiede di aspettare un minuto. Senza password configurata non ci si entra.",
@@ -4682,6 +4682,31 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "etichette": [
             "amministrazione",
             "admin"
+          ]
+        },
+        {
+          "id": "st-admin-oggi",
+          "titolo": "Admin: la giornata in una pagina",
+          "inBreve": "La pagina di amministrazione si apre su «Oggi»: che cosa aspetta te, che cosa è fermo, i soldi, il costo dell’AI e gli agenti.",
+          "dettagli": [
+            "«Aspetta te» elenca le richieste di parlare con una persona, i preventivi e i documenti da approvare, le modifiche chieste dai clienti e le riunioni che aspettano il via. In alto c’è chi aspetta da più tempo.",
+            "Ci trovi anche i preventivi scaduti, gli acconti pagati senza che il lavoro sia partito (con il pulsante «Avvia il lavoro» nell’ufficio) e i lavori pronti da consegnare.",
+            "«Metti da parte», nell’ufficio, toglie da «Oggi» quello che aspetta adesso. Se succede qualcosa di nuovo, l’ufficio torna da solo.",
+            "«Fermo» dice quale riunione o quale lavoro si è fermato, e perché.",
+            "«Soldi» mostra quanto è arrivato negli ultimi 30 giorni, gli acconti che si aspettano e i saldi da ricevere.",
+            "«Costo dell’AI» mostra la spesa per i modelli e gli uffici vicini al loro tetto.",
+            "«Agenti» dice chi sta lavorando adesso e per quale progetto, e quanto è costato ognuno.",
+            "Un clic su «Apri» porta all’ufficio. La pagina si aggiorna da sola ogni minuto."
+          ],
+          "dove": "Pagina di amministrazione → Oggi",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "amministrazione",
+            "oggi"
           ]
         },
         {
@@ -4883,7 +4908,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Nell’ufficio di un cliente basta il messaggio: sappiamo già chi scrive. Il telefono è facoltativo.",
             "La richiesta viene salvata anche se la posta non funziona. Poi la pagina dice «Abbiamo ricevuto il messaggio».",
             "Se chiudi il modulo per sbaglio, quello che hai scritto resta finché non lasci la pagina.",
-            "L’amministratore trova le richieste nella sua pagina, in «Richieste»."
+            "L’amministratore trova le richieste nella sua pagina, in «Richieste». Se dalla lobby ne arrivano molte in un giorno, dalla ventunesima non riceve più una mail per ognuna."
           ],
           "dove": "Lobby, sotto la chat con Nina; ufficio del cliente, scheda «Progetto»",
           "per": [
@@ -5434,6 +5459,15 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     }
   ],
   "novita": [
+    {
+      "data": "2026-12-24",
+      "titolo": "La giornata in una pagina",
+      "testo": "La pagina di amministrazione si apre su «Oggi»: che cosa aspetta una persona, che cosa è fermo, i soldi, il costo dell’AI e chi sta lavorando.",
+      "voci": [
+        "st-admin-oggi",
+        "st-admin"
+      ]
+    },
     {
       "data": "2026-12-24",
       "titolo": "Nina dice chi è, e si può parlare con una persona",

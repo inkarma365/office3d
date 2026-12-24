@@ -52,9 +52,10 @@ export function createTenants({ db, team, saveDelayMs = 1500 }) {
   }
   function flush() { for (const t of open.values()) if (t.timer) { clearTimeout(t.timer); t.timer = null; db.saveState(t.id, t.store.toJSON()); } }
   // Offices nobody watches leave memory after a while; they reload from the database when opened again.
-  function sweep(idleMs = 30 * 60 * 1000) {
+  // An office where the agents are at work stays: «Oggi» reads there who is busy.
+  function sweep(idleMs = 30 * 60 * 1000, busy = () => false) {
     const now = Date.now();
-    for (const [id, t] of open) if (!t.clients.size && !t.timer && now - (t.lastSeen || 0) > idleMs) open.delete(id);
+    for (const [id, t] of open) if (!t.clients.size && !t.timer && !busy(id) && now - (t.lastSeen || 0) > idleMs) open.delete(id);
   }
   return { get, save, broadcast, flush, sweep, open };
 }
