@@ -11,15 +11,16 @@ const fresh = () => { const db = openDb(':memory:'); return { db, s: createSetti
 const rows = (db, table) => db.raw.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n;
 const refused = (fn, re, status = 400) => assert.throws(fn, err => err instanceof SettingsError && err.status === status && re.test(err.message));
 
-test('the defaults: Nina and the 8 members, their steps, the base model, the greeting', () => {
+test('the defaults: Nina and the 9 members, their steps, the base model, the greeting', () => {
   const { s } = fresh();
   const agents = s.agents();
-  assert.deepEqual(agents.map(a => a.id), ['nina', 'paolo', 'giulio', 'sara', 'alessi', 'marta', 'luca', 'davide', 'elena']);
+  assert.deepEqual(agents.map(a => a.id), ['nina', 'paolo', 'giulio', 'sara', 'alessi', 'marta', 'luca', 'davide', 'elena', 'livia']);
   const steps = id => agents.find(a => a.id === id).steps.map(x => x.step);
   assert.deepEqual(steps('nina'), ['saluto', 'accoglienza', 'convocazione']);
   assert.deepEqual(steps('paolo'), ['riunione', 'decisioni', 'procedura', 'lavoro', 'controllo', 'correzione']);
   assert.deepEqual(steps('giulio'), ['riunione', 'preventivo', 'risposta', 'lavoro', 'correzione']);
   assert.deepEqual(steps('elena'), ['riunione', 'lavoro', 'controllo', 'correzione']);
+  assert.deepEqual(steps('livia'), ['legale_analisi', 'legale_testi']);
   for (const a of agents) { assert.equal(a.model, 'base/model-1'); assert.equal(a.custom, false); assert.ok(a.system_prompt.length > 200, a.id); }
   assert.equal(s.agent('nina').max_tokens, 700);
   assert.equal(s.prompt('nina', 'saluto'), GREETING);
@@ -34,8 +35,8 @@ test('every default template uses only its placeholders and states the JSON shap
     decisioni: ['"decisioni"', '"n"', '"esito"', '"decisione"', '"motivo"', '"per_cliente"', '"domande_cliente"'],
     procedura: ['"fasi"', '"responsabile"', '"attivita"', '"consegna"', '"tempi"'], preventivo: ['"voci"', '"codice"', '"quantita"', '"fuori_catalogo"', '"tempi"', '"note"'],
     risposta: ['"risposta"', '"chiede_modifiche"'], lavoro: ['"titolo"', '"testo"'],
-    controllo: ['"esito"', '"problemi"', '"punto"', '"correzione"'], correzione: ['"titolo"', '"testo"'] };
-  for (const id of ['nina', 'paolo', 'giulio', 'sara']) for (const st of stepsOf(id)) {
+    controllo: ['"esito"', '"problemi"', '"punto"', '"correzione"'], correzione: ['"titolo"', '"testo"'], legale_analisi: ['"testi"', '"skill"', '"perche"', '"materiali"', '"mancano"', '"da_verificare"'], legale_testi: ['"titolo"', '"testo"'] };
+  for (const id of ['nina', 'paolo', 'giulio', 'sara', 'livia']) for (const st of stepsOf(id)) {
     assert.deepEqual(placeholdersIn(st.text).sort(), [...st.placeholders].sort(), `${id}.${st.step}`);
     for (const key of shapes[st.step] || []) assert.ok(st.text.includes(key), `${id}.${st.step} ${key}`);
   }
@@ -83,8 +84,8 @@ test('every wrong value is refused in Italian, and a refused change saves nothin
 const COSTS = { cap_before_deposit_cents: 50, cap_total_cents: 300, agents_paused: false };
 test('office settings: defaults, checks before any write, and the database keeps JSON', () => {
   const { db, s } = fresh();
-  assert.deepEqual(s.all(), { quote_auto_send: false, price_list: '', services: DEFAULT_SERVICES, vat_percent: 22, meetings_per_day: 30, ...COSTS });
-  assert.deepEqual(s.setMany({ quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', vat_percent: 10 }), { quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', services: DEFAULT_SERVICES, vat_percent: 10, meetings_per_day: 30, ...COSTS });
+  assert.deepEqual(s.all(), { quote_auto_send: false, price_list: '', agency_details: '', services: DEFAULT_SERVICES, vat_percent: 22, meetings_per_day: 30, ...COSTS });
+  assert.deepEqual(s.setMany({ quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', vat_percent: 10 }), { quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', agency_details: '', services: DEFAULT_SERVICES, vat_percent: 10, meetings_per_day: 30, ...COSTS });
   assert.equal(s.set('meetings_per_day', 5), 5);
   refused(() => s.setMany({ vat_percent: 4, meetings_per_day: -1 }), /riunioni/);
   assert.equal(s.get('vat_percent'), 10, 'nothing of a refused change is saved');

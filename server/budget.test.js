@@ -17,7 +17,8 @@ const quiet = { log() {}, error() {}, warn() {} };
 const IN = 2 / 1e6, OUT = 10 / 1e6;                                 // dollars per token (Claude Sonnet 5.5, list price, Dec 2026)
 const STEP_OF = [['convocare la riunione', 'convocazione'], ['Sei in riunione', 'riunione'], ['tocca a te decidere', 'decisioni'], ['Scrivi la procedura', 'procedura'],
   ['Scrivi il preventivo', 'preventivo'], ['domanda sul preventivo', 'risposta'], ['il lavoro è partito', 'lavoro'],
-  ['controllare il documento di un collega', 'controllo'], ['correggere il tuo documento', 'correzione']];
+  ['controllare il documento di un collega', 'controllo'], ['correggere il tuo documento', 'correzione'],
+  ['decidi quali testi legali servono', 'legale_analisi'], ['Scrivi un testo legale', 'legale_testi']];
 const TEXT = 'Struttura delle pagine, testi, immagini, prove sui telefoni e consegna al cliente. ';
 const PHASES = ['marta', 'luca', 'davide', 'elena', 'paolo'];
 // Answers as long as real ones: five experts with eight tasks each, five phases, ten items, documents of two pages.
@@ -31,6 +32,8 @@ const ANSWERS = {
   lavoro: () => ({ titolo: 'Documento', testo: TEXT.repeat(80) }),
   controllo: () => ({ esito: 'da_correggere', problemi: Array(5).fill({ punto: TEXT, correzione: TEXT }) }),   // the dear case: every document is corrected
   correzione: () => ({ titolo: 'Documento', testo: TEXT.repeat(80) }),
+  legale_analisi: () => ({ testi: ['privacy', 'cookie', 'note-legali', 'negozio', 'marketing', 'responsabile'].map(skill => ({ skill, perche: TEXT, materiali: ['documento-1', 'documento-2', 'documento-3', 'preventivo'] })), mancano: Array(8).fill(TEXT), da_verificare: Array(6).fill(TEXT) }),
+  legale_testi: () => ({ titolo: 'Testo legale', testo: TEXT.repeat(100) }),
 };
 const BRIEF = { nome: 'Mario Rossi', azienda: 'Pasticceria Rossi', email: 'mario@example.com', progetto: 'Sito Rossi', servizi: ['e-commerce'],
   descrizione: TEXT.repeat(8), obiettivi: TEXT, tempi: '2 mesi', budget: '5000 €' };
@@ -79,14 +82,14 @@ const tick = (ms = 5) => new Promise(r => setTimeout(r, ms));
 const code = c => err => err instanceof LlmError && err.code === c;
 const until = async (fn, what) => { for (let i = 0; i < 400; i++) { if (fn()) return; await tick(); } assert.fail(`timeout: ${what}`); };
 
-test('a normal project fits: convocation, five experts, procedure and quote under the first cap, five documents under the total', async t => {
+test('a normal project fits: convocation, five experts, procedure, quote and conditions under the first cap, five documents and six legal texts under the total', async t => {
   const o = setup(), id = o.office();
   assert.equal(AGENT_DEFAULTS.member.max_tokens, 4000, 'the numbers of this test follow the default length of the answers');
   const biggest = { first: 0, total: 0 }, reserve = o.budget.reserve;
   o.budget.reserve = (office, body) => { const { which } = o.budget.of(office), hold = reserve(office, body); biggest[which] = Math.max(biggest[which], hold.usd); return hold; };
   await o.pipeline.start(id);
   assert.equal(o.pipeline.view(id).meeting.error, null);
-  assert.deepEqual(o.calls, ['convocazione', 'riunione', 'riunione', 'riunione', 'riunione', 'riunione', 'decisioni', 'procedura', 'preventivo']);
+  assert.deepEqual(o.calls, ['convocazione', 'riunione', 'riunione', 'riunione', 'riunione', 'riunione', 'decisioni', 'procedura', 'preventivo', 'legale_testi']);
   const meeting = o.budget.of(id);
   assert.equal(meeting.which, 'first');
   assert.ok(meeting.spent < 0.25, `the meeting costs ${meeting.spent}`);
@@ -97,6 +100,7 @@ test('a normal project fits: convocation, five experts, procedure and quote unde
   const all = o.budget.of(id);
   assert.equal(o.pipeline.view(id).work.status, 'done');
   assert.equal(all.which, 'total');
+  assert.equal(o.calls.filter(c => c === 'legale_testi').length, 7);
   assert.ok(all.spent < 1, `the whole project costs ${all.spent}`);
   assert.deepEqual(o.capMails(), []);
   t.diagnostic(`meeting ${meeting.spent.toFixed(3)} $, biggest reservation ${biggest.first.toFixed(3)} $ (cap 0.50); whole project ${all.spent.toFixed(3)} $, biggest reservation ${biggest.total.toFixed(3)} $ (cap 3.00)`);
@@ -356,7 +360,7 @@ test('«Ferma tutti» during a run: it stops at the next request, with no error 
   await o.pipeline.resumeAfterPause();
   v = o.pipeline.view(id);
   assert.equal(v.meeting.status, 'done');
-  assert.equal(o.calls.length, 9, 'nothing is asked twice');
+  assert.equal(o.calls.length, 10, 'nothing is asked twice');
 });
 
 test('while the agents are stopped new meetings and paid work wait; afterwards one office goes after the other, and old errors stay', async () => {
@@ -414,12 +418,12 @@ test('the deposit arrives while the meeting still sends its mail: the work start
   const o = setup({ values: { quote_auto_send: true, cap_total_cents: 1000 } }), id = o.office();
   let paid = null;
   const send = o.mailer.send;
-  o.mailer.send = async m => { if (!paid && /preventivo/i.test(m.subject)) paid = o.pipeline.depositPaid(id); return send(m); };
+  o.mailer.send = async m => { if (!paid && /preventivo/i.test(m.subject)) { o.payDeposit(id); paid = o.pipeline.depositPaid(id); } return send(m); };
   await o.pipeline.start(id);
   assert.ok(paid, 'the deposit came during the run');
   await paid;
   const v = o.pipeline.view(id);
-  assert.equal(v.work.status, 'done'); assert.equal(v.documents.length, 5);
+  assert.equal(v.work.status, 'done'); assert.equal(v.documents.length, 12);
 });
 
 test('a restart of the server while the agents are stopped loses nothing and asks nothing', async () => {
@@ -435,7 +439,7 @@ test('a restart of the server while the agents are stopped loses nothing and ask
   again.settings.set('agents_paused', false);
   await again.pipeline.resumeAfterPause();
   for (const x of [id, fresh]) assert.equal(again.pipeline.view(x).meeting.status, 'done');
-  assert.equal(o.calls.length + again.calls.length, 18, 'two meetings of nine requests, none repeated');
+  assert.equal(o.calls.length + again.calls.length, 20, 'two meetings of ten requests, none repeated');
 });
 
 test('through the real server: Nina answers with a fixed text while stopped, and the admin route restarts what waited', async t => {
@@ -472,7 +476,7 @@ test('through the real server: Nina answers with a fixed text while stopped, and
   await set({ agents_paused: false });
   await until(() => app.pipeline.view(s.id).meeting.status === 'done', 'the meeting that waited');
   const seen = await call('GET', `/api/admin/sessions/${s.id}`, undefined, admin);
-  assert.equal(seen.body.budget.cap_cents, 50); assert.ok(Math.abs(seen.body.budget.spent - 0.045) < 1e-9);
+  assert.equal(seen.body.budget.cap_cents, 50); assert.ok(Math.abs(seen.body.budget.spent - 0.05) < 1e-9);
   const client = await call('GET', `/api/s/${s.id}/project`, undefined, { Authorization: `Bearer ${s.viewer}` });
   assert.equal(client.status, 200);
   assert.doesNotMatch(JSON.stringify(client.body), /budget|cap_cents|cost|paused/);

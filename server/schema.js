@@ -472,7 +472,12 @@ const STEP_10 = `
   ALTER TABLE quotes ADD COLUMN off_catalog TEXT CHECK (off_catalog IS NULL OR json_valid(off_catalog));
 `;
 
-const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7), db => db.exec(STEP_8), db => db.exec(STEP_9), db => db.exec(STEP_10)];
+// Step 11: what Livia decided about the legal texts of the work: which ones, why, from which pieces, and what is missing.
+const STEP_11 = `
+  ALTER TABLE meetings ADD COLUMN legal TEXT CHECK (legal IS NULL OR json_valid(legal));
+`;
+
+const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7), db => db.exec(STEP_8), db => db.exec(STEP_9), db => db.exec(STEP_10), db => db.exec(STEP_11)];
 export const SCHEMA_VERSION = STEPS.length;
 
 /** Brings the database to SCHEMA_VERSION. Each step and its version number commit together, or not at all. */

@@ -23,10 +23,13 @@ const ANSWERS = {
   lavoro: () => ({ titolo: 'Documento', testo: 'Testo del documento' }),
   controllo: () => ({ esito: 'ok', problemi: [] }),
   correzione: () => ({ titolo: 'Documento corretto', testo: 'Testo del documento corretto' }),
+  legale_analisi: () => ({ testi: [], mancano: [], da_verificare: [] }),
+  legale_testi: () => ({ titolo: 'Un testo legale', testo: 'Il testo vale per [AZIENDA CLIENTE].' }),
 };
 const STEP_OF = [['convocare la riunione', 'convocazione'], ['Sei in riunione', 'riunione'], ['tocca a te decidere', 'decisioni'], ['Scrivi la procedura', 'procedura'],
   ['Scrivi il preventivo', 'preventivo'], ['domanda sul preventivo', 'risposta'], ['il lavoro è partito', 'lavoro'],
-  ['controllare il documento di un collega', 'controllo'], ['correggere il tuo documento', 'correzione']];
+  ['controllare il documento di un collega', 'controllo'], ['correggere il tuo documento', 'correzione'],
+  ['decidi quali testi legali servono', 'legale_analisi'], ['Scrivi un testo legale', 'legale_testi']];
 const BRIEF = { nome: 'Mario Rossi', azienda: 'Pasticceria Rossi', email: 'mario@example.com', progetto: 'Sito Rossi', servizi: ['sito web'],
   descrizione: 'Un sito per i dolci', obiettivi: 'Più clienti', tempi: '2 mesi', budget: '5000 €' };
 
@@ -36,8 +39,10 @@ const SERVICES = [{ id: 'siti', nome: 'Siti', sommario: '', voci: [piece('design
   piece('grande', 'Sito grande', 190000, 72), piece('pacchetto', 'Pacchetto', 190000, 0), piece('pagina', 'Pagina in più', 9500, 2, 'pagina'), piece('ritocco', 'Ritocco', 5000, 1)] }];
 
 // `script[step]` holds answers to use before the defaults: an object (JSON), a string (raw text) or 400 (a refusal).
-function setup({ env = {}, values = { price_list: 'Ora di lavoro: 60 €' }, db = openDb(':memory:') } = {}) {
+// `lawyer: true` brings Livia in: most tests are about the others, so they run without her.
+function setup({ env = {}, lawyer = false, values = { price_list: 'Ora di lavoro: 60 €' }, db = openDb(':memory:') } = {}) {
   const team = loadTeam();
+  if (!lawyer) { team.members = team.members.filter(m => m.id !== 'livia'); team.byId.delete('livia'); }
   const cfg = config({ OPENROUTER_API_KEY: 'k', PUBLIC_URL: 'https://office.example.test', ADMIN_EMAIL: 'admin@example.test', ...env });
   const settings = createSettings(db.raw, { team, defaults: { model: 'base/m' } });
   settings.setMany({ services: SERVICES, ...values });
@@ -255,7 +260,7 @@ test('the client view: no draft, no email, no errors, no hours; the quote and wh
   assert.equal(f.meeting.status, 'pending'); assert.ok(!JSON.stringify(f).includes('OpenRouter'));
   const { pipeline, s } = await drafted(o);
   let p = pipeline.publicView(s.id);
-  assert.deepEqual(Object.keys(p), ['stage', 'meeting', 'quote', 'decisions', 'teamQuestions', 'canAnswer', 'questions', 'questionsLeft', 'documents', 'documentsWaiting', 'payments', 'canPay']);
+  assert.deepEqual(Object.keys(p), ['stage', 'meeting', 'quote', 'decisions', 'teamQuestions', 'canAnswer', 'questions', 'questionsLeft', 'documents', 'terms', 'documentsWaiting', 'payments', 'canPay']);
   assert.equal(p.quote, null, 'the draft is not shown');
   assert.equal(p.meeting.status, 'done');
   assert.deepEqual(p.meeting.procedure.fasi[0], { titolo: 'Design', responsabile: { id: 'marta', name: 'Marta' }, attivita: 'Bozze', consegna: 'Mockup' });
@@ -450,7 +455,7 @@ test('approving out of order shows only that document, under a number that never
   const v = pipeline.approveDocument(s.id, 2);
   assert.deepEqual(v.documents.map(d => [d.n, d.status, typeof d.approved_at]), [[1, 'draft', 'object'], [2, 'approved', 'number']]);
   let p = pipeline.publicView(s.id);
-  assert.deepEqual(p.documents, [{ n: 2, title: 'Quokka', member: { id: 'luca', name: 'Luca' }, at: v.documents[1].approved_at }]);
+  assert.deepEqual(p.documents, [{ n: 2, title: 'Quokka', member: { id: 'luca', name: 'Luca' }, legal: false, at: v.documents[1].approved_at }]);
   assert.equal(p.documentsWaiting, 1);
   assert.deepEqual(pipeline.publicDocument(s.id, 2), { ...p.documents[0], body: 'Il quarzo segreto' });
   assert.equal(pipeline.publicDocument(s.id, 1), null);
@@ -754,4 +759,79 @@ test('with automatic sending on, the questions reach the client together with th
   const o = setup({ values: { price_list: 'Ora: 60 €', quote_auto_send: true } }), { pipeline, sent, s } = await debated(o);
   assert.equal(pipeline.publicView(s.id).teamQuestions.length, 2);
   assert.equal(toClient(sent).length, 1);
+});
+
+// ---- Livia, the legal texts ----
+
+test('Livia writes the conditions with the quote, from the quote and the procedure only; the client reads them once approved', async () => {
+  const o = setup({ lawyer: true, values: { agency_details: 'inKarma, sede di Prova' } }), { pipeline, calls, sent, s } = await drafted(o);
+  assert.ok(!calls.find(c => c.step === 'convocazione').user.includes('livia'), 'she is not called to the meeting');
+  const asked = calls.filter(c => c.agent === 'livia');
+  assert.deepEqual(asked.map(c => c.step), ['legale_testi']);
+  assert.match(asked[0].user, /Condizioni del servizio[^]*artt\. 1341 e 1342[^]*Totale: 2\.196,01 €[^]*Ore totali: 30[^]*sede di Prova/);
+  assert.ok(!asked[0].user.includes('Mario') && !asked[0].user.includes(BRIEF.email), 'she never reads who the client is');
+  const [d] = pipeline.view(s.id).documents;
+  assert.deepEqual([d.n, d.legal, d.status, pipeline.view(s.id).terms], [101, true, 'draft', 'draft']);
+  assert.equal(pipeline.document(s.id, 101).body, 'Il testo vale per Pasticceria Rossi.', 'the server puts the name in');
+  assert.match(toAdmin(sent)[0].text, /Livia ha scritto le condizioni del servizio/);
+  await pipeline.approveQuote(s.id);
+  assert.equal(pipeline.publicView(s.id).terms, null);
+  pipeline.approveDocument(s.id, 101);
+  assert.equal(pipeline.publicView(s.id).terms, 101); assert.equal(pipeline.publicDocument(s.id, 101).legal, true);
+});
+
+test('after the work she picks the texts from an index and reads only the pieces she chose', async () => {
+  const o = setup({ lawyer: true }), { pipeline, calls, s } = await drafted(o);
+  await pipeline.approveQuote(s.id);
+  o.script.lavoro = [{ titolo: 'Mockup', testo: `Bozze delle pagine. ${'x'.repeat(500)} FINE-MOCKUP` }, { titolo: 'Pagine', testo: `Modulo di contatto con nome ed email. ${'y'.repeat(500)} FINE-PAGINE` }];
+  o.script.legale_analisi = [{ testi: [{ skill: 'privacy', perche: 'C’è un modulo di contatto', materiali: ['documento-2', 'documento-9'] }, { skill: 'condizioni' }, { skill: 'inventata' }, { skill: 'privacy' }, { skill: 'note-legali', perche: 'È un sito', materiali: [] }],
+    mancano: ['Partita IVA'], da_verificare: ['Dove sono i server'] }];
+  const before = calls.length;
+  await pipeline.depositPaid(s.id);
+  const hers = calls.slice(before).filter(c => c.agent === 'livia');
+  assert.deepEqual(hers.map(c => c.step), ['legale_analisi', 'legale_testi', 'legale_testi']);
+  assert.match(hers[0].user, /- documento-1: «Mockup», di Marta[^]*- documento-2: «Pagine», di Luca[^]*- cookie: /);
+  assert.ok(!/FINE-|- condizioni:/.test(hers[0].user), 'the index has only the first lines');
+  assert.match(hers[1].user, /Informativa privacy[^]*FINE-PAGINE/); assert.ok(!hers[1].user.includes('FINE-MOCKUP'));
+  assert.ok(!hers[2].user.includes('FINE-'));
+  const v = pipeline.view(s.id);
+  assert.equal(v.work.status, 'done');
+  assert.deepEqual(v.documents.map(d => [d.n, d.member.id]), [[1, 'marta'], [2, 'luca'], [101, 'livia'], [102, 'livia'], [104, 'livia']]);
+  assert.deepEqual(v.legal, { testi: [{ titolo: 'Informativa privacy', perche: 'C’è un modulo di contatto' }, { titolo: 'Dati dell’azienda nel sito', perche: 'È un sito' }], mancano: ['Partita IVA'], verificare: ['Dove sono i server'] });
+  assert.ok(!('legal' in pipeline.publicView(s.id)));
+  assert.ok(!calls.some(c => c.step === 'lavoro' && c.user.includes('Il testo vale per')), 'the experts do not read the conditions');
+});
+
+test('a legal text that fails stops the run; retry writes only what is missing and does not choose again', async () => {
+  const o = setup({ lawyer: true }); o.script.legale_testi = [400];
+  const { pipeline, calls, s } = await drafted(o);
+  assert.match(pipeline.view(s.id).meeting.error, /^Il preventivo è scritto, ma Livia non è riuscita/);
+  let before = calls.length;
+  await pipeline.retry(s.id);
+  assert.deepEqual(calls.slice(before).map(c => c.step), ['legale_testi']);
+  await pipeline.approveQuote(s.id);
+  o.script.legale_analisi = [{ testi: [{ skill: 'cookie', materiali: [] }, { skill: 'diritti', materiali: [] }] }];
+  o.script.legale_testi = [{ titolo: 'Cookie', testo: 'Testo' }, 400];
+  await pipeline.depositPaid(s.id);
+  assert.match(pipeline.view(s.id).work.error, /^Livia non è riuscita a scrivere i testi legali/);
+  before = calls.length;
+  await pipeline.retry(s.id);
+  assert.deepEqual(calls.slice(before).map(c => c.step), ['legale_testi']);
+  assert.equal(pipeline.view(s.id).work.status, 'done');
+  // An answer that does not say which texts are needed is a failed step, an empty list is a decision.
+  const p = setup({ lawyer: true }); p.script.legale_analisi = [{ nota: 'boh' }];
+  const x = await drafted(p); await x.pipeline.approveQuote(x.s.id); await x.pipeline.depositPaid(x.s.id);
+  assert.match(x.pipeline.view(x.s.id).work.error, /non dice quali testi servono/);
+  await x.pipeline.retry(x.s.id);
+  assert.deepEqual(x.pipeline.view(x.s.id).legal.testi, []); assert.equal(x.pipeline.view(x.s.id).work.status, 'done');
+});
+
+test('a text with a missing fact cannot be approved until a person writes it', async () => {
+  const o = setup({ lawyer: true }); o.script.legale_testi = [{ titolo: 'Condizioni', testo: 'Tra [DA COMPLETARE: ragione sociale] e [NOME CLIENTE], partita IVA [DA COMPLETARE].' }];
+  const { pipeline, s } = await drafted(o), d = pipeline.view(s.id).documents[0];
+  assert.equal(d.gaps, 2);
+  assert.throws(() => pipeline.approveDocument(s.id, 101), e => e.status === 400 && /mancano ancora 2 dati/.test(e.message));
+  assert.equal(pipeline.view(s.id).documents[0].status, 'draft');
+  pipeline.approveDocument(s.id, 101, { body: 'Tra inKarma e Mario Rossi.', rev: d.rev });
+  assert.equal(pipeline.view(s.id).documents[0].status, 'approved');
 });

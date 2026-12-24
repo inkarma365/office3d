@@ -23,6 +23,7 @@ function stepAnswer(body) {
   if (u.includes('Sei in riunione')) return { attivita: [{ titolo: 'Analisi', ore: 4 }], rischi: [], domande: [] };
   if (u.includes('Scrivi la procedura')) return { fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'Bozze', consegna: 'Mockup', ore: 10 }], tempi: '3 settimane' };
   if (u.includes('Scrivi il preventivo')) return { voci: [{ codice: 'design', quantita: 1 }], tempi: '3 settimane', note: '' };
+  if (u.includes('decidi quali testi legali servono')) return { testi: [] };
   return { titolo: 'Documento', testo: 'Testo' };
 }
 // Stripe gives back the same session for the same idempotency key, as the real one does.
@@ -110,7 +111,7 @@ test('deposit: /pay opens one Stripe session with only email, project and amount
   await app.pipeline.running(s.id);
   const v = view(s);
   assert.equal(v.session.stage, 'working'); assert.equal(v.quotes[0].status, 'accepted');
-  assert.deepEqual(v.payments.map(p => p.status), ['paid']); assert.equal(v.documents.length, 1);
+  assert.deepEqual(v.payments.map(p => p.status), ['paid']); assert.equal(v.documents.length, 2, 'the document of the phase and the conditions');
   assert.equal(mailsTo(CLIENT, /Acconto ricevuto/).length, 1);
   const p = app.pipeline.publicView(s.id);
   assert.deepEqual([p.payments, p.canPay], [{ deposit: 'paid', balance: 'none' }, { deposit: false, balance: false, online: true }]);

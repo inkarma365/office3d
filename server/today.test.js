@@ -39,7 +39,7 @@ test('only the admin reads the page, and it can only be read', async t => {
   const d = await o.read();
   assert.deepEqual([d.waiting, d.stopped, d.held, d.cost.near], [[], [], 0, []]);
   assert.deepEqual(d.agents.map(a => a.id).slice(0, 2), ['nina', 'paolo']);
-  assert.equal(d.agents.length, 9);
+  assert.equal(d.agents.length, 10);
 });
 
 test('what waits for a person is listed, the oldest first, and leaves when it is done', async t => {

@@ -30,6 +30,7 @@ function stepAnswer(body) {
   if (u.includes('Scrivi il preventivo')) return { voci: [{ codice: 'design', quantita: 1 }], tempi: '3 settimane', note: '' };
   if (u.includes('domanda sul preventivo')) return { risposta: 'Certo, è incluso.', chiede_modifiche: false };
   if (u.includes('controllare il documento')) return { esito: 'ok', problemi: [] };
+  if (u.includes('decidi quali testi legali servono')) return { testi: [] };
   return { titolo: 'Documento', testo: 'Testo' };
 }
 // A fake OpenRouter: Nina's chat answers with whatever the test queued next; the pipeline's JSON steps get stepAnswer
@@ -149,7 +150,7 @@ test('a new office starts with the whole team, Giulio on the quote', async () =>
   const r = await fetch(`${base}/api/s/${s.id}/state`, { headers: { Authorization: 'Bearer ' + s.viewer } });
   assert.equal(r.status, 200);
   const snap = await r.json();
-  assert.equal(snap.sessions.length, 8);
+  assert.equal(snap.sessions.length, 9);
   const giulio = snap.sessions.find(x => x.member === 'giulio');
   assert.equal(giulio.name, 'Giulio'); assert.equal(giulio.status, 'working'); assert.equal(giulio.project, 'Sito Bianchi');
   assert.equal(snap.office.brief.progetto, 'Sito Bianchi');
@@ -378,7 +379,7 @@ test('the cookie opens every admin route, but a write needs this site as Origin'
 
 test('admin agents API: list, change, refuse in Italian, reset', async () => {
   const list = await call('GET', '/api/admin/agents', undefined, admin);
-  assert.equal(list.body.agents.length, 9);
+  assert.equal(list.body.agents.length, 10);
   assert.deepEqual(list.body.agents[0].steps.map(s => s.step), ['saluto', 'accoglienza', 'convocazione']);
   const put = await call('PUT', '/api/admin/agents/sara', { model: 'acme/fast-1', prompts: { riunione: 'Parla di {{richiesta}}' } }, admin);
   assert.equal(put.status, 200); assert.equal(put.body.agent.model, 'acme/fast-1'); assert.equal(put.body.agent.custom, true);
@@ -522,7 +523,7 @@ test('a document stays a draft until the admin approves it: the client gets the 
     const hook = await call('POST', `/api/s/${s.id}/hook`, { hook_event_name: 'Notification', session_id: 'paolo' }, { 'X-Office-Token': s.orchestratorToken });
     assert.equal(hook.status, 200);
     const all = JSON.stringify([w.msgs, hook.body, (await call('GET', `/api/s/${s.id}/project`, undefined, key)).body, (await call('GET', `/api/s/${s.id}/state`, undefined, key)).body]);
-    assert.match(all, /"documentsWaiting":1/); assert.match(all, /una persona lo controlla/);
+    assert.match(all, /"documentsWaiting":2/); assert.match(all, /una persona lo controlla/);
     for (const word of ['Zibellino', 'zafferano', 'Documento consegnato']) assert.ok(!all.includes(word), word);
     // The routes check their method, their body and the number.
     assert.equal((await call('GET', `${at}/documents/1/approve`, undefined, admin)).status, 405);

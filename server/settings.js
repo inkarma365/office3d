@@ -24,6 +24,8 @@ const SETTINGS = {
   services: { value: DEFAULT_SERVICES, check: v => { const err = servicesError(v); return !err || fail(err); } },
   // The team's own rules next to the catalogue, in free text. It never sets a price.
   price_list: { value: '', check: v => (typeof v === 'string' && v.length <= 20000) || fail('Le regole per la squadra sono un testo di al massimo 20000 caratteri.') },
+  // Who we are, for the contracts Livia writes. Company data only: it goes to the model.
+  agency_details: { value: '', check: v => (typeof v === 'string' && v.length <= 2000) || fail('I dati dell’agenzia sono un testo di al massimo 2000 caratteri.') },
   vat_percent: { value: 22, check: v => wholeIn(v, 0, 100) || fail('L’IVA è un numero intero tra 0 e 100.') },
   meetings_per_day: { value: 30, check: v => wholeIn(v, 0, 1000) || fail('Le riunioni al giorno sono un numero intero tra 0 e 1000.') },
   // What the agents may spend on one office, in whole US cents: OpenRouter bills in dollars (server/budget.js).

@@ -162,6 +162,25 @@
           "antenna"
         ]
       }
+    },
+    {
+      "id": "livia",
+      "name": "Livia",
+      "role": "Testi legali",
+      "intro": "Scrive contratti, privacy e cookie",
+      "start": "idle",
+      "color": "#7C9CBF",
+      "look": {
+        "body": "round",
+        "face": "minimal",
+        "color": "#7C9CBF",
+        "trim": "#F4F1EA",
+        "accent": "#8C2F39",
+        "accessories": [
+          "glasses",
+          "mug"
+        ]
+      }
     }
   ]
 }
