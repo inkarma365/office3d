@@ -20,6 +20,7 @@ Tutto quello che fa Office3D, in breve. Per installare e avviare, vedi il [READM
 
 Chi apre **https://office.inkarma.it** entra nella lobby. La squadra lavora nell'ufficio di Milano. Nina, all'accoglienza, parla con il visitatore nel pannello a destra.
 
+- Nina dice subito che è un'assistente AI. Sotto la chat una riga fissa dice lo stesso, e che una persona di inKarma controlla ogni preventivo prima dell'invio. Se l'amministratore accende l'invio automatico dei preventivi, né la pagina né Nina lo dicono più.
 - Nina fa poche domande, una alla volta: nome, cosa serve, obiettivi, tempi, budget ed email.
 - Prima di salvare, riepiloga la richiesta e chiede conferma dell'email.
 - Quando il cliente conferma, Nina salva la richiesta (strumento `salva_brief`). Il server controlla i dati, apre l'ufficio personale del cliente e gli manda il link per email.
@@ -28,7 +29,9 @@ Chi apre **https://office.inkarma.it** entra nella lobby. La squadra lavora nell
 - Le risposte di Nina vengono da OpenRouter. Il server limita le richieste per evitare abusi (`server/onboarding.js`).
 - Se le email non sono attive (`SMTP_HOST` vuoto), il link appare solo a schermo nella chat.
 
-Nella lobby i robot non fanno suonare avvisi e non mostrano notifiche: contano solo Nina e il visitatore.
+Nella lobby i robot non fanno suonare avvisi e non mostrano notifiche: contano solo Nina e il visitatore. I loro compiti sono esempi, e l'etichetta **Attività d'esempio** in alto lo dice. La lobby mostra solo le schede **Nina**, **Squadra**, **Vista** (atmosfera e città) e **Spazi**: gli altri strumenti sono negli uffici dei clienti e nella demo.
+
+**Parla con una persona.** Il pulsante è sempre in vista sotto la chat con Nina e nella scheda **Progetto** di un ufficio. Appare anche nella chat quando Nina non può rispondere. Nella lobby il modulo chiede nome, email o telefono, e messaggio. Nell'ufficio di un cliente basta il messaggio. La richiesta resta nel database (`server/contacts.js`) e arriva per email all'amministratore, se `ADMIN_EMAIL` è impostato. Non va mai al modello di intelligenza artificiale. L'amministratore la trova nella scheda **Richieste** e la chiude con **Fatto**. I limiti al giorno sono `LIMIT_CONTACTS_PER_IP_DAY` (per indirizzo e per ufficio) e `LIMIT_CONTACTS_PER_DAY` (per tutta la lobby).
 
 ## Spazi in affitto
 
