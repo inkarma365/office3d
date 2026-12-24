@@ -159,7 +159,9 @@ Ogni evento ha anche `at` (millisecondi) e `lease`: `id`, `unitId`, `buildingId`
 Ogni cliente ha il suo ufficio, all'indirizzo `/s/<id>#k=<chiave>`. Si apre solo con il link personale.
 
 - La chiave sta dopo il `#`, quindi non viene mandata al server nell'indirizzo. La pagina la usa per collegarsi.
-- La prima scheda del pannello si chiama **Progetto**. Mostra la richiesta del cliente e la fase del lavoro.
+- La prima scheda del pannello si chiama **Progetto** (`web/js/project.js`). In alto un fumetto dice la sola cosa che conta adesso: una domanda, il preventivo, una bozza o il saldo. Sotto ci sono la riunione, il preventivo e, dopo l'acconto, il modellino del lavoro, le parti con il loro stato, i messaggi con gli agenti, il diario e i documenti.
+- Il **modellino** ha un blocco per ogni pezzo di lavoro proposto in riunione. I blocchi di una parte si riempiono quando il cliente la approva.
+- Una **bozza** si apre a tutto schermo (`web/js/lectern.js`), in un riquadro isolato: da computer, da telefono, o una versione accanto all'altra. Il cliente la approva, oppure tocca il punto da cambiare e scrive che cosa vorrebbe (fino a 20 commenti).
 - La lavagna della sala riunioni mostra la stessa richiesta.
 - Le fasi sono: preventivo in preparazione, preventivo inviato, preventivo accettato, pagamento ricevuto, lavori in corso, in revisione, consegnato.
 - Il cliente vede la squadra lavorare in tempo reale, mentre l'orchestratore manda gli eventi.

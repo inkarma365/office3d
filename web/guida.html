@@ -3968,11 +3968,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "pl-convocazione",
           "titolo": "Nina convoca gli esperti",
-          "inBreve": "Appena Nina salva la richiesta, sceglie chi deve partecipare alla riunione.",
+          "inBreve": "Appena la richiesta è salvata, Nina va in sala riunioni e chiama solo i colleghi che servono.",
           "dettagli": [
-            "Nina convoca da 2 a 5 esperti, adatti al lavoro richiesto, e scrive di cosa si parlerà.",
-            "Paolo e Giulio ci sono sempre.",
-            "Se la scelta di Nina non si può usare, gli esperti si scelgono dai servizi della richiesta.",
+            "Nina legge la richiesta e convoca da 1 a 5 esperti. A ognuno dice che cosa deve stimare e che cosa resta agli altri.",
+            "Se durante la riunione manca qualcuno, può chiamarlo dopo.",
+            "Paolo e Giulio arrivano alla fine: uno per il piano di lavoro, l’altro per il preventivo.",
             "La risposta di Nina nella chat non aspetta: la riunione parte in secondo piano."
           ],
           "per": [
@@ -3989,14 +3989,13 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "pl-riunione",
           "titolo": "La riunione degli esperti",
-          "inBreve": "Ogni esperto dice la sua, a turno, sulla richiesta del cliente.",
+          "inBreve": "Ogni esperto stima da solo il suo lavoro; poi i colleghi si fanno domande.",
           "dettagli": [
-            "Ognuno propone le attività con le ore, segnala i rischi e le domande per il cliente.",
-            "Chi parla dopo legge quello che hanno detto gli altri e, se non è d’accordo, fa un’obiezione: che cosa non va, perché e che cosa propone.",
+            "Ognuno propone le attività con le ore, segnala i rischi e le domande per il cliente. Stima senza vedere gli altri, così nessuno copia il primo che parla.",
+            "Se un dubbio riguarda il lavoro di un collega, glielo chiede e aspetta la risposta.",
             "Gli esperti leggono la richiesta (progetto, servizi, descrizione, obiettivi, tempi e budget), ma mai il nome né l’email del cliente.",
-            "Nell’ufficio i robot si mettono al lavoro e si scrivono biglietti, così il cliente vede la riunione.",
-            "Il cliente trova nella scheda Progetto chi partecipa e di cosa si parla.",
-            "Se un intervento non riesce, la riunione si ferma e l’amministratore riceve una email: quello che è già fatto resta."
+            "Nella scheda Progetto il cliente vede chi partecipa, di che cosa si parla e un modellino che cresce: un blocco per ogni pezzo di lavoro proposto. Le ore non si vedono.",
+            "Se un passo non riesce, la riunione si ferma e l’amministratore riceve una email: quello che è già fatto resta."
           ],
           "dove": "Ufficio del cliente → scheda «Progetto» → Riunione",
           "per": [
@@ -4007,19 +4006,18 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "dal": "2026-12-03",
           "etichette": [
             "riunione",
-            "esperti"
+            "esperti",
+            "modellino"
           ]
         },
         {
           "id": "pl-decisioni",
           "titolo": "Le obiezioni e le decisioni",
-          "inBreve": "Quando gli esperti non sono d’accordo, Paolo decide e spiega perché.",
+          "inBreve": "Alla fine Nina mette insieme le stime e decide sui punti in cui c’era una scelta.",
           "dettagli": [
-            "Ogni esperto può fare al massimo due obiezioni, a un collega che ha già parlato.",
-            "Alla fine Paolo decide su ognuna: accolta, respinta o una via di mezzo. La procedura di lavoro rispetta le sue decisioni.",
-            "L’amministratore legge tutto: chi ha obiettato, perché e che cosa ha deciso Paolo. Se un’obiezione resta senza decisione, compare un avviso.",
-            "Il cliente legge solo una frase semplice per ogni scelta, in «Che cosa abbiamo scelto», e solo quando il preventivo è inviato. Le ore, i costi e le discussioni interne non li vede.",
-            "Se nessuno obietta e nessuno ha domande, questo passo non c’è e non costa niente."
+            "Scrive una sintesi per la squadra e, per ogni scelta, che cosa si fa e perché. Paolo ne tiene conto nel piano di lavoro.",
+            "L’amministratore legge tutto.",
+            "Il cliente legge solo una frase semplice per ogni scelta, in «Che cosa abbiamo scelto», e solo quando il preventivo è inviato. Le ore, i costi e le discussioni interne non li vede."
           ],
           "dove": "Pagina di amministrazione → Uffici → La riunione",
           "per": [
@@ -4039,12 +4037,13 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "La squadra chiede al cliente",
           "inBreve": "Dopo la riunione la squadra può fare fino a tre domande al cliente, e il preventivo tiene conto delle risposte.",
           "dettagli": [
-            "Paolo sceglie le domande che contano davvero. L’amministratore le corregge o le toglie, poi le manda: prima di allora il cliente non le vede.",
+            "Nina sceglie le domande che contano davvero. L’amministratore le corregge o le toglie, poi le manda: prima di allora il cliente non le vede.",
             "Il cliente riceve una email e risponde dalla scheda Progetto, in «La squadra ti chiede». Può rispondere anche solo ad alcune.",
             "L’amministratore riceve le risposte per email e le trova in «Oggi».",
             "Se il preventivo è ancora in bozza, «Rifai il preventivo con le risposte» fa riscrivere la procedura e il preventivo (usa il modello, quindi ha un costo).",
-            "Anche i documenti scritti dopo l’acconto tengono conto delle risposte.",
-            "Con l’invio automatico dei preventivi acceso, le domande arrivano al cliente insieme al preventivo, senza che una persona le legga prima."
+            "Anche il lavoro che comincia dopo l’acconto tiene conto delle risposte.",
+            "Con l’invio automatico dei preventivi acceso, le domande arrivano al cliente insieme al preventivo, senza che una persona le legga prima.",
+            "A lavoro partito, anche un singolo agente può avere una domanda per il cliente. La manda l’amministratore; quella parte aspetta la risposta, le altre vanno avanti."
           ],
           "dove": "Ufficio del cliente → scheda «Progetto»; pagina di amministrazione → Uffici",
           "per": [
@@ -4062,9 +4061,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "pl-procedura",
           "titolo": "La procedura di lavoro",
-          "inBreve": "Alla fine della riunione Paolo scrive le fasi del lavoro.",
+          "inBreve": "Dopo la riunione Paolo scrive il piano: le parti del lavoro, chi le fa e in che ordine.",
           "dettagli": [
-            "Ogni fase ha un responsabile, le attività e quello che il cliente riceve.",
+            "Ogni parte ha un responsabile, le attività e una frase che dice quando è fatta.",
+            "Paolo dice anche quali parti devono aspettarne altre. Quelle che non aspettano nessuno partono insieme.",
             "In fondo c’è la durata complessiva.",
             "Il cliente la legge nella sezione «Come lavoreremo»; le ore restano all’amministratore."
           ],
@@ -4157,7 +4157,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "dettagli": [
             "Il pulsante «Accetta e paga l’acconto» porta a una pagina sicura del servizio di pagamento (Stripe); i dati della carta non passano da Office3D.",
             "Al ritorno, l’ufficio dice che il pagamento si sta registrando. Conta solo quando il servizio lo conferma al server.",
-            "Poi il preventivo risulta accettato e il lavoro parte da solo.",
+            "Poi il preventivo risulta accettato, Nina ringrazia e il lavoro parte da solo.",
             "Funziona solo se l’amministratore ha collegato il servizio di pagamento. Se non è collegato, il cliente legge che lo ricontattiamo noi.",
             "Un preventivo scaduto non si paga: il cliente è invitato a scrivere."
           ],
@@ -4174,15 +4174,15 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         },
         {
           "id": "pl-documenti",
-          "titolo": "I documenti di ogni fase",
-          "inBreve": "Dopo l’acconto, il responsabile di ogni fase scrive il suo documento e un collega lo controlla.",
+          "titolo": "Il lavoro, una parte per ciascuno",
+          "inBreve": "Dopo l’acconto ogni agente prepara la sua parte: una pagina da vedere o un testo da leggere.",
           "dettagli": [
-            "Ogni documento nasce come bozza. Una persona lo legge, lo corregge se serve e lo approva: solo allora il cliente lo vede.",
-            "Intanto il cliente vede quanti documenti sono in controllo, senza titoli né testi.",
-            "I documenti approvati compaiono nella scheda Progetto, con il nome di chi li ha scritti.",
-            "Un clic apre il testo in una finestra, da leggere.",
-            "Il codice dei prodotti non lo scrivono questi esperti: lo fanno gli agenti esterni, che l’amministratore collega all’ufficio.",
-            "Quando la squadra ha finito di scrivere, l’amministratore riceve una email con il numero dei documenti da approvare. Se la scrittura si ferma, riceve una email e può riprovare."
+            "Le parti che non aspettano nessuno partono insieme. Le altre cominciano quando il cliente ha approvato quelle prima.",
+            "Gli agenti leggono il lavoro già approvato, si fanno domande e lasciano note alla squadra.",
+            "Ogni parte arriva come bozza: la controlla un collega, poi una persona, poi il cliente.",
+            "Le bozze approvate restano nella scheda Progetto, da riaprire quando serve.",
+            "Alla fine Livia scrive i testi legali che servono, a partire dal lavoro approvato degli altri. Li legge sempre una persona.",
+            "Se un agente si ferma, l’amministratore riceve una email e può riprovare."
           ],
           "dove": "Ufficio del cliente → scheda «Progetto» → Documenti; per approvarli: Pagina di amministrazione → Uffici",
           "per": [
@@ -4200,14 +4200,13 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "pl-controllo",
           "titolo": "Il controllo dei documenti",
-          "inBreve": "Prima che una persona legga un documento, un collega lo controlla e chi l’ha scritto lo corregge.",
+          "inBreve": "Prima che una persona legga una bozza, un collega la controlla e chi l’ha scritta la corregge.",
           "dettagli": [
-            "Elena legge ogni documento appena scritto: guarda se fa quello che la fase promette, se rispetta la richiesta e se inventa qualcosa. I documenti di Elena li controlla Paolo.",
-            "Se trova dei problemi, chi ha scritto il documento lo corregge, una volta sola. La fase dopo legge il testo corretto.",
-            "Accanto alla bozza l’amministratore vede che cosa è stato trovato e se è stato corretto. Il testo corretto non viene ricontrollato dalla squadra: lo legge una persona.",
+            "Elena guarda se la bozza fa quello che è promesso, se rispetta la richiesta e se inventa qualcosa. Il lavoro di Elena lo controlla Paolo.",
+            "Se trova dei problemi, l’autore prepara una nuova versione ed Elena la ricontrolla. Dopo due controlli decide una persona.",
+            "Accanto alla bozza l’amministratore vede che cosa è stato trovato.",
             "Se il controllo non riesce, il lavoro va avanti e l’amministratore è avvisato di leggere con più attenzione.",
-            "Se una persona ha già cambiato o approvato il documento, la squadra non lo tocca.",
-            "Il cliente non vede le osservazioni: vede solo i robot al lavoro."
+            "Il cliente non vede le osservazioni: vede solo che la bozza è in controllo."
           ],
           "dove": "Pagina di amministrazione → Uffici → Documenti",
           "per": [
@@ -4219,6 +4218,70 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "etichette": [
             "documenti",
             "qualità"
+          ]
+        },
+        {
+          "id": "pl-bozza-cliente",
+          "titolo": "Il cliente guarda la bozza e decide",
+          "inBreve": "Quando una bozza è pronta, il cliente la apre a tutto schermo e la approva, o tocca il punto da cambiare.",
+          "dettagli": [
+            "Il cliente riceve una email. Nella scheda Progetto un fumetto dice chi ha preparato che cosa e apre la bozza.",
+            "Una pagina web si vede com’è, da computer e da telefono. I collegamenti e i moduli della bozza non funzionano: è solo da guardare.",
+            "Con «Va bene» la parte è finita e comincia quella dopo.",
+            "Per cambiare qualcosa il cliente tocca il punto e scrive che cosa vorrebbe, fino a 20 commenti alla volta. L’autore prepara una nuova versione.",
+            "Le versioni si guardano una accanto all’altra.",
+            "Alla terza richiesta di modifiche l’amministratore legge che forse conviene parlarne a voce."
+          ],
+          "dove": "Scheda Progetto → Apri la bozza",
+          "per": [
+            "cliente"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "bozza",
+            "approvazione",
+            "modifiche"
+          ]
+        },
+        {
+          "id": "pl-scrivi-agenti",
+          "titolo": "Scrivere a chi lavora al progetto",
+          "inBreve": "Il cliente sceglie un agente e gli scrive: la risposta arriva nella pagina.",
+          "dettagli": [
+            "Si può chiedere anche mentre si guarda una bozza: l’agente sa di quale si parla.",
+            "Gli agenti non parlano di prezzi e di ore, e non promettono date. Se serve, passano la domanda a una persona, che risponde via email.",
+            "Sono permessi 20 messaggi al giorno."
+          ],
+          "dove": "Scheda Progetto → Parla con chi ci lavora",
+          "per": [
+            "cliente"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "messaggi",
+            "domande"
+          ]
+        },
+        {
+          "id": "pl-diario",
+          "titolo": "Il diario del progetto",
+          "inBreve": "Che cosa è successo, giorno per giorno: chi ha chiesto a chi, le bozze mandate, le risposte del cliente.",
+          "dettagli": [
+            "Compare dopo l’acconto. I giorni più vecchi si aprono con un clic.",
+            "Degli agenti il cliente vede chi chiede a chi e, se c’è, una frase scritta per lui. Non legge ore, prezzi o discussioni.",
+            "Accanto, il modellino mostra le parti finite, quelle in corso e quella che aspetta il cliente."
+          ],
+          "dove": "Scheda Progetto → Diario",
+          "per": [
+            "cliente"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "diario",
+            "modellino"
           ]
         },
         {
@@ -4267,8 +4330,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "Le email del percorso",
           "inBreve": "Il cliente e l’amministratore ricevono una email a ogni passo importante.",
           "dettagli": [
-            "Al cliente: il link al suo ufficio, il preventivo (e le nuove versioni), le domande della squadra, la conferma dell’acconto, l’avviso di consegna con l’invito al saldo e il grazie per il saldo.",
-            "All’amministratore: il preventivo da approvare, una riunione o un lavoro che si è fermato, una richiesta di modifiche, le risposte del cliente alla squadra, l’acconto con i compiti per gli agenti esterni, il saldo ricevuto e chi chiede di parlare con una persona.",
+            "Al cliente: il link al suo ufficio, il preventivo (e le nuove versioni), le domande della squadra, la conferma dell’acconto, ogni bozza da guardare, l’avviso di consegna con l’invito al saldo e il grazie per il saldo.",
+            "All’amministratore: il preventivo e le bozze da approvare, una riunione o un lavoro che si è fermato, le bozze approvate o da cambiare, le risposte del cliente alla squadra, l’acconto con i compiti per gli agenti esterni, il saldo ricevuto e chi chiede di parlare con una persona.",
             "Alcuni avvisi segnalano anche un pagamento da controllare: importo diverso, doppio o su un preventivo sostituito.",
             "Le email dopo la prima rimandano al link personale già ricevuto: il server non lo conserva.",
             "Senza posta configurata le email non partono; il cliente vede tutto nel suo ufficio."
@@ -5088,15 +5151,14 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "st-scheda-progetto",
           "titolo": "La scheda Progetto",
-          "inBreve": "Nell’ufficio di un cliente la prima scheda segue il progetto: richiesta, riunione, preventivo, documenti e pagamenti.",
+          "inBreve": "Nell’ufficio di un cliente la prima scheda segue il progetto, dalla richiesta alla consegna.",
           "dettagli": [
-            "In alto dice la fase: richiesta ricevuta, la squadra è in riunione, preventivo in preparazione, preventivo pronto, preventivo accettato, acconto ricevuto, lavori in corso, in revisione, consegnato, saldo ricevuto.",
-            "Mostra richiesta, obiettivi e tempi, con i servizi richiesti.",
-            "Se la squadra ha delle domande, sono le prime della scheda.",
-            "Poi la riunione, il preventivo con le domande, i documenti e i pulsanti per pagare.",
-            "Quando il lavoro è partito, ogni fase della procedura dice a che punto è: da fare, in corso, una persona controlla, fatta.",
-            "Si aggiorna da sola quando succede qualcosa.",
-            "In fondo c’è il pulsante «Parla con una persona»."
+            "In alto un fumetto dice la cosa più importante adesso: una domanda, il preventivo, una bozza da guardare o il saldo. Se non c’è niente da fare, lo dice.",
+            "Prima dell’acconto si vedono la riunione, il preventivo con le domande a Giulio e «Come lavoreremo».",
+            "Dopo l’acconto si vedono il modellino del lavoro, le parti con il loro stato (da fare, in corso, una persona controlla, aspetta te, fatta), i messaggi con gli agenti, il diario e i documenti.",
+            "La richiesta, gli obiettivi e i tempi si riaprono con un clic.",
+            "Se qualcosa aspetta il cliente, il titolo della finestra ha un pallino.",
+            "Si aggiorna da sola quando succede qualcosa. In fondo c’è il pulsante «Parla con una persona»."
           ],
           "numeri": [
             {
@@ -5680,13 +5742,28 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   "novita": [
     {
       "data": "2026-12-24",
+      "titolo": "Il cliente segue il lavoro e approva le bozze",
+      "testo": "La scheda Progetto è nuova: un modellino cresce con il lavoro, un diario racconta che cosa succede, e ogni bozza si apre a tutto schermo. Il cliente la approva o tocca il punto da cambiare, e può scrivere a chi ci lavora.",
+      "voci": [
+        "pl-bozza-cliente",
+        "pl-scrivi-agenti",
+        "pl-diario",
+        "st-scheda-progetto",
+        "pl-documenti"
+      ]
+    },
+    {
+      "data": "2026-12-24",
       "titolo": "Gli agenti lavorano insieme, con strumenti e skill",
       "testo": "Ognuno stima le sue ore da solo, poi si fanno domande. Dopo l’acconto Paolo divide il lavoro, ognuno prepara la sua parte e un collega la controlla. Il lavoro si ferma e riprende senza perdere niente. Nella squadra c’è anche Livia, per i testi legali.",
       "voci": [
         "db-riunioni",
         "squadra-fissa",
         "robot-colleghi",
-        "st-admin-registro"
+        "st-admin-registro",
+        "pl-convocazione",
+        "pl-riunione",
+        "pl-controllo"
       ]
     },
     {

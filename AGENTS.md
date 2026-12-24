@@ -6,8 +6,8 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 
 | Path | What it is |
 |---|---|
-| `web/` | The office page: `index.html`, `office.css` and the scripts in `web/js/` (`office3d.js`: lobby, Nina's chat, client project; `contact.js`: the form to talk to a person; `catalog.js`: the rental catalogue panel) |
-| `web/js/` | Scripts in load order: `three-global.js` (a module: it sets the global `THREE`), `auth.js`, `core.js`, `batch.js`, `world.js`, `party.js`, `skyline*.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`, `ui.js`, `layout.js`, `vr.js`, `live.js`, `watchdogs.js`, `outcomes.js`, `changes.js`, `events.js`, `recap.js`, `tour.js`, `office3d.js`, `contact.js`, `catalog.js`, `connection.js`, `boot.js` |
+| `web/` | The office page: `index.html`, `office.css` and the scripts in `web/js/` (`office3d.js`: lobby, Nina's chat, the office of a client; `project.js`: the project tab; `lectern.js`: the window where the client looks at a draft and approves it; `contact.js`: the form to talk to a person; `catalog.js`: the rental catalogue panel) |
+| `web/js/` | Scripts in load order: `three-global.js` (a module: it sets the global `THREE`), `auth.js`, `core.js`, `batch.js`, `world.js`, `party.js`, `skyline*.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`, `ui.js`, `layout.js`, `vr.js`, `live.js`, `watchdogs.js`, `outcomes.js`, `changes.js`, `events.js`, `recap.js`, `tour.js`, `office3d.js`, `project.js`, `lectern.js`, `contact.js`, `catalog.js`, `connection.js`, `boot.js` |
 | `web/js/batch.js` | The `interior` group and `bakeStatic`: at start, the static meshes of the building are joined, one mesh per material, to keep the draw calls low. Mark with `keepLive()` each object that code moves, hides, re-materials or raycasts. |
 | `web/js/skyline*.js` | `skyline.js`: shared city helpers. `skyline-milan.js`: Milan and its landmarks. `skyline-cities.js`: atmosphere, `buildRealCity`, `CITIES`, `setCity`. `skyline-life.js`: clouds, helicopter, roof lights. `skyline-tiles.js`: the Milan pilot tiles and `cityBuildings` (pick and highlight a building). The floor grid is at the end of `world.js`. |
 | `web/atelier.html`, `web/js/atelier.js` | The atelier page at `/atelier.html`: a small 3D table with two colleagues. A visitor can wave, sit down and turn the view. The office does not link to it |
@@ -50,10 +50,11 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 3. `auth.js` and `core.js` load next. `auth.js` sets `STATIC_WEB`, `O3D_SESSION` and `HOSTED_OFFICE`. `core.js` sets `$`, `scene` and the shared materials. Every other script needs them. `batch.js` comes right after `core.js`: the scene files put their meshes in its `interior` group, and `boot.js` joins the static ones (`bakeStatic`) before the first frame.
 4. The scene files come next: `world.js`, `party.js`, `skyline.js`, `skyline-milan.js`, `skyline-cities.js`, `skyline-life.js`, `skyline-tiles.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`. Each `skyline-*.js` file loads after `skyline.js`. `skyline-tiles.js` loads after the other `skyline-*.js` files.
 5. `ui.js` and `watchdogs.js` define `toast` and `chime`. `office3d.js` replaces both for the lobby, so it must load after them.
-6. `live.js` needs `auth.js`. `events.js` needs `live.js`, `watchdogs.js` and `outcomes.js`.
-7. `boot.js` loads last. It starts the office.
-8. Code that runs at load time (not inside a function) belongs only in `boot.js`. The exception is the small setup that a script needs for its own constants.
-9. If you add a script, put it after every script it uses. Do not move a tag without a reason.
+6. `project.js` and `lectern.js` need `office3d.js`. `lectern.js` shows a draft in a sandboxed frame without scripts: never relax the `sandbox` attribute.
+7. `live.js` needs `auth.js`. `events.js` needs `live.js`, `watchdogs.js` and `outcomes.js`.
+8. `boot.js` loads last. It starts the office.
+9. Code that runs at load time (not inside a function) belongs only in `boot.js`. The exception is the small setup that a script needs for its own constants.
+10. If you add a script, put it after every script it uses. Do not move a tag without a reason.
 
 The test `scripts/load-order.test.mjs` runs the scripts in this order in a sandbox. It fails at the first `ReferenceError` or temporal dead zone error. It also fails if `three-global.js` is not the first script or if a script has no `defer`, in `web/index.html` and in `web/atelier.html`. Run `npm test` after you change the order.
 
