@@ -4082,12 +4082,13 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "pl-preventivo",
           "titolo": "Il preventivo di Giulio",
-          "inBreve": "Giulio scrive il preventivo con il listino dell’amministratore.",
+          "inBreve": "Giulio sceglie le voci dal catalogo dei servizi, il server calcola i prezzi.",
           "dettagli": [
-            "Ogni voce ha una descrizione e un importo; ci sono anche tempi e note.",
-            "Il server ricalcola imponibile, IVA, totale e acconto (metà del totale): i prezzi non li decide il modello.",
+            "Giulio sceglie solo le voci e le quantità; ci sono anche tempi e note.",
+            "Il server calcola ogni importo, l’imponibile, l’IVA, il totale e l’acconto (metà del totale): i prezzi non li decide il modello.",
+            "Se il cliente chiede qualcosa che il catalogo non vende, l’amministratore lo legge in un avviso e il preventivo resta in bozza.",
             "Il totale deve stare tra 100 € e 200.000 €.",
-            "Senza listino scritto dall’amministratore la riunione si ferma prima del preventivo, fino al nuovo tentativo.",
+            "Se il catalogo è vuoto la riunione si ferma prima del preventivo, fino al nuovo tentativo.",
             "Il preventivo vale 30 giorni; poi il cliente deve chiederne uno nuovo.",
             "Se l’amministratore manda una nuova versione, sostituisce la vecchia e il cliente riceve una nuova email."
           ],
@@ -4833,9 +4834,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "st-admin-impostazioni",
           "titolo": "Admin: le impostazioni",
-          "inBreve": "Il listino, l’IVA, i limiti e lo stato dei servizi collegati.",
+          "inBreve": "I servizi e i prezzi, l’IVA, i limiti e lo stato dei servizi collegati.",
           "dettagli": [
-            "Il listino e le regole di prezzo: la squadra ne rispetta i limiti di ore in riunione e Giulio li usa per i preventivi.",
+            "I servizi e i prezzi: si cambiano, si aggiungono e si tolgono, voce per voce. Le ore di ogni voce guidano la squadra in riunione.",
+            "Le regole per la squadra, facoltative: un testo libero che gli esperti leggono.",
             "L’IVA (di base 22%) e le riunioni automatiche al giorno (di base 30).",
             "I due tetti di spesa per ufficio, in dollari.",
             "L’interruttore per inviare i preventivi in automatico, con un avviso prima di accenderlo.",
@@ -4928,7 +4930,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Nina fa poche domande, una alla volta: nome, cosa serve, obiettivi, tempi, budget ed email.",
             "Prima di salvare, riepiloga e chiede conferma dell’email.",
             "Alla fine un pulsante «Apri il tuo ufficio» porta all’ufficio personale.",
-            "Nina non dà prezzi né tempi: dopo la riunione della squadra, il preventivo arriva con Giulio, per email e nell’ufficio.",
+            "Nina non calcola prezzi e non promette tempi: indica i prezzi di partenza in «Servizi e prezzi». Dopo la riunione della squadra, il preventivo arriva con Giulio, per email e nell’ufficio.",
             "Il modello e i testi di Nina li sceglie l’amministratore.",
             "La chat resta se ricarichi la pagina.",
             "Sotto la chat una riga fissa dice che Nina è un’assistente AI e che una persona di inKarma controlla ogni preventivo prima dell’invio. Se l’amministratore accende l’invio automatico, questa promessa sparisce.",
@@ -4943,6 +4945,29 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "dal": "2026-12-01",
           "etichette": [
             "strumento"
+          ]
+        },
+        {
+          "id": "st-servizi-prezzi",
+          "titolo": "Servizi e prezzi",
+          "inBreve": "Che cosa vende inKarma e quanto costa, sotto la chat con Nina.",
+          "dettagli": [
+            "Sei servizi: siti web, SEO, marketing, social, grafiche e creazione di agenti AI.",
+            "Ogni servizio si apre e mostra le sue voci, che cosa è compreso e il prezzo di partenza, IVA esclusa.",
+            "Il prezzo è a progetto, a pagina, a pezzo o al mese.",
+            "«Parlane con Nina» prepara il primo messaggio della chat.",
+            "Sono gli stessi prezzi che il server usa nei preventivi: se l’amministratore ne cambia uno, cambia in tutti e due i posti."
+          ],
+          "dove": "Lobby → scheda «Nina» → Servizi e prezzi",
+          "per": [
+            "visitatore",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "prezzi",
+            "servizi"
           ]
         },
         {
@@ -5360,7 +5385,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "Cosa esce dal server",
           "inBreve": "Escono tre cose: i testi per l’intelligenza artificiale, le email e i dati del pagamento.",
           "dettagli": [
-            "Ai modelli di intelligenza artificiale vanno la chat con Nina, la richiesta del cliente (senza nome né email), le domande sul preventivo e il listino dei prezzi.",
+            "Ai modelli di intelligenza artificiale vanno la chat con Nina, la richiesta del cliente (senza nome né email), le domande sul preventivo e il catalogo dei servizi con i prezzi.",
             "Le email partono dal server di posta; se la posta non è attiva, il link appare solo nella chat.",
             "Al servizio di pagamento vanno solo l’email del cliente, il nome del progetto e l’importo. I dati della carta non toccano Office3D.",
             "I caratteri di scrittura arrivano dal nostro server: chi visita non contatta altri siti.",
@@ -5402,7 +5427,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "I soldi li calcola il server",
           "inBreve": "I prezzi e i pagamenti non si fidano mai del modello né della pagina.",
           "dettagli": [
-            "Il modello propone le voci; imponibile, IVA, totale, acconto e saldo li calcola il server.",
+            "Il modello sceglie solo le voci e le quantità; importi, imponibile, IVA, totale, acconto e saldo li calcola il server.",
             "Per pagare, il server usa gli importi del preventivo salvato, non quelli che arrivano dalla pagina.",
             "Un pagamento conta solo se il servizio lo conferma con una firma e se importo, valuta e ufficio sono quelli attesi.",
             "Se un pagamento arriva due volte o con un importo diverso, non viene segnato e l’amministratore riceve una email."
@@ -5535,6 +5560,18 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     }
   ],
   "novita": [
+    {
+      "data": "2026-12-24",
+      "titolo": "I servizi e i prezzi, uguali per tutti",
+      "testo": "Nella lobby si leggono i sei servizi con i prezzi di partenza. L’amministratore li cambia dalle impostazioni. Giulio sceglie le voci, il server calcola gli importi, e quello che non è in catalogo aspetta una persona.",
+      "voci": [
+        "st-servizi-prezzi",
+        "pl-preventivo",
+        "st-admin-impostazioni",
+        "st-scheda-nina",
+        "db-importi"
+      ]
+    },
     {
       "data": "2026-12-24",
       "titolo": "Ogni documento è controllato, ogni fase dice a che punto è",

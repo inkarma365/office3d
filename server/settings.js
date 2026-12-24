@@ -2,6 +2,7 @@
 // The database keeps only what differs from the defaults (server/prompts.js and the model in .env), so a better
 // default in a new release reaches every agent the admin has not touched. Every refusal says in Italian what is wrong.
 import { isObject } from './lib.js';
+import { DEFAULT_SERVICES, servicesError } from './services.js';
 import { systemPromptFor, stepsOf, placeholdersIn, AGENT_DEFAULTS } from './prompts.js';
 
 export class SettingsError extends Error {
@@ -19,7 +20,10 @@ const wholeIn = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max
 // The office settings: default value and the check of a new value.
 const SETTINGS = {
   quote_auto_send: { value: false, check: v => typeof v === 'boolean' || fail('L’invio automatico del preventivo è acceso (true) o spento (false).') },
-  price_list: { value: '', check: v => (typeof v === 'string' && v.length <= 20000) || fail('Il listino è un testo di al massimo 20000 caratteri.') },
+  // What we sell and for how much: the server works out each quote from it (server/services.js).
+  services: { value: DEFAULT_SERVICES, check: v => { const err = servicesError(v); return !err || fail(err); } },
+  // The team's own rules next to the catalogue, in free text. It never sets a price.
+  price_list: { value: '', check: v => (typeof v === 'string' && v.length <= 20000) || fail('Le regole per la squadra sono un testo di al massimo 20000 caratteri.') },
   vat_percent: { value: 22, check: v => wholeIn(v, 0, 100) || fail('L’IVA è un numero intero tra 0 e 100.') },
   meetings_per_day: { value: 30, check: v => wholeIn(v, 0, 1000) || fail('Le riunioni al giorno sono un numero intero tra 0 e 1000.') },
   // What the agents may spend on one office, in whole US cents: OpenRouter bills in dollars (server/budget.js).

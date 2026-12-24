@@ -1,4 +1,5 @@
 import { test, before, after } from 'node:test';
+import { DEFAULT_SERVICES } from './services.js';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -18,6 +19,7 @@ const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const quiet = { log() {}, error() {}, warn() {} };
 let app, base, host, db, sent = [], modelReplies = [];
 
+const SERVICES = [{ id: 'siti', nome: 'Siti', sommario: 'Siti chiari.', voci: [{ codice: 'design', nome: 'Design', prezzo_cents: 60000, unita: 'progetto', ore: 10, compreso: 'Bozze e mockup.' }] }];
 // The pipeline's steps (server/pipeline.js) ask for JSON: a fitting answer for each step, told apart by the template.
 function stepAnswer(body) {
   const u = body.messages.at(-1).content;
@@ -25,7 +27,7 @@ function stepAnswer(body) {
   if (u.includes('Sei in riunione')) return { attivita: [{ titolo: 'Analisi', ore: 4 }], rischi: [], domande: u.includes('Domanda segreta') ? ['Quante foto hai?'] : [] };
   if (u.includes('tocca a te decidere')) return { decisioni: [], domande_cliente: ['Quante foto hai?', 'Quanti dolci?'] };
   if (u.includes('Scrivi la procedura')) return { fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'Bozze', consegna: 'Mockup', ore: 10 }], tempi: '3 settimane' };
-  if (u.includes('Scrivi il preventivo')) return { voci: [{ descrizione: 'Design', ore: 10, importo_cents: 60000 }], tempi: '3 settimane', note: '' };
+  if (u.includes('Scrivi il preventivo')) return { voci: [{ codice: 'design', quantita: 1 }], tempi: '3 settimane', note: '' };
   if (u.includes('domanda sul preventivo')) return { risposta: 'Certo, è incluso.', chiede_modifiche: false };
   if (u.includes('controllare il documento')) return { esito: 'ok', problemi: [] };
   return { titolo: 'Documento', testo: 'Testo' };
@@ -442,7 +444,7 @@ test('every route of the project path checks its key', async () => {
 });
 
 test('from the brief to a sent quote: the meeting runs by itself, the client never sees the draft, then asks Giulio', async () => {
-  await call('PUT', '/api/admin/settings', { price_list: 'Ora di lavoro: 60 €' }, admin);
+  await call('PUT', '/api/admin/settings', { services: SERVICES }, admin);
   try {
     sent = [];
     const s = (await call('POST', '/api/admin/sessions', { brief, mail: false, meeting: true }, admin)).body;
@@ -473,11 +475,11 @@ test('from the brief to a sent quote: the meeting runs by itself, the client nev
     assert.deepEqual((await call('GET', `/api/s/${s.id}/project`, undefined, key)).body.questions.map(x => x.question), ['Il dominio è incluso?']);
     assert.equal((await call('GET', `/api/s/${s.id}/documents/1`, undefined, key)).status, 404);
     assert.equal((await call('GET', `/api/admin/sessions/${s.id}/documents/1`, undefined, admin)).status, 404);
-  } finally { await call('PUT', '/api/admin/settings', { price_list: '' }, admin); }
+  } finally { await call('PUT', '/api/admin/settings', { services: DEFAULT_SERVICES }, admin); }
 });
 
 test('the team’s questions: a person sends them, the client answers with their key, and the quote is written again', async () => {
-  await call('PUT', '/api/admin/settings', { price_list: 'Ora di lavoro: 60 €' }, admin);
+  await call('PUT', '/api/admin/settings', { services: SERVICES }, admin);
   try {
     const s = (await call('POST', '/api/admin/sessions', { brief: { ...brief, note: 'Domanda segreta' }, mail: false, meeting: true }, admin)).body;
     const key = { Authorization: 'Bearer ' + s.url.split('#k=')[1] }, at = `/api/admin/sessions/${s.id}`, mine = `/api/s/${s.id}`;
@@ -500,11 +502,11 @@ test('the team’s questions: a person sends them, the client answers with their
     assert.equal((await call('POST', `${at}/quote/redo`, undefined, admin)).status, 200);
     await app.pipeline.running(s.id);
     assert.deepEqual((await call('GET', at, undefined, admin)).body.quotes.map(x => [x.version, x.status]), [[2, 'draft'], [1, 'superseded']]);
-  } finally { await call('PUT', '/api/admin/settings', { price_list: '' }, admin); }
+  } finally { await call('PUT', '/api/admin/settings', { services: DEFAULT_SERVICES }, admin); }
 });
 
 test('a document stays a draft until the admin approves it: the client gets the same answer as for a number that does not exist', async () => {
-  await call('PUT', '/api/admin/settings', { price_list: 'Ora di lavoro: 60 €' }, admin);
+  await call('PUT', '/api/admin/settings', { services: SERVICES }, admin);
   try {
     const s = (await call('POST', '/api/admin/sessions', { brief, mail: false, meeting: true }, admin)).body, viewer = s.url.split('#k=')[1];
     const key = { Authorization: 'Bearer ' + viewer }, at = `/api/admin/sessions/${s.id}`;
@@ -535,7 +537,7 @@ test('a document stays a draft until the admin approves it: the client gets the 
     assert.deepEqual([read.status, read.body.title, read.body.body], [200, 'Zibellino', 'Lo zafferano segreto']);
     await tick(); w.ws.close();
     assert.ok(w.msgs.some(m => m.type === 'event' && m.event.session.activity === 'Documento consegnato: Zibellino'));
-  } finally { await call('PUT', '/api/admin/settings', { price_list: '' }, admin); }
+  } finally { await call('PUT', '/api/admin/settings', { services: DEFAULT_SERVICES }, admin); }
 });
 
 test('an office made by the admin has no meeting unless the body asks for one', async () => {
@@ -544,4 +546,17 @@ test('an office made by the admin has no meeting unless the body asks for one', 
   const key = { Authorization: 'Bearer ' + s.url.split('#k=')[1] };
   const p = (await call('GET', `/api/s/${s.id}/project`, undefined, key)).body;
   assert.equal(p.meeting, null); assert.equal(p.quote, null);
+});
+
+test('the price list is public without our hours, and a changed price shows at once', async () => {
+  const list = (await call('GET', '/api/services')).body.services;
+  assert.deepEqual(list.map(x => x.nome), DEFAULT_SERVICES.map(x => x.nome));
+  assert.ok(!JSON.stringify(list).includes('"ore"') && !JSON.stringify(list).includes('"codice"'));
+  assert.equal((await call('PUT', '/api/admin/settings', { services: SERVICES })).status, 401);
+  try {
+    await call('PUT', '/api/admin/settings', { services: SERVICES }, admin);
+    assert.deepEqual((await call('GET', '/api/services')).body.services, [{ id: 'siti', nome: 'Siti', sommario: 'Siti chiari.', voci: [{ nome: 'Design', compreso: 'Bozze e mockup.', unita: 'progetto', prezzo_cents: 60000 }] }]);
+    const bad = await call('PUT', '/api/admin/settings', { services: [{ ...SERVICES[0], voci: [{ ...SERVICES[0].voci[0], prezzo_cents: 0 }] }] }, admin);
+    assert.equal(bad.status, 400); assert.match(bad.body.error, /prezzo di «Design»/);
+  } finally { await call('PUT', '/api/admin/settings', { services: DEFAULT_SERVICES }, admin); }
 });

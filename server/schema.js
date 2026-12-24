@@ -466,7 +466,13 @@ const STEP_9 = `
   ALTER TABLE documents ADD COLUMN review TEXT CHECK (review IS NULL OR json_valid(review));
 `;
 
-const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7), db => db.exec(STEP_8), db => db.exec(STEP_9)];
+// Step 10: `off_catalog` lists what the client asked for and the catalogue does not sell (server/services.js): it has no price
+// in the quote, and only the admin reads it. NULL on quotes written before this step.
+const STEP_10 = `
+  ALTER TABLE quotes ADD COLUMN off_catalog TEXT CHECK (off_catalog IS NULL OR json_valid(off_catalog));
+`;
+
+const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7), db => db.exec(STEP_8), db => db.exec(STEP_9), db => db.exec(STEP_10)];
 export const SCHEMA_VERSION = STEPS.length;
 
 /** Brings the database to SCHEMA_VERSION. Each step and its version number commit together, or not at all. */

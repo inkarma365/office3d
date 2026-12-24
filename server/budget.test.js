@@ -26,7 +26,7 @@ const ANSWERS = {
   riunione: () => ({ attivita: Array.from({ length: 8 }, (_, i) => ({ titolo: `${i} ${TEXT}`, ore: 6 })), rischi: Array(4).fill(TEXT), domande: Array(4).fill(TEXT), obiezioni: Array(2).fill({ a: 'marta', punto: TEXT, motivo: TEXT, proposta: TEXT }) }),
   decisioni: () => ({ decisioni: Array.from({ length: 8 }, (_, i) => ({ n: i + 1, esito: 'accolta', decisione: TEXT, motivo: TEXT, per_cliente: TEXT })), domande_cliente: Array(3).fill(TEXT) }),
   procedura: () => ({ fasi: PHASES.map(responsabile => ({ titolo: `Fase di ${responsabile}`, responsabile, attivita: TEXT.repeat(4), consegna: TEXT.repeat(2), ore: 20 })), tempi: '6 settimane' }),
-  preventivo: () => ({ voci: Array.from({ length: 10 }, (_, i) => ({ descrizione: `${i} ${TEXT}`, ore: 10, importo_cents: 60000 })), tempi: '6 settimane', note: TEXT.repeat(4) }),
+  preventivo: () => ({ voci: ['sito-negozio', 'sito-pagina-extra', 'sito-lingua', 'seo-analisi', 'seo-locale', 'marketing-piano', 'social-avvio', 'grafica-logo'].map(codice => ({ codice, quantita: 1 })), tempi: '6 settimane', note: TEXT.repeat(4) }),
   risposta: () => ({ risposta: TEXT.repeat(4), chiede_modifiche: false }),
   lavoro: () => ({ titolo: 'Documento', testo: TEXT.repeat(80) }),
   controllo: () => ({ esito: 'da_correggere', problemi: Array(5).fill({ punto: TEXT, correzione: TEXT }) }),   // the dear case: every document is corrected

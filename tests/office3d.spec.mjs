@@ -12,6 +12,19 @@ test('the lobby: the whole team plus Nina, in Milan, and Nina greets you', async
   expect(await page.evaluate(() => uiPrefs.city)).toBe(await page.evaluate(() => O3D_CITY));
 });
 
+test('the lobby lists the services with their prices, and one click starts the talk with Nina about one', async ({ page, office }) => {
+  await page.goto(office.url);
+  const list = page.locator('#o3d-services');
+  await expect(list).toBeVisible({ timeout: 30_000 });
+  await expect(list.locator('.o3d-service')).toHaveCount(6);
+  const seo = list.locator('.o3d-service', { hasText: 'SEO' }).first();
+  await seo.locator('summary').click();
+  await expect(seo).toContainText('350 € al mese');
+  await seo.getByRole('button', { name: 'Parlane con Nina' }).click();
+  await expect(page.locator('#o3d-input')).toHaveValue('Mi interessa: SEO. ');
+  await expect(page.locator('#o3d-input')).toBeFocused();
+});
+
 test('the lobby shows only what a visitor needs, and says that the work is an example', async ({ page, office }) => {
   test.setTimeout(180_000);   // three loads of the building in software WebGL
   await page.goto(office.url + '/');

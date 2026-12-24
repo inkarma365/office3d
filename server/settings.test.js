@@ -1,4 +1,5 @@
 // The admin's choices for the agents and the office settings: defaults, what is stored, and every refusal.
+import { DEFAULT_SERVICES } from './services.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from './db.js';
@@ -31,7 +32,7 @@ test('the defaults: Nina and the 8 members, their steps, the base model, the gre
 test('every default template uses only its placeholders and states the JSON shape package B reads', () => {
   const shapes = { convocazione: ['"esperti"', '"ordine_del_giorno"'], riunione: ['"attivita"', '"titolo"', '"ore"', '"rischi"', '"domande"', '"obiezioni"', '"a"', '"punto"', '"motivo"', '"proposta"'],
     decisioni: ['"decisioni"', '"n"', '"esito"', '"decisione"', '"motivo"', '"per_cliente"', '"domande_cliente"'],
-    procedura: ['"fasi"', '"responsabile"', '"attivita"', '"consegna"', '"tempi"'], preventivo: ['"voci"', '"descrizione"', '"importo_cents"', '"tempi"', '"note"'],
+    procedura: ['"fasi"', '"responsabile"', '"attivita"', '"consegna"', '"tempi"'], preventivo: ['"voci"', '"codice"', '"quantita"', '"fuori_catalogo"', '"tempi"', '"note"'],
     risposta: ['"risposta"', '"chiede_modifiche"'], lavoro: ['"titolo"', '"testo"'],
     controllo: ['"esito"', '"problemi"', '"punto"', '"correzione"'], correzione: ['"titolo"', '"testo"'] };
   for (const id of ['nina', 'paolo', 'giulio', 'sara']) for (const st of stepsOf(id)) {
@@ -82,8 +83,8 @@ test('every wrong value is refused in Italian, and a refused change saves nothin
 const COSTS = { cap_before_deposit_cents: 50, cap_total_cents: 300, agents_paused: false };
 test('office settings: defaults, checks before any write, and the database keeps JSON', () => {
   const { db, s } = fresh();
-  assert.deepEqual(s.all(), { quote_auto_send: false, price_list: '', vat_percent: 22, meetings_per_day: 30, ...COSTS });
-  assert.deepEqual(s.setMany({ quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', vat_percent: 10 }), { quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', vat_percent: 10, meetings_per_day: 30, ...COSTS });
+  assert.deepEqual(s.all(), { quote_auto_send: false, price_list: '', services: DEFAULT_SERVICES, vat_percent: 22, meetings_per_day: 30, ...COSTS });
+  assert.deepEqual(s.setMany({ quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', vat_percent: 10 }), { quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', services: DEFAULT_SERVICES, vat_percent: 10, meetings_per_day: 30, ...COSTS });
   assert.equal(s.set('meetings_per_day', 5), 5);
   refused(() => s.setMany({ vat_percent: 4, meetings_per_day: -1 }), /riunioni/);
   assert.equal(s.get('vat_percent'), 10, 'nothing of a refused change is saved');

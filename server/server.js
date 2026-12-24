@@ -17,6 +17,7 @@ import { createContacts, checkContact, ContactError } from './contacts.js';
 import { createCatalog, CatalogError } from './catalog.js';
 import { createKarma, KarmaError } from './karma.js';
 import { createSettings, SettingsError } from './settings.js';
+import { publicServices } from './services.js';
 import { createLlm } from './llm.js';
 import { createUsage } from './usage.js';
 import { createBudget } from './budget.js';
@@ -558,6 +559,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (req.method === 'GET' && p === '/api/onboarding/info') return infoBusy(ipHash(req)) ? json(res, 429, TOO_MANY, { 'Retry-After': '60' }) : json(res, 200, { personChecks: personChecks() });
     if (p === '/api/contact') return contact(req, res);
     if (req.method === 'GET' && p === '/api/team') return json(res, 200, { reception: team.reception, members: team.members.map(({ id, name, role, intro, color, look }) => ({ id, name, role, intro, color, look })) }, { 'Cache-Control': 'public, max-age=300' });
+
+    // What we sell and for how much: the same prices the quotes use, without our hours.
+    if (req.method === 'GET' && p === '/api/services') return infoBusy(ipHash(req)) ? json(res, 429, TOO_MANY, { 'Retry-After': '60' })
+      : json(res, 200, { services: publicServices(settings.get('services')) }, { 'Cache-Control': 'public, max-age=60' });
 
     if (p === '/api/catalog') {
       if (req.method !== 'GET') return deny(req, res, 405);

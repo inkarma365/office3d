@@ -105,6 +105,23 @@ function o3dTeamCard() {
   el.innerHTML = o3d.team.members.map(m => `<li><i style="background:${o3dEsc(m.color)}"></i><b>${o3dEsc(m.name)}</b><span>${o3dEsc(m.role)}</span></li>`).join('');
 }
 
+/* ---------- What we sell, with its prices ---------- */
+const O3D_UNIT = { pagina: ' a pagina', pezzo: ' l’uno', mese: ' al mese' };
+async function o3dServicesLoad() {
+  let list; try { const r = await fetch('/api/services'); list = r.ok ? (await r.json()).services : null; } catch (_) { list = null; }
+  if (!Array.isArray(list) || !list.length) return;               // no list, no heading: Nina answers anyway
+  $('#o3d-services-list').innerHTML = list.map(s => `<details class="o3d-service"><summary><b>${o3dEsc(s.nome)}</b><span>${o3dEsc(s.sommario)}</span></summary>
+    <ul>${s.voci.map(v => `<li><b>${o3dEsc(v.nome)}</b><em>${o3dEsc(o3dEur(v.prezzo_cents).replace(',00', ''))}${O3D_UNIT[v.unita] || ''}</em><span>${o3dEsc(v.compreso)}</span></li>`).join('')}</ul>
+    <button type="button" class="btn sm" data-service="${o3dEsc(s.nome)}">Parlane con Nina</button></details>`).join('');
+  $('#o3d-services').hidden = false;
+  $('#o3d-services-list').addEventListener('click', e => {
+    const b = e.target.closest('[data-service]'); if (!b) return;
+    const input = $('#o3d-input'); if (input.disabled) return;
+    if (!input.value.trim()) input.value = `Mi interessa: ${b.dataset.service}. `;   // what the visitor was writing stays
+    input.focus();
+  });
+}
+
 /* ---------- Nina's chat ---------- */
 function o3dChatSetup() {
   const form = $('#o3d-form'), input = $('#o3d-input');
@@ -116,6 +133,7 @@ function o3dChatSetup() {
   fetch('/api/onboarding/info').then(r => r.ok ? r.json() : null).then(d => { if (d) o3dChecks(d.personChecks); }).catch(() => {});
   if (!o3d.chatId) o3dCall({}).then(r => r && o3dBubble('nina', r.reply));
   o3dLock(o3d.done);
+  o3dServicesLoad();
 }
 // The page promises that a person checks each quote only once the server says so: without an answer it says nothing.
 function o3dChecks(on) { $('#o3d-checks').hidden = on !== true; }

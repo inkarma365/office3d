@@ -18,7 +18,7 @@ const ANSWERS = {
   decisioni: () => ({ decisioni: [{ n: 1, esito: 'accolta', decisione: 'Una pagina sola per i dolci', motivo: 'Meno costi', per_cliente: 'Un catalogo in una pagina sola: più facile da aggiornare.' }], domande_cliente: ['Hai già le foto?', 'Vuoi vendere online?'] }),
   procedura: () => ({ fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'Bozze', consegna: 'Mockup', ore: 10 },
     { titolo: 'Sviluppo', responsabile: 'luca', attivita: 'Pagine', consegna: 'Sito online', ore: 20 }], tempi: '4 settimane' }),
-  preventivo: () => ({ voci: [{ descrizione: 'Design', ore: 10, importo_cents: 60000 }, { descrizione: 'Sviluppo', ore: 20, importo_cents: 120001 }], tempi: '4 settimane', note: 'Hosting escluso' }),
+  preventivo: () => ({ voci: [{ codice: 'design', quantita: 1 }, { codice: 'sviluppo', quantita: 1 }], tempi: '4 settimane', note: 'Hosting escluso' }),
   risposta: () => ({ risposta: 'Sì, è incluso.', chiede_modifiche: false }),
   lavoro: () => ({ titolo: 'Documento', testo: 'Testo del documento' }),
   controllo: () => ({ esito: 'ok', problemi: [] }),
@@ -30,12 +30,17 @@ const STEP_OF = [['convocare la riunione', 'convocazione'], ['Sei in riunione', 
 const BRIEF = { nome: 'Mario Rossi', azienda: 'Pasticceria Rossi', email: 'mario@example.com', progetto: 'Sito Rossi', servizi: ['sito web'],
   descrizione: 'Un sito per i dolci', obiettivi: 'Più clienti', tempi: '2 mesi', budget: '5000 €' };
 
+// A small price list, so the sums stay easy to read.
+const piece = (codice, nome, prezzo_cents, ore, unita = 'progetto') => ({ codice, nome, prezzo_cents, unita, ore, compreso: 'Tutto il necessario.' });
+const SERVICES = [{ id: 'siti', nome: 'Siti', sommario: '', voci: [piece('design', 'Design', 60000, 10), piece('sviluppo', 'Sviluppo', 120001, 20),
+  piece('grande', 'Sito grande', 190000, 72), piece('pacchetto', 'Pacchetto', 190000, 0), piece('pagina', 'Pagina in più', 9500, 2, 'pagina'), piece('ritocco', 'Ritocco', 5000, 1)] }];
+
 // `script[step]` holds answers to use before the defaults: an object (JSON), a string (raw text) or 400 (a refusal).
 function setup({ env = {}, values = { price_list: 'Ora di lavoro: 60 €' }, db = openDb(':memory:') } = {}) {
   const team = loadTeam();
   const cfg = config({ OPENROUTER_API_KEY: 'k', PUBLIC_URL: 'https://office.example.test', ADMIN_EMAIL: 'admin@example.test', ...env });
   const settings = createSettings(db.raw, { team, defaults: { model: 'base/m' } });
-  if (values) settings.setMany(values);
+  settings.setMany({ services: SERVICES, ...values });
   const calls = [], script = {}, sent = [];
   const fetchImpl = async (url, init) => {
     const body = JSON.parse(init.body), user = body.messages.at(-1).content;
@@ -146,14 +151,14 @@ test('a failed expert stops the meeting with an Italian error and one mail; retr
 });
 
 test('without a price list the quote step stops with a clear error; retry writes only the quote', async () => {
-  const o = setup({ values: null });
+  const o = setup({ values: { services: [] } });
   const { pipeline, calls, settings, sent, s } = await drafted(o);
   let v = pipeline.view(s.id);
-  assert.equal(v.meeting.status, 'error'); assert.match(v.meeting.error, /^Manca il listino/);
+  assert.equal(v.meeting.status, 'error'); assert.match(v.meeting.error, /^Manca il catalogo/);
   assert.ok(v.meeting.procedure, 'meeting and procedure still ran');
   assert.ok(!calls.some(c => c.step === 'preventivo'), 'Giulio does not guess prices');
-  assert.equal(v.quotes.length, 0); assert.match(toAdmin(sent)[0].text, /Manca il listino/);
-  settings.set('price_list', 'Ora: 50 €');
+  assert.equal(v.quotes.length, 0); assert.match(toAdmin(sent)[0].text, /Manca il catalogo/);
+  settings.set('services', SERVICES);
   const before = calls.length;
   await pipeline.retry(s.id);
   assert.deepEqual(calls.slice(before).map(c => c.step), ['preventivo']);
@@ -172,9 +177,9 @@ test('quote checks: 1-30 items, whole positive cents, total from 100 € to 200 
   assert.equal(checkQuote({ voci: [item(10000)] }, 0).deposit_cents, 5000);
   // A model answer that fails the checks is a failed step.
   const o = setup();
-  o.script.preventivo = [{ voci: [item('600')] }];
+  o.script.preventivo = [{ voci: [{ codice: 'ritocco', quantita: 1 }] }];
   const { pipeline, s } = await drafted(o);
-  assert.match(pipeline.view(s.id).meeting.error, /^Giulio non è riuscito a scrivere il preventivo: L’importo della voce 1/);
+  assert.match(pipeline.view(s.id).meeting.error, /^Giulio non è riuscito a scrivere il preventivo: .*tra 100,00 €/);
 });
 
 test('one run per office at a time: a second start or retry while it runs does nothing', async () => {
@@ -356,29 +361,46 @@ test('open pages see the robots work and reload the project; an office nobody ha
   assert.ok(tenants.get(closed.id).store.recent.some(e => e.type === 'Stop' && e.sessionId === 'paolo'));
 });
 
-test('every expert and Paolo read the price list, so its limits on the hours count; without one they are told so', async () => {
+test('every expert and Paolo read the catalogue and the rules, only Giulio its codes and prices; without one they are told so', async () => {
   const { calls, settings, office, pipeline } = await drafted();
   const read = () => calls.filter(c => ['riunione', 'procedura', 'preventivo'].includes(c.step));
   assert.equal(read().length, 6);
   for (const c of read()) assert.match(c.user, /Ora di lavoro: 60 €/, `${c.agent}:${c.step}`);
+  for (const c of read()) assert.equal(/\[design\][^\n]*600 euro/.test(c.user), c.step === 'preventivo', `${c.agent}:${c.step}`);
   assert.match(calls.at(-1).user, /Ore totali: 30/);
-  settings.set('price_list', ''); calls.length = 0;
+  settings.setMany({ price_list: '', services: [] }); calls.length = 0;
   await pipeline.start(office().id);
-  assert.match(calls.find(c => c.step === 'procedura').user, /Non c’è ancora un listino/);
+  assert.match(calls.find(c => c.step === 'procedura').user, /Non c’è ancora un catalogo/);
+});
+
+test('what the catalogue does not sell stops the automatic sending, and only the admin reads it', async () => {
+  const o = setup({ values: { quote_auto_send: true } });
+  o.script.preventivo = [{ voci: [{ codice: 'design', importo_cents: 1 }, { codice: 'pagina', quantita: 2 }], fuori_catalogo: ['Un’app per il telefono'], tempi: '', note: '' }];
+  const { pipeline, sent, s } = await drafted(o), v = pipeline.view(s.id);
+  assert.equal(v.session.stage, 'quote_draft'); assert.equal(toClient(sent).length, 0);
+  assert.deepEqual(v.quotes[0].voci.map(x => [x.descrizione, x.importo_cents]), [['Design', 60000], ['Pagina in più (2 pagine)', 19000]], 'the server prices, not the model');
+  assert.deepEqual(v.quotes[0].fuori, ['Un’app per il telefono']);
+  assert.match(toAdmin(sent)[0].text, /il catalogo non vende[^]*- Un’app per il telefono/);
+  await pipeline.approveQuote(s.id);
+  assert.ok(!JSON.stringify(pipeline.publicView(s.id)).includes('app per il telefono'));
+  // Nothing of the request is on sale: the run stops and says what is missing.
+  const p = setup(); p.script.preventivo = [{ voci: [], fuori_catalogo: ['Un drone'] }];
+  const none = await drafted(p);
+  assert.match(none.pipeline.view(none.s.id).meeting.error, /^Fuori catalogo: Un drone\. Aggiungi una voce/);
 });
 
 test('hours of the quote that differ from the procedure are flagged to the admin, never to the client', async () => {
   const same = await drafted();
   assert.deepEqual(same.pipeline.view(same.s.id).hours, { procedura: 30, preventivo: 30, differ: false });
   assert.ok(!toAdmin(same.sent)[0].text.includes('Attenzione'));
-  const o = setup(); o.script.preventivo = [{ voci: [{ descrizione: 'Sito vetrina', ore: 72, importo_cents: 190000 }], tempi: '', note: '' }];
+  const o = setup(); o.script.preventivo = [{ voci: [{ codice: 'grande' }], tempi: '', note: '' }];
   const { pipeline, sent, s } = await drafted(o);
   assert.deepEqual(pipeline.view(s.id).hours, { procedura: 30, preventivo: 72, differ: true });
   assert.match(toAdmin(sent)[0].text, /la procedura prevede 30 ore, il preventivo ne conta 72/);
   await pipeline.approveQuote(s.id);
   assert.ok(!/Attenzione/.test(toClient(sent)[0].text)); assert.ok(!('hours' in pipeline.publicView(s.id)) && !('cost' in pipeline.publicView(s.id)));
   // A quote with no hours (a fixed price only) has nothing to compare.
-  const p = setup(); p.script.preventivo = [{ voci: [{ descrizione: 'Pacchetto', importo_cents: 190000 }] }];
+  const p = setup(); p.script.preventivo = [{ voci: [{ codice: 'pacchetto' }] }];
   const fixed = await drafted(p);
   assert.equal(fixed.pipeline.view(fixed.s.id).hours, null);
 });

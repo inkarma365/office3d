@@ -52,7 +52,7 @@ test('settings: automatic sending needs a confirmation and is saved with the VAT
   await page.getByRole('tab', { name: 'Impostazioni' }).click();
   await page.locator('#st-auto').check();
   await page.locator('#st-vat').fill('10');
-  await page.getByRole('button', { name: 'Salva', exact: true }).click();
+  await page.getByRole('button', { name: 'Salva servizi e impostazioni' }).click();
   await expect(page.locator('#a-dlg')).toContainText('senza che tu li legga');
   await page.locator('#a-dlg-yes').click();
   await expect(page.locator('#a-msg')).toContainText('Impostazioni salvate');
@@ -183,6 +183,39 @@ test('«Ferma tutti» is on every tab: it stops at once, Nina invites to write a
   expect(await saved()).toBe(false);
 });
 
+test('services and prices: a changed price, a new item and a removed one are saved; a missing price is explained', async ({ page, office }) => {
+  await login(page, office, { tab: 'Impostazioni' });
+  const site = page.locator('#a-services .s-block').first(), save = page.getByRole('button', { name: 'Salva servizi e impostazioni' });
+  await expect(page.locator('#a-services .s-block')).toHaveCount(6);
+  await site.locator('summary').click();
+  await site.locator('.s-row').first().getByLabel('Prezzo in euro').fill('750,50');
+  await site.getByRole('button', { name: 'Togli Cura del sito' }).click();
+  await site.getByRole('button', { name: 'Aggiungi una voce' }).click();
+  const added = site.locator('.s-row').last();
+  await added.getByLabel('Nome della voce').fill('Servizio foto');
+  await save.click();
+  await expect(page.locator('#a-msg')).toContainText('Scrivi il prezzo di «Servizio foto»');
+  await added.getByLabel('Prezzo in euro').fill('300');
+  await added.getByLabel('Come si conta').selectOption('pezzo');
+  await added.getByLabel('Ore').fill('5');
+  await save.click();
+  await expect(page.locator('#a-msg')).toContainText('Impostazioni salvate');
+  const voci = (await office.api('GET', '/api/admin/settings', null, bearer)).body.settings.services[0].voci;
+  expect(voci[0]).toMatchObject({ codice: 'sito-pagina', prezzo_cents: 75050 });
+  expect(voci.some(v => v.codice === 'sito-cura')).toBe(false);
+  expect(voci.at(-1)).toMatchObject({ nome: 'Servizio foto', prezzo_cents: 30000, unita: 'pezzo', ore: 5 });
+  expect(voci.at(-1).codice).toMatch(/^servizio-foto-[a-z0-9]+$/);
+});
+
+test('a quote says what the client asked for that is not on sale', async ({ page, office }) => {
+  const o = await office.newOffice(), d = detail(o.id);
+  d.quotes[0].fuori = ['Un’app per il telefono <b>'];
+  await page.route(/\/api\/admin\/sessions\/[^/]+$/, r => r.fulfill({ json: d }));
+  await login(page, office);
+  await page.locator('.a-item').first().click();
+  await expect(page.locator('#a-fuori')).toContainText('Un’app per il telefono <b>');
+});
+
 test('the spending caps are written in dollars, checked, and each office shows spent and cap', async ({ page, office }) => {
   const o = await office.newOffice();
   await page.route(/\/api\/admin\/sessions\/[^/]+$/, r => r.fulfill({ json: detail(o.id, { cost: { calls: 8, usd: 0.4215, unpriced: 1 }, budget: { spent: 0.45, estimated: 0.0285, which: 'first', cap_cents: 50 },
@@ -195,7 +228,7 @@ test('the spending caps are written in dollars, checked, and each office shows s
   await page.getByRole('tab', { name: 'Impostazioni' }).click();
   await expect(page.locator('#st-cap-first')).toHaveValue('0,50');
   await expect(page.locator('#st-cap-total')).toHaveValue('3,00');
-  const save = page.getByRole('button', { name: 'Salva', exact: true });
+  const save = page.getByRole('button', { name: 'Salva servizi e impostazioni' });
   await page.locator('#st-cap-first').fill('4');
   await save.click();
   await expect(page.locator('#a-msg')).toContainText('non può essere più basso');

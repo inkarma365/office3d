@@ -554,6 +554,8 @@
     if (!quotes.length) { card.append(el('p', { class: 'a-muted', text: 'Il preventivo non c’è ancora.' })); return card; }
     const [last, ...older] = quotes;
     if (v.hours && v.hours.differ) card.append(el('p', { class: 'a-warn', id: 'a-hours', text: `Le ore non tornano: la procedura ne prevede ${v.hours.procedura}, il preventivo ne conta ${v.hours.preventivo}. Controlla prima di inviarlo.` }));
+    if ((last.fuori || []).length) card.append(el('div', { class: 'a-warn', id: 'a-fuori' }, el('b', { text: 'Il cliente chiede anche cose fuori catalogo. Nel preventivo non ci sono:' }),
+      el('ul', { class: 'a-ul' }, last.fuori.map(f => el('li', { text: f }))), last.status === 'draft' ? 'Aggiungi una voce con il tuo prezzo, oppure scrivi nelle note che non sono comprese.' : null));
     card.append(quoteEditor(last, id));
     if (older.length) {
       card.append(el('details', { class: 'a-sub' }, el('summary', { text: `Versioni precedenti (${older.length})` }),
@@ -836,7 +838,44 @@
   // =====================================================================================================
   // IMPOSTAZIONI
   // =====================================================================================================
-  const PRICE_EXAMPLE = 'Esempio:\nSito vetrina fino a 5 pagine: da 1.800 a 3.000 €\nE-commerce: da 4.500 €\nOra di lavoro extra: 60 €\nLe voci sono sempre in euro, IVA esclusa.';
+  const RULES_EXAMPLE = 'Esempio:\nPer i siti piccoli bastano due esperti in riunione.\nScrivi sempre nelle note che dominio e hosting sono a parte.';
+  const UNITS = { progetto: 'a progetto', pagina: 'a pagina', pezzo: 'a pezzo', mese: 'al mese' };
+  /** The catalogue: one block per service. The code of an item never changes, a new item gets its own. */
+  function servicesCard(services) {
+    const blocks = el('div', {}), fresh = name => `${name.toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || 'voce'}-${Math.random().toString(36).slice(2, 7)}`;
+    const area = (cls, label, value) => { const t = el('textarea', { class: 'a-ta ' + cls, rows: 1, 'aria-label': label }); t.value = value || ''; return t; };
+    function row(v) {
+      const unit = el('select', { class: 'a-in s-u', 'aria-label': 'Come si conta' }, Object.entries(UNITS).map(([k, t]) => el('option', { value: k, text: t })));
+      unit.value = v.unita;
+      const r = el('div', { class: 's-row' }, el('input', { class: 'a-in s-n', 'aria-label': 'Nome della voce', value: v.nome }),
+        el('input', { class: 'a-in num s-p', inputmode: 'decimal', 'aria-label': 'Prezzo in euro', value: v.prezzo_cents ? eurText(v.prezzo_cents) : '' }), unit,
+        el('input', { class: 'a-in num s-h', inputmode: 'numeric', 'aria-label': 'Ore', value: String(v.ore) }),
+        el('button', { type: 'button', class: 'icon-btn sm', 'aria-label': `Togli ${v.nome || 'la voce'}`, text: '×', onclick: () => { r.remove(); state.settingsDirty = true; } }), area('s-c', 'Che cosa è compreso', v.compreso));
+      r.dataset.code = v.codice || ''; return r;
+    }
+    function block(s, open) {
+      const rows = el('div', { class: 'q-rows' }, s.voci.map(row)), name = el('input', { class: 'a-in', 'aria-label': 'Nome del servizio', value: s.nome });
+      const b = el('details', { class: 'a-sub s-block', open }, el('summary', {}, el('b', { text: s.nome || 'Nuovo servizio' }), ` — ${many(s.voci.length, 'una voce', 'voci')}`),
+        el('div', { class: 'a-grid a-sub' }, el('div', { class: 'a-field' }, el('span', { class: 'a-label', text: 'Servizio' }), name),
+          el('div', { class: 'a-field' }, el('span', { class: 'a-label', text: 'Frase di presentazione' }), el('input', { class: 'a-in s-s', 'aria-label': 'Frase di presentazione', value: s.sommario }))),
+        el('div', { class: 's-head' }, ['Voce', 'Prezzo €', 'Si conta', 'Ore'].map(t => el('span', { text: t }))), rows,
+        el('div', { class: 'a-row' }, btn('Aggiungi una voce', () => { const r = row({ nome: '', prezzo_cents: 0, unita: 'progetto', ore: 1, compreso: '' }); rows.append(r); r.querySelector('.s-n').focus(); state.settingsDirty = true; }, 'sm'),
+          btn('Togli il servizio', async () => { if (await ask('Togliere il servizio?', `«${name.value || 'Nuovo servizio'}» e le sue voci spariscono dal catalogo quando salvi. I preventivi già scritti non cambiano.`, 'Togli')) { b.remove(); state.settingsDirty = true; } }, 'sm')));
+      b.dataset.id = s.id || ''; b.nameInput = name; return b;
+    }
+    services.forEach(s => blocks.append(block(s)));
+    const read = () => [...blocks.children].map(b => ({ id: b.dataset.id || fresh(b.nameInput.value), nome: b.nameInput.value.trim(), sommario: b.querySelector('.s-s').value.trim(),
+      voci: [...b.querySelectorAll('.s-row')].map(r => {
+        const of = c => r.querySelector(c).value.trim(), nome = of('.s-n'), prezzo = parseEuro(of('.s-p')), ore = Number(of('.s-h') || 0);
+        if (!Number.isInteger(prezzo) || prezzo <= 0) throw new Error(`Scrivi il prezzo di «${nome || 'una voce senza nome'}», per esempio 490 o 490,00.`);
+        if (!Number.isInteger(ore) || ore < 0) throw new Error(`Le ore di «${nome}» sono un numero intero.`);
+        return { codice: r.dataset.code || fresh(nome), nome, prezzo_cents: prezzo, unita: of('.s-u'), ore, compreso: of('.s-c') };
+      }) }));
+    const card = el('div', { class: 'a-card', id: 'a-services' }, el('h2', { text: 'Servizi e prezzi' }),
+      el('p', { class: 'a-note', text: 'Prezzi in euro, IVA esclusa. Tutti li vedono nella lobby, senza le ore. Giulio sceglie le voci e le quantità, gli importi del preventivo li calcola il server. Un prezzo cambiato vale per i preventivi scritti da ora in poi.' }),
+      blocks, el('div', { class: 'a-row a-sub' }, btn('Aggiungi un servizio', () => { const b = block({ nome: '', sommario: '', voci: [] }, true); blocks.append(b); b.nameInput.focus(); state.settingsDirty = true; }, 'sm')));
+    return { card, read };
+  }
   async function loadSettings() {
     const root = $('a-settings');
     try {
@@ -847,7 +886,8 @@
   }
   function renderSettings(root, s, status, cost) {
     const auto = el('input', { type: 'checkbox', role: 'switch', id: 'st-auto', checked: !!s.quote_auto_send });
-    const price = el('textarea', { class: 'a-ta big', id: 'st-price', placeholder: PRICE_EXAMPLE }); price.value = s.price_list || '';
+    const catalogue = servicesCard(s.services || []);
+    const price = el('textarea', { class: 'a-ta', id: 'st-price', placeholder: RULES_EXAMPLE }); price.value = s.price_list || '';
     const vat = el('input', { class: 'a-in num', id: 'st-vat', type: 'number', min: 0, max: 100, step: 1, value: String(s.vat_percent ?? 22) });
     const per = el('input', { class: 'a-in num', id: 'st-per', type: 'number', min: 0, max: 1000, step: 1, value: String(s.meetings_per_day ?? 30) });
     const first = el('input', { class: 'a-in num', id: 'st-cap-first', inputmode: 'decimal', value: eurText(s.cap_before_deposit_cents ?? 50) });
@@ -862,9 +902,10 @@
       if (!Number.isInteger(m) || m < 0 || m > 1000) return say('Le riunioni al giorno sono un numero intero tra 0 e 1000.', 'bad');
       const capFirst = parseEuro(first.value), capTotal = parseEuro(total.value);   // same writing as euro: 0,50
       if (![capFirst, capTotal].every(Number.isInteger)) return say('Scrivi i tetti di spesa in dollari, per esempio 0,50.', 'bad');
+      let services; try { services = catalogue.read(); } catch (e) { return say(e.message, 'bad'); }
       if (auto.checked && !s.quote_auto_send && !await ask('Accendere l’invio automatico?',
         'I preventivi scritti dal modello vanno al cliente senza che tu li legga. Nessuno controlla prezzi e testi prima dell’invio.', 'Accendi')) return;
-      const r = await api('PUT', '/settings', { quote_auto_send: auto.checked, price_list: price.value, vat_percent: v, meetings_per_day: m,
+      const r = await api('PUT', '/settings', { services, quote_auto_send: auto.checked, price_list: price.value, vat_percent: v, meetings_per_day: m,
         cap_before_deposit_cents: capFirst, cap_total_cents: capTotal });
       state.settingsDirty = false;
       renderSettings(clear(root), r.settings || {}, status, cost);
@@ -877,13 +918,13 @@
       say(r.sent ? 'Mail di prova partita.' : 'La posta non è configurata: la mail non è partita.', r.sent ? 'ok' : 'bad');
     });
 
-    put(root,
+    put(root, catalogue.card,
       el('div', { class: 'a-card' }, el('h2', { text: 'Preventivi' }),
         el('div', { class: 'a-switch' }, auto,
           el('div', {}, el('label', { class: 'a-label', for: 'st-auto', text: 'Invia i preventivi in automatico' }),
-            el('p', { class: 'a-warn', text: 'Attenzione: se è acceso, il preventivo scritto dal modello arriva al cliente per mail senza che tu lo approvi. Spento, resta in bozza finché non lo approvi tu.' }))),
-        el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'st-price', text: 'Listino e regole di prezzo' }),
-          el('span', { class: 'a-note', text: 'Il modello usa questo testo per scegliere i prezzi. Senza listino la riunione si fa lo stesso, ma il preventivo si ferma finché non lo scrivi: poi premi Riprova.' }), price),
+            el('p', { class: 'a-warn', text: 'Attenzione: se è acceso, il preventivo scritto dal modello arriva al cliente per mail senza che tu lo approvi. Spento, resta in bozza finché non lo approvi tu. Se il cliente chiede qualcosa fuori catalogo, resta comunque in bozza.' }))),
+        el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'st-price', text: 'Regole per la squadra (facoltative)' }),
+          el('span', { class: 'a-note', text: 'La squadra legge questo testo in riunione e quando scrive il preventivo. I prezzi non vanno qui: si scrivono sopra, in «Servizi e prezzi».' }), price),
         el('div', { class: 'a-grid a-sub' },
           el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-vat', text: 'IVA (%)' }), vat),
           el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-per', text: 'Riunioni automatiche al giorno' }), per,
@@ -892,7 +933,7 @@
             el('span', { class: 'a-note', text: 'Quanto possono costare i modelli per un ufficio finché il cliente non paga l’acconto. In dollari, come i prezzi dei modelli.' })),
           el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-cap-total', text: 'Tetto totale per ufficio ($)' }), total,
             el('span', { class: 'a-note', text: 'Vale dopo l’acconto e conta tutto, anche la riunione. Al tetto la squadra si ferma e ricevi una mail: alzalo e premi Riprova.' }))),
-        el('div', { class: 'a-row a-sub' }, btn('Salva', save, 'primary'))),
+        el('div', { class: 'a-row a-sub' }, btn('Salva servizi e impostazioni', save, 'primary'))),
       el('div', { class: 'a-card' }, el('h2', { text: 'Servizi collegati' }),
         el('dl', { class: 'a-kv' },
           el('dt', { text: 'Modelli (OpenRouter)' }), el('dd', {}, yes(status.openrouter)),

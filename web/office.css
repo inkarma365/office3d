@@ -519,6 +519,15 @@ body.o3d-lobby .o3d-example{display:flex;align-items:center;margin:0;padding:0 v
 .o3d-form .btn{height:36px}
 .o3d-privacy{margin:0 var(--sp-1);font:400 var(--fs-caption)/16px var(--font-b);color:var(--muted)}
 .o3d-chat-wrap h3,.o3d-pane h3:not(.o3d-title){font:600 var(--fs-caption)/16px var(--font-b);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:var(--sp-4) var(--sp-2) 0}
+.o3d-service{margin:var(--sp-2) var(--sp-1) 0;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel-2);font:400 var(--fs-body)/16px var(--font-b);color:var(--muted)}
+.o3d-service summary{padding:var(--sp-2) var(--sp-3);cursor:pointer}
+.o3d-service summary b{margin-right:var(--sp-2);font-size:var(--fs-body-lg);color:var(--ink)}
+.o3d-service ul{list-style:none;margin:0;padding:0 var(--sp-3)}
+.o3d-service li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px var(--sp-3);padding:var(--sp-2) 0;border-top:1px solid var(--line)}
+.o3d-service li b,.o3d-service em{font-weight:600;font-style:normal;color:var(--ink)}
+.o3d-service em{font-variant-numeric:tabular-nums}
+.o3d-service li span{grid-column:1/-1}
+.o3d-service .btn{margin:var(--sp-1) var(--sp-3) var(--sp-3)}
 .o3d-team{list-style:none;margin:0;padding:0 var(--sp-2);display:grid;grid-template-columns:1fr 1fr;gap:var(--sp-1) var(--sp-3)}
 .o3d-team li{display:flex;align-items:center;gap:var(--sp-2);min-width:0;font:400 var(--fs-body)/16px var(--font-b);color:var(--muted)}
 .o3d-team i{width:8px;height:8px;border-radius:var(--r-sm);flex:none}

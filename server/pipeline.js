@@ -11,6 +11,7 @@
 import { createHash } from 'node:crypto';
 import { clip, isObject } from './lib.js';
 import { publicBrief } from './tenants.js';
+import { hasItems, servicesText, priceChoice } from './services.js';
 import { quoteMail, depositMail, teamQuestionsMail, adminMail, euro } from './mailer.js';
 
 export class PipelineError extends Error {
@@ -183,8 +184,8 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     work: raw.prepare('UPDATE meetings SET work_status = ?, work_error = ?, updated_at = ? WHERE session_id = ?'),
     unfinished: raw.prepare("SELECT session_id, status, work_status FROM meetings WHERE status IN ('pending', 'running') OR work_status = 'running'"),
     quotes: raw.prepare('SELECT * FROM quotes WHERE session_id = ? ORDER BY version DESC'),
-    addQuote: raw.prepare(`INSERT INTO quotes (session_id, version, status, items, net_cents, vat_percent, vat_cents, total_cents, deposit_cents, tempi, note, valid_until, created_at, sent_at)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+    addQuote: raw.prepare(`INSERT INTO quotes (session_id, version, status, items, net_cents, vat_percent, vat_cents, total_cents, deposit_cents, tempi, note, valid_until, created_at, sent_at, off_catalog)
+                           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
     editQuote: raw.prepare('UPDATE quotes SET items = ?, net_cents = ?, vat_percent = ?, vat_cents = ?, total_cents = ?, deposit_cents = ?, tempi = ?, note = ? WHERE id = ?'),
     sendQuote: raw.prepare("UPDATE quotes SET status = 'sent', sent_at = ?, valid_until = ? WHERE id = ? AND status = 'draft'"),
     supersede: raw.prepare("UPDATE quotes SET status = 'superseded' WHERE session_id = ? AND status IN ('draft', 'sent')"),
@@ -211,7 +212,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     return m ? { ...m, attendees: jsonOf(m.attendees, []), agenda: jsonOf(m.agenda, []), contributions: jsonOf(m.contributions, []), decisions: m.decisions ? jsonOf(m.decisions, null) : null,
       procedure: m.procedure ? jsonOf(m.procedure, null) : null } : null;
   };
-  const quotesOf = id => q.quotes.all(id).map(r => ({ ...r, voci: jsonOf(r.items, []) }));
+  const quotesOf = id => q.quotes.all(id).map(r => ({ ...r, voci: jsonOf(r.items, []), fuori: jsonOf(r.off_catalog, []) || [] }));
   const liveQuote = id => quotesOf(id).find(x => x.status === 'sent' || x.status === 'accepted') || null;
   const requestOf = (id, row) => requestText(row, q.teamQuestions.all(id).filter(x => x.answer));
   // The objections of the whole meeting, numbered from 1 in the order they were made: Paolo answers by number.
@@ -267,12 +268,16 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
 
   const teamText = () => team.members.map(m => `- ${m.id}: ${m.name}, ${m.role}`).join('\n');
   const hoursOf = list => list.reduce((n, x) => n + (Number(x.ore) || 0), 0);
-  // The experts read the price list too: its rules also limit the hours (for example of a small site).
-  const priceListText = () => settings.get('price_list').trim() || 'Non c’è ancora un listino: stima le ore con realismo.';
-  /** The hours of the procedure and of the quote, when both have some. `differ` tells the admin to look before sending. */
+  // The experts read the catalogue too, without codes and prices: its hours limit theirs.
+  const priceListText = (prices = false) => {
+    const services = settings.get('services'), rules = settings.get('price_list').trim();
+    return [hasItems(services) ? servicesText(services, { prices }) : 'Non c’è ancora un catalogo: stima le ore con realismo.', rules && `Regole dell’agenzia:\n${rules}`].filter(Boolean).join('\n\n');
+  };
+  /** The hours of the procedure and of the quote, when both have some. `differ` tells the admin to look before sending:
+   *  the catalogue counts typical hours, so only a gap of more than a fifth is worth a warning. */
   const hoursCheck = (procedure, quote) => {
     const planned = procedure ? hoursOf(procedure.fasi) : 0, quoted = quote ? hoursOf(quote.voci) : 0;
-    return planned && quoted ? { procedura: planned, preventivo: quoted, differ: planned !== quoted } : null;
+    return planned && quoted ? { procedura: planned, preventivo: quoted, differ: Math.abs(planned - quoted) > Math.max(planned, quoted) / 5 } : null;
   };
   const agendaText = agenda => agenda.length ? agenda.map(a => `- ${a}`).join('\n') : 'Nessun ordine del giorno: parlate della richiesta.';
   const objectionText = o => [`${nameOf(o.a)}: ${o.punto}`, o.motivo && `Perché: ${o.motivo}`, o.proposta && `Propone: ${o.proposta}`].filter(Boolean).join(' — ');
@@ -401,21 +406,24 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       step = 'preventivo'; speaker = 'giulio';
       const before = quotesOf(id)[0];
       if (!before || before.status === 'superseded') {               // superseded and alone at the top: redoQuote() asked for a new one
-        // Without a price list Giulio would have to guess the prices: the run stops here until the admin writes one.
-        const listino = settings.get('price_list').trim();
-        if (!listino) bad('Manca il listino: scrivi il listino e le regole di prezzo nelle impostazioni, poi premi «Riprova».');
+        // Giulio picks from the catalogue and never writes a price: without a catalogue the run stops here.
+        const services = settings.get('services');
+        if (!hasItems(services)) bad('Manca il catalogo: aggiungi i servizi e i prezzi nelle impostazioni, poi premi «Riprova».');
         const vat = settings.get('vat_percent');
         working(id, 'giulio', 'preventivo.pdf', 'Scrive il preventivo');
-        const out = await llm.chat({ agentId: 'giulio', step: 'preventivo', office: id, vars: { richiesta, procedura: procedureText(procedure), listino, iva: vat }, json: true });
-        const x = checkQuote(out.data, vat), t = now();
-        q.addQuote.run(id, (before?.version || 0) + 1, 'draft', JSON.stringify(x.voci), x.net_cents, x.vat_percent, x.vat_cents, x.total_cents, x.deposit_cents, x.tempi, x.note, t + QUOTE_VALID_MS, t, null);
+        const out = await llm.chat({ agentId: 'giulio', step: 'preventivo', office: id, vars: { richiesta, procedura: procedureText(procedure), listino: priceListText(true), iva: vat }, json: true });
+        const choice = priceChoice(out.data, services);
+        if (!choice.voci.length) bad(choice.fuori.length ? `Fuori catalogo: ${choice.fuori.join('; ')}. Aggiungi una voce con il suo prezzo nelle impostazioni, poi premi «Riprova».` : 'la risposta non contiene voci del catalogo');
+        const x = checkQuote({ voci: choice.voci, tempi: out.data.tempi, note: out.data.note }, vat), t = now();
+        q.addQuote.run(id, (before?.version || 0) + 1, 'draft', JSON.stringify(x.voci), x.net_cents, x.vat_percent, x.vat_cents, x.total_cents, x.deposit_cents, x.tempi, x.note, t + QUOTE_VALID_MS, t, null, JSON.stringify(choice.fuori));
       }
       q.status.run('done', null, now(), id);
 
       const draft = quotesOf(id)[0];
       if (draft?.status === 'draft') {
         const questions = q.teamQuestions.all(id).filter(x => !x.sent_at), open = undecided(contributions, decisions).length;
-        if (settings.get('quote_auto_send')) {
+        // A piece without a price needs a person, whatever the setting says.
+        if (settings.get('quote_auto_send') && !draft.fuori.length) {
           for (const x of questions) q.sendTeamQuestion.run(x.question, now(), x.id, id);   // no mail of their own: the quote's mail follows
           await approveQuote(id);
         } else {
@@ -425,6 +433,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
           await notice(`preventivo da approvare per «${project}»`, [
             `Giulio ha scritto il preventivo per «${project}» (ufficio ${id}).`, '',
             quoteText(draft), '',
+            ...(draft.fuori.length ? ['Attenzione: il cliente chiede anche cose che il catalogo non vende. Nel preventivo non ci sono:', ...draft.fuori.map(f => `- ${f}`), ''] : []),
             ...(hours?.differ ? [`Attenzione: la procedura prevede ${hours.procedura} ore, il preventivo ne conta ${hours.preventivo}.`, ''] : []),
             ...(open ? [open === 1 ? 'Attenzione: Paolo non ha deciso su un’obiezione. La trovi nella scheda dell’ufficio.' : `Attenzione: Paolo non ha deciso su ${open} obiezioni. Le trovi nella scheda dell’ufficio.`, ''] : []),
             ...(questions.length ? ['La squadra vorrebbe chiedere al cliente:', ...questions.map(x => `- ${x.question}`), 'Il cliente non le vede finché non le mandi tu. Con le sue risposte puoi far rifare il preventivo.', ''] : []),
@@ -445,7 +454,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
         riunione: `L’intervento di ${nameOf(speaker)} in riunione non è riuscito: ${why}`,
         decisioni: `Paolo non è riuscito a decidere dopo la riunione: ${why}`,
         procedura: `Paolo non è riuscito a scrivere la procedura: ${why}`,
-        preventivo: why.startsWith('Manca il listino') ? why : `Giulio non è riuscito a scrivere il preventivo: ${why}`,
+        preventivo: /^(Manca il catalogo|Fuori catalogo)/.test(why) ? why : `Giulio non è riuscito a scrivere il preventivo: ${why}`,
       }[step], 2000);
       if (why === 'errore interno del server') log.error(`[pipeline] ${id}:`, err);
       log.error(`[pipeline] ${id}: ${text}`);
@@ -659,7 +668,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     const x = edited(edits, last), t = now();
     tx(() => {
       q.supersede.run(id);
-      q.addQuote.run(id, last.version + 1, 'sent', JSON.stringify(x.voci), x.net_cents, x.vat_percent, x.vat_cents, x.total_cents, x.deposit_cents, x.tempi, x.note, t + QUOTE_VALID_MS, t, t);
+      q.addQuote.run(id, last.version + 1, 'sent', JSON.stringify(x.voci), x.net_cents, x.vat_percent, x.vat_cents, x.total_cents, x.deposit_cents, x.tempi, x.note, t + QUOTE_VALID_MS, t, t, null);
     });
     return quoteSent(id, quotesOf(id)[0], true);
   }
@@ -886,7 +895,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       meeting: m && { status: m.status, error: m.error, attendees: m.attendees.map(a => ({ ...who(a), role: members.get(a)?.role || '' })), agenda: m.agenda,
         contributions: m.contributions.map(contributionOut), objections: objectionsOut(m), decided: !!m.decisions || !!m.procedure,
         procedure: m.procedure && { fasi: m.procedure.fasi.map((f, i) => ({ ...f, responsabile: who(f.responsabile), ...(states && { stato: states[i] }) })), tempi: m.procedure.tempi } },
-      quotes: quotesOf(id).map(quoteOut),
+      quotes: quotesOf(id).map(x => ({ ...quoteOut(x), fuori: x.fuori })),
       hours: hoursCheck(m?.procedure, quotesOf(id)[0]),
       teamQuestions: q.teamQuestions.all(id), answersNew: answersNew(id, m, quotesOf(id)[0]),
       cost: usage ? usage.ofOffice(id) : null,

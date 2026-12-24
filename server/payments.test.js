@@ -15,13 +15,14 @@ const CLIENT = 'mario@example.com';
 let app, base, db, sent = [], stripeCalls = [], plain;
 let mailDown = false;                       // true: the mail server refuses every mail
 
+const SERVICES = [{ id: 'siti', nome: 'Siti', sommario: 'Siti chiari.', voci: [{ codice: 'design', nome: 'Design', prezzo_cents: 60000, unita: 'progetto', ore: 10, compreso: 'Bozze e mockup.' }] }];
 // The pipeline's JSON steps, as in server.test.js: one phase, one item of 600 € (total 732 €, deposit 366 €).
 function stepAnswer(body) {
   const u = body.messages.at(-1).content;
   if (u.includes('convocare la riunione')) return { esperti: ['marta', 'paolo', 'giulio'], ordine_del_giorno: ['Pagine'] };
   if (u.includes('Sei in riunione')) return { attivita: [{ titolo: 'Analisi', ore: 4 }], rischi: [], domande: [] };
   if (u.includes('Scrivi la procedura')) return { fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'Bozze', consegna: 'Mockup', ore: 10 }], tempi: '3 settimane' };
-  if (u.includes('Scrivi il preventivo')) return { voci: [{ descrizione: 'Design', ore: 10, importo_cents: 60000 }], tempi: '3 settimane', note: '' };
+  if (u.includes('Scrivi il preventivo')) return { voci: [{ codice: 'design', quantita: 1 }], tempi: '3 settimane', note: '' };
   return { titolo: 'Documento', testo: 'Testo' };
 }
 // Stripe gives back the same session for the same idempotency key, as the real one does.
@@ -44,7 +45,7 @@ async function start(env) {
     ADMIN_PASSWORD: 'parola-segreta-lunga', ADMIN_EMAIL: 'admin@example.test', ...env });
   const d = openDb(':memory:');
   const a = createApp({ cfg, db: d, team: loadTeam(), mailer: { configured: true, send: async m => { if (mailDown) throw new Error('posta ferma'); sent.push(m); return { sent: true }; } }, fetchImpl: fakeFetch, log: quiet });
-  a.settings.set('price_list', 'Ora di lavoro: 60 €');
+  a.settings.set('services', SERVICES);
   await new Promise(r => a.server.listen(0, '127.0.0.1', r));
   return { a, d, base: `http://127.0.0.1:${a.server.address().port}` };
 }
