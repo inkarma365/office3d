@@ -34,6 +34,14 @@ function o3dSetup() {
   const tab = $('#panel .tabs [data-tab="o3d"]');
   if (!tab) return;
   tab.textContent = O3D_MODE === 'lobby' ? 'Nina' : 'Progetto';
+  // A first-time visitor needs Nina, the team, the spaces and the view, not the tools for following work: no diary, and
+  // of Personalizza only the light and the city (.lobby-hide in office.css hides the rest). `hidden` also keeps the
+  // arrow keys off that tab.
+  if (O3D_MODE === 'lobby') {
+    $('#panel .tabs [data-tab="feed"]').hidden = true;
+    $('#panel .tabs [data-tab="custom"]').textContent = 'Vista';
+    $('#cust-agents').hidden = true;                                 // so ui.js draws no portraits for it
+  }
   tab.click();
   if (O3D_MODE === 'lobby') o3dChatSetup();
 }
@@ -50,16 +58,17 @@ function o3dLocal(m, type, status, activity, extra = {}) {
   try { onLiveEvent(e, false); } finally { o3d.muted = false; }
 }
 
-// What the team does in the lobby while nobody's project is on: everyday agency work, in Italian.
+// What the team does in the lobby while nobody's project is on. It is a show, and it says so: each task starts with
+// "Esempio:", works on files named as examples, and never names a client, an invoice or anything that looks like real data.
 const O3D_CHORES = {
-  paolo: [['Pianifica le consegne della settimana', [['Read', 'planning/settimana.md'], ['Write', 'planning/assegnazioni.md']]]],
-  giulio: [['Prepara un preventivo', [['WebSearch', 'costi hosting e-commerce'], ['Write', 'preventivi/bozza.pdf']]], ['Richiama un cliente', [['Read', 'crm/contatti.csv']]]],
-  sara: [['Calendario social di dicembre', [['WebSearch', 'trend Instagram Natale'], ['Write', 'marketing/calendario.md']]], ['Analisi concorrenti', [['WebFetch', 'concorrenti.example'], ['Read', 'marketing/report.md']]]],
-  alessi: [['Registra le fatture del mese', [['Read', 'amministrazione/fatture.xlsx'], ['Write', 'amministrazione/prima-nota.xlsx']]]],
-  marta: [['Moodboard per una pasticceria', [['WebFetch', 'pinterest.com/dolci'], ['Write', 'design/moodboard.fig']]], ['Rivede la homepage', [['Read', 'design/home.fig']]]],
-  luca: [['Sistema la pagina prodotto', [['Read', 'src/pages/prodotto.tsx'], ['Edit', 'src/pages/prodotto.tsx'], ['Bash', 'npm run build']]]],
-  davide: [['API per gli ordini', [['Read', 'api/ordini.ts'], ['Edit', 'api/ordini.ts'], ['Bash', 'npm test']]]],
-  elena: [['Test del checkout', [['Bash', 'npx playwright test checkout'], ['Read', 'test/report.html']]]],
+  paolo: [['pianifica le fasi di un progetto', [['Read', 'fasi-esempio.md'], ['Write', 'piano-esempio.md']]]],
+  giulio: [['ripassa la struttura di un preventivo', [['Read', 'modello-esempio.md'], ['Write', 'voci-esempio.md']]]],
+  sara: [['prepara un calendario editoriale', [['WebSearch', 'idee per un calendario editoriale'], ['Write', 'calendario-esempio.md']]], ['scrive il testo di una newsletter', [['Read', 'tono-esempio.md'], ['Write', 'newsletter-esempio.md']]]],
+  alessi: [['riordina una lista di scadenze', [['Read', 'scadenze-esempio.md'], ['Write', 'promemoria-esempio.md']]]],
+  marta: [['prova una palette di colori', [['WebSearch', 'abbinamenti di colori'], ['Write', 'palette-esempio.md']]], ['disegna una pagina iniziale', [['Read', 'pagina-esempio.md']]]],
+  luca: [['costruisce una pagina di prova', [['Read', 'pagina-esempio.html'], ['Edit', 'pagina-esempio.html'], ['Bash', 'npm run build']]]],
+  davide: [['scrive un servizio di prova', [['Read', 'servizio-esempio.js'], ['Edit', 'servizio-esempio.js'], ['Bash', 'npm test']]]],
+  elena: [['controlla un modulo di prova', [['Bash', 'npm test'], ['Read', 'risultati-esempio.md']]]],
 };
 
 async function o3dStartLobby() {
@@ -74,7 +83,7 @@ async function o3dStartLobby() {
   const busy = new Set();
   const work = async m => {
     if (busy.has(m.id)) return; busy.add(m.id);
-    const [prompt, steps] = pick(O3D_CHORES[m.id] || [['Riordina la scrivania', [['Read', 'note.md']]]]);
+    const [task, steps] = pick(O3D_CHORES[m.id] || [['riordina gli appunti', [['Read', 'appunti-esempio.md']]]]), prompt = 'Esempio: ' + task;
     o3dLocal(m, 'UserPromptSubmit', 'thinking', prompt, { prompt });
     for (const [tool, arg] of steps) {
       await wait(rand(6, 14));

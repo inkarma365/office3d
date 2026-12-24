@@ -24,8 +24,9 @@
       <div><h1>Office3D</h1><p id="mode-line">Apertura…</p></div>
     </div>
     <div class="stats glass" id="stats"></div>
+    <p class="lobby-only o3d-example glass" title="I robot della lobby mostrano come lavoriamo: non sono lavori di clienti.">Attività d’esempio</p>
     <div class="spacer"></div>
-    <div class="seg glass" role="group" aria-label="Vista">
+    <div class="seg glass lobby-hide" role="group" aria-label="Vista">
       <button id="view-3d" aria-pressed="true">3D</button>
       <button id="view-plan" aria-pressed="false">Pianta</button>
     </div>
@@ -38,7 +39,7 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
       <span class="bell-count" id="recap-count">0</span>
     </button>
-    <button class="btn glass wall-btn" id="wall-btn" aria-pressed="false" title="Modalità parete: schermo intero, grandi luci di stato">Parete</button>
+    <button class="btn glass wall-btn lobby-hide" id="wall-btn" aria-pressed="false" title="Modalità parete: schermo intero, grandi luci di stato">Parete</button>
     <button class="btn vr-btn glass" id="vr-btn" aria-label="Entra in VR (sperimentale)" title="Entra in VR. Sperimentale: non ancora provato con un visore vero.">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h13A2.5 2.5 0 0 1 21 8.5v6a2.5 2.5 0 0 1-2.5 2.5h-3l-2-2.5h-3L8.5 17h-3A2.5 2.5 0 0 1 3 14.5z"/><circle cx="8" cy="11.5" r="1.5"/><circle cx="16" cy="11.5" r="1.5"/></svg>
       <span>Entra in VR <small>beta</small></span>
@@ -99,6 +100,7 @@
         </div>
         <p class="o3d-privacy">Quello che scrivi a Nina viene elaborato da un servizio esterno di intelligenza artificiale. Lo usiamo solo per preparare la tua proposta. Nessun dato di pagamento qui.</p>
         <h3>La squadra</h3>
+        <p class="o3d-privacy">Sono esperti AI. Quello che fanno qui nella lobby è un esempio, non il lavoro di clienti veri.</p>
         <ul class="o3d-team" id="o3d-team"></ul>
       </div>
       <div class="session-only" id="o3d-project"><p class="note">Carico il tuo progetto…</p></div>
@@ -119,10 +121,10 @@
     </div>
     <div class="tabpane" id="tab-feed" hidden><ul class="feed" id="feed"></ul></div>
     <div class="tabpane cust" id="tab-custom" hidden>
-      <h3>La squadra</h3>
+      <h3 class="lobby-hide">La squadra</h3>
       <div class="seg" id="crew-setting" role="group" aria-label="Aspetto della squadra"><button data-crew="pets">Animali</button><button data-crew="robots">Robot</button></div>
-      <div id="cust-agents"></div>
-      <p class="note" id="cust-empty" hidden>Qui compaiono i robot della squadra appena si mettono al lavoro. Puoi dare loro un nome e sceglierne l’aspetto.</p>
+      <div id="cust-agents" class="lobby-hide"></div>
+      <p class="note lobby-hide" id="cust-empty" hidden>Qui compaiono i robot della squadra appena si mettono al lavoro. Puoi dare loro un nome e sceglierne l’aspetto.</p>
       <h3>Atmosfera</h3>
       <div class="themes" id="themes"></div>
       <h3>Città</h3>
@@ -134,16 +136,16 @@
         <button class="btn sm" id="milan-duomo" hidden>Guarda il Duomo</button>
         <button class="btn sm" id="milan-street" hidden>Guarda Via Torino</button>
       </div>
-      <div class="toggles">
+      <div class="toggles lobby-hide">
         <label><input type="checkbox" id="opt-labels" checked> Mostra i cartellini con i nomi</label>
         <label><input type="checkbox" id="opt-grid"> Mostra la griglia sul pavimento</label>
         <label><input type="checkbox" id="opt-follow"> La telecamera segue il robot selezionato</label>
       </div>
-      <h3>Suoni</h3>
-      <div class="toggles">
+      <h3 class="lobby-hide">Suoni</h3>
+      <div class="toggles lobby-hide">
         <label><input type="checkbox" id="opt-sound" checked> Un suono quando un robot finisce o ti aspetta</label>
       </div>
-      <p class="note">Ogni robot ha il suo motivetto quando finisce, così capisci chi ha finito senza guardare. Quando uno ti aspetta, bussa.</p>
+      <p class="note lobby-hide">Ogni robot ha il suo motivetto quando finisce, così capisci chi ha finito senza guardare. Quando uno ti aspetta, bussa.</p>
       <h3 class="o3d-hide">Riservatezza</h3>
       <div class="toggles o3d-hide">
         <label title="Se spento, l’ufficio mostra solo i nomi dei file, mai le righe modificate."><input type="checkbox" id="opt-code" checked> Mostra i dettagli delle modifiche</label>
@@ -213,7 +215,7 @@
     </ol>
     <button class="btn sm" id="empty-check" data-rescan>Controlla di nuovo</button>
   </div>
-  <div class="hint glass" id="hint">Trascina per ruotare · Rotella per lo zoom · Clicca un robot · <kbd>[</kbd><kbd>]</kbd> pannelli</div>
+  <div class="hint glass" id="hint">Trascina per ruotare · Rotella per lo zoom · Clicca un robot<span class="lobby-hide"> · <kbd>[</kbd><kbd>]</kbd> pannelli</span></div>
   <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
   </aside>
   <a class="city-credit" id="city-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" hidden>© contributori di OpenStreetMap</a>

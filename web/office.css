@@ -486,6 +486,8 @@ body.o3d .speed-top,body.o3d #vr-btn,
 body.o3d #roster-group,body.o3d #d-open,body.o3d #d-spawn,body.o3d #d-form,body.o3d #chg-open,
 body.o3d #empty,body.o3d .demo-only,body.o3d #mode-switch,body.o3d #replay-guide,body.o3d #opt-code,
 body.o3d .cust .city-views,body.o3d #d-perm,body.o3d .o3d-hide{display:none!important}
+/* What a first-time visitor of the lobby does not need: the tools for following real work. */
+body.o3d-lobby .lobby-hide,body.o3d-lobby .stats,body.o3d-lobby .tops{display:none!important}
 body.o3d .cust .city-views:has(#milan-duomo:not([hidden])){display:flex!important}
 .o3d-pane{display:flex;flex-direction:column;background:var(--panel)}
 .o3d-pane[hidden]{display:none}
@@ -509,7 +511,9 @@ body.o3d .cust .city-views:has(#milan-duomo:not([hidden])){display:flex!importan
 /* A button reached with Tab, or scrolled to, stops above the foot and not behind it. */
 body:not(.o3d-lobby) .o3d-pane{scroll-padding-bottom:calc(var(--sp-5) + var(--sp-6))}
 .o3d-foot .o3d-privacy{margin-block:var(--sp-2)}
+.o3d-privacy + .o3d-team{margin-top:var(--sp-1)}
 .o3d-msg .btn{margin-top:var(--sp-2)}
+body.o3d-lobby .o3d-example{display:flex;align-items:center;margin:0;padding:0 var(--sp-3);border-radius:var(--r-lg);font:500 var(--fs-body)/16px var(--font-b);color:var(--ink-2)}
 .o3d-form textarea{flex:1;min-width:0;resize:none;min-height:36px;max-height:140px;padding:var(--sp-2) var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--ink);font:400 var(--fs-body-lg)/18px var(--font-b)}
 .o3d-form textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent);outline:none}
 .o3d-form .btn{height:36px}

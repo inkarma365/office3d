@@ -103,8 +103,9 @@ function showRecap() {
 }
 function hideRecap() { recapEl.hidden = true; bellEl.setAttribute('aria-expanded', 'false'); fitTops(); }
 // The bell shows how many things you missed; the list opens only when you ask for it.
+// Not in the lobby: the work there is an example, so nobody missed anything.
 function refreshMissed() {
-  const n = missedSince ? recapLines(missedSince, missedUntil).length : 0;
+  const n = missedSince && O3D_MODE !== 'lobby' ? recapLines(missedSince, missedUntil).length : 0;
   if (!n) { clearMissed(); return; }
   $('#recap-count').textContent = n > 99 ? '99+' : String(n);
   bellEl.setAttribute('aria-label', `Cosa ti sei perso: ${n} novità`);
