@@ -37,7 +37,8 @@ function stepAnswer(body) {
 // and stay out of Nina's queue and call list, since they run in the background. The list of models answers the picker.
 const USAGE = { prompt_tokens: 1000, completion_tokens: 300, cost: 0.005 };   // the price of a real mid-size model
 const fakeFetch = async (url, init = {}) => {
-  if (String(url).endsWith('/models')) { fakeFetch.modelCalls++; return { ok: true, json: async () => ({ data: [{ id: 'acme/fast-1', name: 'Acme Fast' }, { id: 'bad id!' }, { id: 'acme/smart-2' }] }) }; }
+  if (String(url).endsWith('/models')) { fakeFetch.modelCalls++; return { ok: true, json: async () => ({ data: [{ id: 'acme/fast-1', name: 'Acme Fast' }, { id: 'bad id!' }, { id: 'acme/smart-2' },
+    { id: 'acme/tools-3', name: 'Acme Tools', pricing: { prompt: '0.000003', completion: '0.000015' }, supported_parameters: ['tools', 'temperature'] }, { id: 'acme/auto', pricing: { prompt: '-1', completion: '-1' }, supported_parameters: [] }] }) }; }
   const body = JSON.parse(init.body);
   if (body.response_format) return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(stepAnswer(body)) } }], usage: USAGE }), text: async () => '' };
   fakeFetch.calls.push(body);
@@ -372,7 +373,8 @@ test('the cookie opens every admin route, but a write needs this site as Origin'
   }
   // Every new route is closed without the token or the cookie.
   for (const [m, p] of [['GET', '/api/admin/agents'], ['PUT', '/api/admin/agents/nina'], ['POST', '/api/admin/agents/nina/reset'], ['GET', '/api/admin/models'],
-    ['GET', '/api/admin/settings'], ['PUT', '/api/admin/settings'], ['POST', '/api/admin/test-mail']]) {
+    ['GET', '/api/admin/settings'], ['PUT', '/api/admin/settings'], ['POST', '/api/admin/test-mail'], ['GET', '/api/admin/tools'], ['GET', '/api/admin/skills'],
+    ['PUT', '/api/admin/skills/mia'], ['DELETE', '/api/admin/skills/mia'], ['GET', `/api/admin/sessions/${a.id}/runs`], ['GET', `/api/admin/sessions/${a.id}/runs/1`]]) {
     for (const h of [{}, { Authorization: 'Bearer nope' }, { Authorization: 'Bearer ' + a.viewer }]) assert.equal((await call(m, p, m === 'GET' ? undefined : {}, h)).status, 401, `${m} ${p}`);
   }
 });
@@ -392,6 +394,62 @@ test('admin agents API: list, change, refuse in Italian, reset', async () => {
   assert.equal(reset.body.agent.custom, false); assert.notEqual(reset.body.agent.model, 'acme/fast-1');
 });
 
+test('admin agents API: tools, skills, effort and steps, with the defaults to go back to; a name that does not exist is refused', async () => {
+  const { tools } = (await call('GET', '/api/admin/tools', undefined, admin)).body, { skills } = (await call('GET', '/api/admin/skills', undefined, admin)).body;
+  assert.ok(tools.length > 3 && tools.every(t => t.name && t.label && t.what));
+  assert.ok(skills.length > 3 && skills.every(s => s.shipped && !s.custom && s.agents.length));
+  const patch = { tools: [tools[0].name], skills: [skills[0].id], effort: 'high', max_steps: 20 };
+  const a = (await call('PUT', '/api/admin/agents/sara', { ...patch, temperature: 1, prompts: { riunione: 'Mio' } }, admin)).body.agent;
+  assert.deepEqual({ tools: a.tools, skills: a.skills, effort: a.effort, max_steps: a.max_steps }, patch);
+  assert.equal(a.defaults.temperature, 0.4);
+  const step = a.steps.find(s => s.step === 'riunione');
+  assert.equal(step.text, 'Mio'); assert.match(step.base, /Sei in riunione/); assert.equal(a.steps.find(s => s.step === 'lavoro').base, undefined);
+  for (const bad of [{ tools: ['volare'] }, { skills: ['volare'] }]) {
+    const r = await call('PUT', '/api/admin/agents/sara', bad, admin);
+    assert.equal(r.status, 400); assert.match(r.body.error, /«volare» non esiste/);
+  }
+  assert.equal((await call('POST', '/api/admin/agents/sara/reset', {}, admin)).body.agent.custom, false);
+});
+
+test('admin skills API: write one, change one of ours and take ours back, refuse in Italian', async () => {
+  const mine = { title: 'Scrivere una mail', use_when: 'Quando serve una mail.', body: 'Frasi corte.' }, at = id => '/api/admin/skills/' + id;
+  assert.deepEqual((await call('PUT', at('mail'), mine, admin)).body.skill, { id: 'mail', ...mine, agents: [], shipped: false, custom: true });
+  assert.equal((await call('PUT', at('mail'), { body: '' }, admin)).status, 400);
+  assert.match((await call('PUT', at('Mail!'), mine, admin)).body.error, /nome breve/);
+  const ours = (await call('GET', '/api/admin/skills', undefined, admin)).body.skills.find(s => s.shipped);
+  assert.equal((await call('PUT', at(ours.id), { title: 'Altro titolo' }, admin)).body.skill.custom, true);
+  assert.deepEqual((await call('DELETE', at(ours.id), undefined, admin)).body.skill, ours);
+  await call('PUT', '/api/admin/agents/sara', { skills: ['mail', ours.id] }, admin);
+  assert.equal((await call('DELETE', at('mail'), undefined, admin)).body.skill, null);
+  assert.deepEqual((await call('GET', '/api/admin/agents', undefined, admin)).body.agents.find(a => a.id === 'sara').skills, [ours.id], 'a skill that is gone leaves the agents');
+  await call('POST', '/api/admin/agents/sara/reset', {}, admin);
+  assert.equal((await call('DELETE', at('mail'), undefined, admin)).status, 404);
+  assert.equal((await call('POST', at('mail'), mine, admin)).status, 405);
+  assert.equal((await call('POST', at('mail') + '/reset', {}, admin)).status, 404);
+});
+
+test('the log of the agents: the runs of an office without their texts, one run in full, never from another office', async () => {
+  const a = newOffice(), b = newOffice(), at = (o, n = '') => `/api/admin/sessions/${o.id}/runs${n}`;
+  const add = db.raw.prepare("INSERT INTO runs (session_id, agent_id, kind, parent_id, status, steps, error, data, result, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, '{\"nota\":\"testo privato\"}', '\"testo privato\"', 1, 2)");
+  const first = Number(add.run(a.id, 'paolo', 'lavoro', null, 'waiting', 2, null).lastInsertRowid), second = Number(add.run(a.id, 'luca', 'tipo_nuovo', first, 'failed', 1, 'Credito finito').lastInsertRowid);
+  const event = db.raw.prepare('INSERT INTO run_events (run_id, seq, at, type, data) VALUES (?, ?, 1, ?, ?)');
+  event.run(first, 1, 'message', JSON.stringify({ role: 'user', content: 'testo privato' }));
+  event.run(first, 2, 'message', JSON.stringify({ role: 'assistant', content: 'Ecco', reasoning_details: [{ data: 'cifrato' }] }));
+  const list = await call('GET', at(a), undefined, admin);
+  assert.deepEqual(list.body.runs, [
+    { id: first, agent: 'paolo', name: 'Paolo', kind: 'lavoro', parent: null, status: 'waiting', steps: 2, error: null, created_at: 1, updated_at: 2 },
+    { id: second, agent: 'luca', name: 'Luca', kind: 'tipo_nuovo', parent: first, status: 'failed', steps: 1, error: 'Credito finito', created_at: 1, updated_at: 2 }]);
+  const one = (await call('GET', at(a, '/' + first), undefined, admin)).body;
+  assert.equal(one.run.id, first);
+  assert.deepEqual(one.events, [{ seq: 1, at: 1, type: 'message', data: { role: 'user', content: 'testo privato' } }, { seq: 2, at: 1, type: 'message', data: { role: 'assistant', content: 'Ecco' } }]);
+  assert.deepEqual((await call('GET', at(b), undefined, admin)).body.runs, []);
+  assert.equal((await call('GET', at(b, '/' + first), undefined, admin)).status, 404, 'the run of another office');
+  assert.equal((await call('GET', at(a, '/999999'), undefined, admin)).status, 404);
+  assert.equal((await call('GET', at({ id: 'abcdefghijklmnop1234' }), undefined, admin)).status, 404);
+  assert.equal((await call('POST', at(a), {}, admin)).status, 405);
+  assert.equal((await call('GET', at(a, '/' + first), undefined, { Authorization: 'Bearer ' + a.viewer })).status, 401, 'the client never reads it');
+});
+
 test('admin settings: values and only yes/no for the services; models from OpenRouter, kept for an hour; test mail', async () => {
   const r = await call('GET', '/api/admin/settings', undefined, admin);
   assert.deepEqual(r.body.status, { openrouter: true, smtp: true, stripe: false, stripeWebhook: false });
@@ -403,7 +461,9 @@ test('admin settings: values and only yes/no for the services; models from OpenR
   await call('PUT', '/api/admin/settings', { quote_auto_send: false, price_list: '' }, admin);
   fakeFetch.modelCalls = 0;
   const models = await call('GET', '/api/admin/models', undefined, admin);
-  assert.deepEqual(models.body.models, [{ id: 'acme/fast-1', name: 'Acme Fast' }, { id: 'acme/smart-2', name: 'acme/smart-2' }]);
+  assert.deepEqual(models.body.models, [{ id: 'acme/fast-1', name: 'Acme Fast' }, { id: 'acme/smart-2', name: 'acme/smart-2' },
+    { id: 'acme/tools-3', name: 'Acme Tools', usd_in: 3, usd_out: 15, tools: true, reasoning: false }, { id: 'acme/auto', name: 'acme/auto', tools: false, reasoning: false }],
+  'dollars for a million tokens; no price when it is missing or depends');
   await call('GET', '/api/admin/models', undefined, admin);
   assert.equal(fakeFetch.modelCalls, 1);
   sent = [];

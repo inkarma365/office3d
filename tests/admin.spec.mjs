@@ -31,20 +31,212 @@ test('login: a wrong password is refused, the right one opens the page', async (
   await expect(page.getByRole('button', { name: 'Entra' })).toBeVisible();
 });
 
+// The «Agenti» tab, with a list of models that has prices: the fake OpenRouter only knows a name.
+const MODELS = [{ id: 'openai/gpt-test', name: 'GPT Test' }, { id: 'prova/grande', name: 'Prova Grande', usd_in: 3, usd_out: 15, tools: true, reasoning: true }, { id: 'prova/solo-testo', name: 'Prova Solo Testo', usd_in: 0.1, usd_out: 0.4, tools: false, reasoning: false }];
+async function openAgents(page, office, name = 'La squadra') {
+  await page.route(/\/api\/admin\/models$/, r => r.fulfill({ json: { models: MODELS } }));
+  await login(page, office, { tab: 'Agenti' });
+  await page.getByRole('tab', { name, exact: true }).click();
+}
+const agentNow = async (office, id) => (await office.api('GET', '/api/admin/agents', null, bearer)).body.agents.find(a => a.id === id);
+
 test('agents: the model and the prompt of Nina are saved', async ({ page, office }) => {
-  await login(page, office);
-  await page.getByRole('tab', { name: 'Agenti' }).click();
-  const card = page.locator('details[data-agent="nina"]');
-  await card.locator('summary').click();
+  await openAgents(page, office);
+  await page.locator('[data-agent-item="nina"]').click();
+  const card = page.locator('[data-agent="nina"]');
   await card.locator('#ag-nina-model').fill('openai/gpt-test');
   await card.locator('#ag-nina-prompt').fill('Sei Nina. Rispondi sempre in modo breve.');
   await expect(card.getByText('Non salvato')).toBeVisible();
   await card.getByRole('button', { name: 'Salva', exact: true }).click();
   await expect(page.locator('#a-msg')).toContainText('salvato');
-  const saved = (await office.api('GET', '/api/admin/agents', null, bearer)).body.agents.find(a => a.id === 'nina');
+  const saved = await agentNow(office, 'nina');
   expect(saved.model).toBe('openai/gpt-test');
   expect(saved.system_prompt).toBe('Sei Nina. Rispondi sempre in modo breve.');
-  await expect(page.locator('details[data-agent="nina"]').getByText('Personalizzato')).toBeVisible();
+  await expect(card.getByText('Personalizzato')).toBeVisible();
+  await expect(card.getByText('Non salvato')).toBeHidden();
+});
+
+test('agents: the list is searched, the model shows its price, and one without tools gives a warning', async ({ page, office }) => {
+  await openAgents(page, office);
+  const items = page.locator('[data-agent-item]');
+  await expect(items).toHaveCount((await office.api('GET', '/api/admin/agents', null, bearer)).body.agents.length);
+  await page.getByLabel('Cerca nome, ruolo o modello').fill('testi legali');
+  await expect(items).toHaveCount(1);
+  await items.first().click();
+  const card = page.locator('[data-agent="livia"]'), model = card.locator('#ag-livia-model');
+  await model.fill('prova');
+  await expect(card.locator('.a-option')).toHaveCount(2);
+  await expect(card.getByRole('option', { name: 'Prova Grande' })).toContainText('3 $ letti, 15 $ scritti');
+  await card.getByRole('option', { name: 'Prova Solo Testo' }).click();
+  await expect(model).toHaveValue('prova/solo-testo');
+  await expect(card.locator('[data-no-tools]')).toContainText('non sa usare gli strumenti');
+  // with the keyboard: the first of the list
+  await model.fill('prova'); await model.press('ArrowDown'); await model.press('Enter');
+  await expect(model).toHaveValue('prova/grande');
+  await expect(card.locator('[data-no-tools]')).toHaveCount(0);
+  await expect(card).toContainText('Sa usare gli strumenti.');
+});
+
+test('agents: tools, skills, reasoning and steps are saved; one field or the whole agent goes back', async ({ page, office }) => {
+  await openAgents(page, office);
+  await page.locator('[data-agent-item="livia"]').click();
+  const card = page.locator('[data-agent="livia"]'), save = card.getByRole('button', { name: 'Salva', exact: true });
+  const { tools } = (await office.api('GET', '/api/admin/tools', null, bearer)).body, first = await agentNow(office, 'livia');
+  const switches = card.locator('[id^="ag-livia-tools-"][role=switch]'), skill = card.locator('[id^="ag-livia-skills-"][role=switch]').first();
+  await expect(switches).toHaveCount(tools.length);
+  await expect(card.locator(`#ag-livia-tools-${tools[0].name}`)).toBeChecked();
+  await expect(card.locator('[data-back]:visible')).toHaveCount(0);      // nothing differs from the start yet
+  await card.getByRole('switch', { name: tools[0].label }).uncheck();
+  await skill.uncheck();
+  await card.locator('#ag-livia-effort').selectOption('high');
+  await card.locator('#ag-livia-temp').fill('1.1');
+  await card.locator('#ag-livia-steps').fill('12');
+  await expect(card.locator('[data-back]:visible')).toHaveCount(5);
+  await save.click();
+  await expect(page.locator('#a-msg')).toContainText('salvato');
+  const saved = await agentNow(office, 'livia');
+  expect(saved).toMatchObject({ effort: 'high', temperature: 1.1, max_steps: 12, tools: tools.slice(1).map(t => t.name) });
+  expect(saved.skills.length).toBeGreaterThan(0);
+  // one field
+  await card.locator('[data-back="temperature"]').click();
+  await expect(card.locator('#ag-livia-temp')).toHaveValue(String(first.temperature));
+  await save.click();
+  await expect.poll(async () => (await agentNow(office, 'livia')).temperature).toBe(first.temperature);
+  expect((await agentNow(office, 'livia')).effort).toBe('high');
+  // everything
+  await card.getByRole('button', { name: 'Riporta tutto alla base' }).click();
+  await page.locator('#a-dlg-yes').click();
+  await expect(card.getByText('Personalizzato')).toBeHidden();
+  expect(await agentNow(office, 'livia')).toMatchObject({ effort: null, max_steps: null, tools: null, skills: null, custom: false });
+});
+
+test('agents: what is typed stays while looking at another agent; the texts of the steps are under «Avanzate»', async ({ page, office }) => {
+  await openAgents(page, office);
+  await page.locator('[data-agent-item="paolo"]').click();
+  await page.locator('#ag-paolo-prompt').fill('Sei Paolo e decidi.');
+  await page.locator('[data-agent-item="luca"]').click();
+  await expect(page.locator('[data-agent-item="paolo"]')).toContainText('Non salvato');
+  await page.locator('[data-agent-item="paolo"]').click();
+  await expect(page.locator('#ag-paolo-prompt')).toHaveValue('Sei Paolo e decidi.');
+  await page.locator('[data-agent="paolo"]').getByRole('button', { name: 'Annulla', exact: true }).click();
+  await expect(page.locator('#ag-paolo-prompt')).not.toHaveValue('Sei Paolo e decidi.');
+  await expect(page.locator('#ag-paolo-step-riunione')).toBeHidden();
+  await page.locator('#ag-paolo-advanced > summary').click();
+  await expect(page.locator('#ag-paolo-step-riunione')).toBeVisible();
+});
+
+test('agents: the model of one agent is copied to several others', async ({ page, office }) => {
+  await openAgents(page, office);
+  await page.locator('[data-agent-item="nina"]').click();
+  await page.locator('#ag-nina-model').fill('prova/grande');
+  await page.getByRole('button', { name: 'Copia il modello su altri agenti' }).click();
+  const dlg = page.getByRole('dialog', { name: 'A chi dai questo modello?' });
+  await expect(dlg.getByRole('checkbox', { name: 'Nina' })).toHaveCount(0);
+  await dlg.getByRole('checkbox', { name: 'Sara' }).check();
+  await dlg.getByRole('checkbox', { name: 'Luca' }).check();
+  await dlg.getByRole('button', { name: '2 agenti: dai il modello' }).click();
+  await expect(dlg).toHaveCount(0);
+  await expect(page.locator('#a-msg')).toContainText('2 agenti ora usano prova/grande');
+  const { agents } = (await office.api('GET', '/api/admin/agents', null, bearer)).body;
+  expect(agents.filter(a => a.model === 'prova/grande').map(a => a.id).sort()).toEqual(['luca', 'sara']);   // Nina: chosen on the screen, not saved
+});
+
+test('instructions for everybody: counted, saved, and the example joins the text', async ({ page, office }) => {
+  await openAgents(page, office, 'Istruzioni per tutti');
+  await page.locator('#a-rules').fill('Mai parlare di sconti.');
+  await expect(page.locator('#a-rules-size')).toContainText('22 di 12.000 caratteri');
+  await page.getByRole('button', { name: 'Aggiungi l’esempio al testo' }).click();
+  await expect(page.locator('#a-rules')).toHaveValue(/^Mai parlare di sconti\.\nCon i clienti/);
+  await page.locator('#a-rules').fill('Mai parlare di sconti.');
+  await page.locator('#a-rules-page').getByRole('button', { name: 'Salva', exact: true }).click();
+  await expect(page.locator('#a-msg')).toContainText('salvate');
+  expect((await office.api('GET', '/api/admin/settings', null, bearer)).body.settings.house_rules).toBe('Mai parlare di sconti.');
+});
+
+test('skills: create one and give it to an agent, duplicate it, delete it', async ({ page, office }) => {
+  const all = async () => (await office.api('GET', '/api/admin/skills', null, bearer)).body.skills;
+  await openAgents(page, office, 'Skill');
+  const box = page.locator('#a-skills-page'), before = (await all()).length;
+  await expect(box.locator('[data-skill-item]')).toHaveCount(before);
+  await box.getByRole('button', { name: 'Nuova skill' }).click();
+  await box.locator('#sk-title').fill('Scrivere una <b>mail</b>');
+  await box.locator('#sk-when').fill('Quando scrivi a un cliente.');
+  await box.locator('#sk-body').fill('Saluta per nome.');
+  await box.getByRole('checkbox', { name: 'Sara' }).check();
+  await box.getByRole('button', { name: 'Salva', exact: true }).click();
+  await expect(page.locator('#a-msg')).toContainText('salvata');
+  const made = (await all()).find(s => s.title === 'Scrivere una <b>mail</b>');
+  expect(made).toMatchObject({ use_when: 'Quando scrivi a un cliente.', body: 'Saluta per nome.', shipped: false });
+  expect((await agentNow(office, 'sara')).skills).toContain(made.id);
+  await expect(box.locator(`[data-skill-item="${made.id}"]`)).toContainText('Sara');
+  await box.getByRole('button', { name: 'Duplica' }).click();
+  await expect(box.locator('#sk-title')).toHaveValue('Scrivere una <b>mail</b> (copia)');
+  await expect(box.locator('#sk-body')).toHaveValue('Saluta per nome.');
+  await box.getByRole('button', { name: 'Salva', exact: true }).click();
+  await expect.poll(async () => (await all()).length).toBe(before + 2);
+  await box.locator(`[data-skill-item="${made.id}"]`).click();
+  await box.getByRole('button', { name: 'Elimina' }).click();
+  await expect(page.locator('#a-dlg')).toContainText('1 agente non la ha più');
+  await page.locator('#a-dlg-yes').click();
+  await expect(box.locator(`[data-skill-item="${made.id}"]`)).toHaveCount(0);
+  expect((await agentNow(office, 'sara')).skills || []).not.toContain(made.id);
+});
+
+test('skills: one of the base ones is changed and goes back; an agent shows it with its title', async ({ page, office }) => {
+  const skill = (await office.api('GET', '/api/admin/skills', null, bearer)).body.skills.find(s => s.agents.includes('livia'));
+  await openAgents(page, office, 'Skill');
+  const box = page.locator('#a-skills-page');
+  await box.locator(`[data-skill-item="${skill.id}"]`).click();
+  await expect(box.getByRole('button', { name: 'Elimina' })).toBeHidden();
+  await expect(box.getByRole('checkbox', { name: 'Livia' })).toBeChecked();
+  await box.locator('#sk-title').fill('Titolo cambiato');
+  await box.getByRole('button', { name: 'Salva', exact: true }).click();
+  await expect(box.locator(`[data-skill-item="${skill.id}"]`)).toContainText('Modificata');
+  await page.getByRole('tab', { name: 'La squadra' }).click();
+  await page.locator('[data-agent-item="livia"]').click();
+  await expect(page.locator('[data-agent="livia"]').getByRole('switch', { name: 'Titolo cambiato' })).toBeChecked();
+  await page.getByRole('button', { name: 'Leggi la skill Titolo cambiato' }).click();
+  await box.getByRole('button', { name: 'Torna al testo di base' }).click();
+  await page.locator('#a-dlg-yes').click();
+  await expect(box.locator('#sk-title')).toHaveValue(skill.title);
+});
+
+test('log of the agents: a tree of who asked whom, and a conversation where client text stays text', async ({ page, office }) => {
+  const o = await office.newOffice(), at = 1796000000000, evil = '<img src=x onerror="window.pwned=1">';
+  const job = (id, agent, name, kind, parent, status, steps, error = null) => ({ id, agent, name, kind, parent, status, steps, error, created_at: at, updated_at: at });
+  const runs = [job(1, 'paolo', 'Paolo', 'procedura', null, 'running', 2), job(2, 'luca', 'Luca', 'consulto', 1, 'done', 1), job(3, 'elena', 'Elena', 'ricerca_mercato', null, 'failed', 0, 'Modello non raggiungibile')];
+  const say = (seq, type, data) => ({ seq, at, type, data });
+  await page.route(/\/api\/admin\/sessions\/[^/]+\/runs$/, r => r.fulfill({ json: { runs } }));
+  await page.route(/\/api\/admin\/sessions\/[^/]+\/runs\/1$/, r => r.fulfill({ json: { run: runs[0], events: [
+    say(1, 'message', { role: 'user', content: 'Scrivi la procedura. ' + evil }), say(2, 'system', { model: 'openai/gpt-test', text: 'Sei Paolo. ' + evil }),
+    say(3, 'message', { role: 'assistant', content: 'Chiedo a Luca.', tool_calls: [{ id: 'c1', type: 'function', function: { name: 'chiedi_a_collega', arguments: JSON.stringify({ collega: 'luca', domanda: 'Quante ore? ' + evil }) } }, { id: 'c2', type: 'function', function: { name: 'strumento_nuovo', arguments: 'non è <b>json</b>' } }] }),
+    say(4, 'message', { role: 'tool', tool_call_id: 'c1', content: JSON.stringify({ ok: true, risposta: 'Dodici ore ' + evil }) }),
+    say(5, 'message', { role: 'tool', tool_call_id: 'c2', content: JSON.stringify({ ok: false, errore: 'non esiste' }) })] } }));
+  await login(page, office);
+  await page.locator('#a-offices .a-item').filter({ hasText: 'Sito Bianchi' }).click();
+  await page.locator('#a-runs > summary').click();
+  await expect(page.locator('[data-run="1"]')).toContainText('Scrive la procedura');
+  await expect(page.locator('[data-run="1"]')).toContainText('Al lavoro');
+  await expect(page.locator('.a-tree .a-tree [data-run="2"]')).toContainText('Chiesto da Paolo');
+  await expect(page.locator('[data-run="3"]')).toContainText('ricerca_mercato');      // a kind the page does not know
+  await expect(page.locator('[data-run="3"]')).toContainText('Modello non raggiungibile');
+  await page.locator('[data-run="1"]').click();
+  const talk = page.locator('#a-run-open');
+  await expect(talk).toContainText('Scrivi la procedura. ' + evil);
+  await expect(talk).toContainText('Usa: Chiedere a un collega');
+  await expect(talk).toContainText('Quante ore? ' + evil);
+  await expect(talk).toContainText('Dodici ore ' + evil);
+  await expect(talk).toContainText('strumento_nuovo');
+  await expect(talk).toContainText('non è <b>json</b>');
+  await expect(talk.getByText('Non riuscito')).toHaveCount(1);
+  await expect(talk.getByText('Sei Paolo. ')).toBeHidden();
+  await talk.getByText('Le istruzioni che ha letto').click();
+  await expect(talk.getByText('Sei Paolo. ')).toBeVisible();
+  await expect(talk.locator('img')).toHaveCount(0);
+  expect(await page.evaluate(() => window.pwned)).toBeUndefined();
+  await page.locator('[data-run="1"]').click();
+  await expect(talk).toHaveCount(0);
+  expect(o.id).toBeTruthy();
 });
 
 test('settings: automatic sending needs a confirmation and is saved with the VAT', async ({ page, office }) => {
@@ -363,7 +555,7 @@ test('«Oggi» opens first: what waits, what is stopped, money, costs and agents
   await login(page, office, { tab: null });
   await expect(page.locator('#a-today-waiting')).toContainText('Niente: hai fatto tutto');
   await expect(page.locator('#a-today-stopped')).toContainText('Niente è fermo');
-  await expect(page.locator('[data-agent-now]')).toHaveCount(9);
+  await expect(page.locator('[data-agent-now]')).toHaveCount(10);
   const o = await office.newOffice(), at = { id: o.id, project: 'Sito <b>Bianchi</b>', client: 'Bianchi' };
   await office.api('POST', '/api/contact', { name: 'Anna Verdi', email: 'anna@example.com', message: 'Mi richiamate?' });
   await page.getByRole('button', { name: 'Aggiorna' }).click();

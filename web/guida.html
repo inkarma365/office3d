@@ -4742,6 +4742,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "inBreve": "Una pagina con password per seguire gli uffici dei clienti, gli agenti e le impostazioni.",
           "dettagli": [
             "Ha cinque parti: Oggi, Uffici, Richieste, Agenti e Impostazioni.",
+            "«Agenti» ha tre pagine: la squadra, le istruzioni per tutti e le skill.",
             "Si entra con una password; la sessione dura 12 ore e si chiude con «Esci».",
             "È scritta in italiano semplice e non è 3D.",
             "Dopo troppi tentativi sbagliati chiede di aspettare un minuto. Senza password configurata non ci si entra.",
@@ -4809,17 +4810,21 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         },
         {
           "id": "st-admin-agenti",
-          "titolo": "Admin: il modello e i prompt di ogni agente",
-          "inBreve": "Per Nina e per gli otto esperti, l’amministratore sceglie il modello di intelligenza artificiale e i testi.",
+          "titolo": "Admin: ogni agente, con il suo modello e i suoi strumenti",
+          "inBreve": "Un elenco con tutta la squadra e, per ogni agente, una sola pagina con tutto quello che si può regolare.",
           "dettagli": [
-            "Il modello si sceglie da un elenco con ricerca, o si scrive a mano.",
-            "Si cambiano il testo che dice all’agente chi è e quelli di ogni suo passo: ad esempio, la convocazione, l’intervento in riunione, le decisioni di Paolo, il preventivo, il documento di lavoro, il suo controllo e la correzione. Il primo messaggio di Nina è un testo fisso, che si può cambiare.",
-            "Si regolano anche la temperatura (la fantasia delle risposte) e la lunghezza massima.",
-            "Ogni passo mostra i segnaposto che si possono usare, con un clic per inserirli.",
-            "«Ripristina i valori di base» annulla le modifiche; quello che non si cambia resta com’è.",
+            "L’elenco si cerca per nome, ruolo o modello. Quando più agenti hanno lo stesso ruolo, stanno insieme.",
+            "Il modello di intelligenza artificiale si cerca in un elenco che mostra quanto costa e se sa usare gli strumenti. Se non li sa usare, compare un avviso. Si può anche scrivere a mano.",
+            "Un modello si copia su altri agenti in una volta sola.",
+            "Si regolano quanto l’agente ragiona, la creatività, la lunghezza delle risposte e quanti passaggi può fare in un lavoro.",
+            "Si scrivono le sue istruzioni: chi è e come lavora.",
+            "Strumenti e skill si accendono e si spengono con un interruttore. Ognuno dice a che cosa serve.",
+            "Quello che è diverso dalla base si vede subito. Si torna indietro per un solo valore o per tutto l’agente.",
+            "In «Avanzate» ci sono i testi di ogni passo del lavoro, con i segnaposto da inserire con un clic, e il primo messaggio di Nina.",
+            "Ragionamento, passaggi, strumenti e skill per ora si salvano ma gli agenti non li seguono ancora: lo faranno quando si accende il loro nuovo modo di lavorare. La pagina lo dice con un avviso.",
             "Qualunque testo si scriva, il server ricorda sempre a Nina di dire che è un’assistente AI."
           ],
-          "dove": "Pagina di amministrazione → Agenti",
+          "dove": "Pagina di amministrazione → Agenti → La squadra",
           "per": [
             "amministratore"
           ],
@@ -4828,7 +4833,76 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "etichette": [
             "amministrazione",
             "agenti",
-            "modelli"
+            "modelli",
+            "strumenti"
+          ]
+        },
+        {
+          "id": "st-admin-istruzioni",
+          "titolo": "Admin: le istruzioni per tutti gli agenti",
+          "inBreve": "Le regole della casa, scritte una volta sola e valide per ogni agente.",
+          "dettagli": [
+            "Si scrivono in un solo testo, con il conto dei caratteri.",
+            "Un esempio pronto aiuta a cominciare: si aggiunge al testo con un clic.",
+            "Valgono anche per gli agenti che si aggiungeranno in futuro.",
+            "Per ora si salva ma gli agenti non lo seguono ancora: lo faranno quando si accende il loro nuovo modo di lavorare. La pagina lo dice con un avviso."
+          ],
+          "dove": "Pagina di amministrazione → Agenti → Istruzioni per tutti",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "amministrazione",
+            "agenti",
+            "istruzioni"
+          ]
+        },
+        {
+          "id": "st-admin-skill",
+          "titolo": "Admin: le skill degli agenti",
+          "inBreve": "Una skill spiega come si fa bene un lavoro. Si scrive una volta e si dà a chi serve.",
+          "dettagli": [
+            "Ogni skill ha un titolo, una frase che dice quando si usa e il testo da seguire.",
+            "Ci sono già le skill di base, per esempio quelle di Livia per i testi legali. Si possono cambiare, e poi tornare al testo di base.",
+            "Si creano skill nuove, si duplicano e si eliminano. Quelle di base non si eliminano.",
+            "Per ogni skill si vede quali agenti la usano, e lì si sceglie a chi darla.",
+            "Per ora si salva ma gli agenti non lo seguono ancora: lo faranno quando si accende il loro nuovo modo di lavorare. La pagina lo dice con un avviso."
+          ],
+          "dove": "Pagina di amministrazione → Agenti → Skill",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "amministrazione",
+            "agenti",
+            "skill"
+          ]
+        },
+        {
+          "id": "st-admin-registro",
+          "titolo": "Admin: il registro degli agenti",
+          "inBreve": "Nella pagina di ogni ufficio: chi ha lavorato, chi ha chiesto a chi e che cosa si sono detti.",
+          "dettagli": [
+            "I lavori sono in un elenco ad albero: sotto un lavoro ci sono quelli che ha chiesto ai colleghi.",
+            "Per ogni lavoro si leggono l’agente, che cosa fa, a che punto è, quanti passaggi ha fatto e, se si è fermato, perché.",
+            "Un clic apre la conversazione: le istruzioni che l’agente ha letto, le sue risposte, gli strumenti usati e i risultati.",
+            "Si può solo leggere.",
+            "Per ora è vuoto: si riempie quando si accende il nuovo modo di lavorare degli agenti."
+          ],
+          "dove": "Pagina di amministrazione → Uffici → un ufficio → Registro degli agenti",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "amministrazione",
+            "agenti",
+            "uffici"
           ]
         },
         {
@@ -5562,6 +5636,18 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   "novita": [
     {
       "data": "2026-12-24",
+      "titolo": "Ogni agente si regola da una pagina",
+      "testo": "L’amministratore sceglie per ogni agente il modello, gli strumenti e le skill, e scrive le istruzioni che valgono per tutti. Nella pagina di ogni ufficio c’è il registro degli agenti. Strumenti, skill e istruzioni per tutti si salvano già; gli agenti li seguiranno quando si accende il loro nuovo modo di lavorare.",
+      "voci": [
+        "st-admin-agenti",
+        "st-admin-istruzioni",
+        "st-admin-skill",
+        "st-admin-registro",
+        "st-admin"
+      ]
+    },
+    {
+      "data": "2026-12-24",
       "titolo": "I servizi e i prezzi, uguali per tutti",
       "testo": "Nella lobby si leggono i sei servizi con i prezzi di partenza. L’amministratore li cambia dalle impostazioni. Giulio sceglie le voci, il server calcola gli importi, e quello che non è in catalogo aspetta una persona.",
       "voci": [
@@ -5809,6 +5895,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     }
   ],
   "inArrivo": [
+    {
+      "titolo": "Agenti che lavorano con strumenti e skill",
+      "testo": "Gli agenti useranno gli strumenti, le skill e le istruzioni per tutti che si scelgono nella pagina di amministrazione, e il registro si riempirà da solo."
+    },
     {
       "titolo": "Provare WebGPU su una scheda grafica vera",
       "testo": "Sulla macchina di prova non parte: serve una prova dal sito."

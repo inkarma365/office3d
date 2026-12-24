@@ -85,7 +85,7 @@ export function createSettings(db, { team, defaults = {} } = {}) {
     const who = roster.get(id), row = q.agent.get(id) || {}, b = base(id);
     const steps = stepsOf(id).map(s => {
       const own = q.prompt.get(id, s.step);
-      return { step: s.step, label: s.label, text: own ? own.text : s.text, placeholders: s.placeholders, custom: !!own };
+      return { step: s.step, label: s.label, text: own ? own.text : s.text, placeholders: s.placeholders, custom: !!own, ...(own ? { base: s.text } : {}) };
     });
     const set = k => row[k] !== undefined && row[k] !== null;
     return {
@@ -96,7 +96,8 @@ export function createSettings(db, { team, defaults = {} } = {}) {
       max_tokens: set('max_tokens') ? row.max_tokens : b.max_tokens,
       // null: whatever the kind of work and the model give; for tools and skills, all of them.
       effort: row.effort ?? null, max_steps: row.max_steps ?? null, tools: set('tools') ? list(row.tools) : null, skills: set('skills') ? list(row.skills) : null,
-      steps, custom: OWN.some(set) || steps.some(s => s.custom),
+      // What the agent goes back to: the admin page shows what differs, field by field (a step of its own has `base`).
+      defaults: b, steps, custom: OWN.some(set) || steps.some(s => s.custom),
     };
   }
 
