@@ -879,12 +879,12 @@
   async function loadSettings() {
     const root = $('a-settings');
     try {
-      const { settings, status, cost } = await api('GET', '/settings');
+      const { settings, status, cost, messages } = await api('GET', '/settings');
       state.settingsLoaded = true; state.settingsDirty = false;
-      renderSettings(root, settings || {}, status || {}, cost);
+      renderSettings(root, settings || {}, status || {}, cost, messages);
     } catch (err) { fail(err); }
   }
-  function renderSettings(root, s, status, cost) {
+  function renderSettings(root, s, status, cost, messages) {
     const auto = el('input', { type: 'checkbox', role: 'switch', id: 'st-auto', checked: !!s.quote_auto_send });
     const catalogue = servicesCard(s.services || []);
     const price = el('textarea', { class: 'a-ta', id: 'st-price', placeholder: RULES_EXAMPLE }); price.value = s.price_list || '';
@@ -908,7 +908,7 @@
       const r = await api('PUT', '/settings', { services, quote_auto_send: auto.checked, price_list: price.value, vat_percent: v, meetings_per_day: m,
         cap_before_deposit_cents: capFirst, cap_total_cents: capTotal });
       state.settingsDirty = false;
-      renderSettings(clear(root), r.settings || {}, status, cost);
+      renderSettings(clear(root), r.settings || {}, status, cost, messages);
       say('Impostazioni salvate.');
     });
     const test = e => run(e.currentTarget, async () => {
@@ -940,7 +940,9 @@
           el('dt', { text: 'Costo dei modelli, ultimi 30 giorni' }), el('dd', { id: 'st-cost', text: cost ? (cost.calls ? costText(cost) : 'Nessuna risposta') : '—' }),
           el('dt', { text: 'Posta' }), el('dd', {}, yes(status.smtp)),
           el('dt', { text: 'Pagamenti (Stripe)' }), el('dd', {}, yes(status.stripe)),
-          el('dt', { text: 'Avvisi di Stripe' }), el('dd', {}, yes(status.stripeWebhook))),
+          el('dt', { text: 'Avvisi di Stripe' }), el('dd', {}, yes(status.stripeWebhook)),
+          el('dt', { text: 'WhatsApp' }), el('dd', {}, yes(status.whatsapp)),
+          el('dt', { text: 'Messaggi ai clienti non partiti, ultimi 30 giorni' }), el('dd', { text: String(messages?.failed ?? 0) })),
         el('p', { class: 'a-note', text: 'Qui si vede solo se il servizio è pronto. Le chiavi stanno sul server e non si vedono mai.' }),
         el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'st-mail', text: 'Mail di prova a' }), mail),
         el('div', { class: 'a-row' }, btn('Manda una mail di prova', test))));

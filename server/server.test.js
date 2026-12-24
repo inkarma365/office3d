@@ -394,7 +394,8 @@ test('admin agents API: list, change, refuse in Italian, reset', async () => {
 
 test('admin settings: values and only yes/no for the services; models from OpenRouter, kept for an hour; test mail', async () => {
   const r = await call('GET', '/api/admin/settings', undefined, admin);
-  assert.deepEqual(r.body.status, { openrouter: true, smtp: true, stripe: false, stripeWebhook: false });
+  assert.deepEqual(r.body.status, { openrouter: true, smtp: true, stripe: false, stripeWebhook: false, whatsapp: false });
+  assert.deepEqual(r.body.messages, { failed: 0 });
   assert.equal(r.body.settings.vat_percent, 22);
   const put = await call('PUT', '/api/admin/settings', { quote_auto_send: true, price_list: 'Ora: 60 €' }, admin);
   assert.equal(put.body.settings.quote_auto_send, true);

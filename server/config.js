@@ -55,6 +55,8 @@ export function config(env = process.env) {
     },
     adminEmail: env.ADMIN_EMAIL || '',
     stripe: { secretKey: env.STRIPE_SECRET_KEY || '', webhookSecret: env.STRIPE_WEBHOOK_SECRET || '' },
+    // WhatsApp (server/whatsapp.js): all four, or nothing is sent. Without the last two we would never read a STOP.
+    whatsapp: { token: env.WHATSAPP_TOKEN || '', phoneNumberId: env.WHATSAPP_PHONE_NUMBER_ID || '', appSecret: env.WHATSAPP_APP_SECRET || '', verifyToken: env.WHATSAPP_VERIFY_TOKEN || '' },
     limits: {
       chatsPerIpPerDay: num('LIMIT_CHATS_PER_IP_DAY', 12),
       turnsPerChat: num('LIMIT_TURNS_PER_CHAT', 30),

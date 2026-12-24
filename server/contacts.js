@@ -34,7 +34,7 @@ export function createContacts(raw, { limits, now = () => Date.now() }) {
   const q = {
     add: raw.prepare('INSERT INTO contact_requests (session_id, name, email, phone, message, ip_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
     byIp: raw.prepare('SELECT COUNT(*) AS n FROM contact_requests WHERE session_id IS NULL AND ip_hash = ? AND created_at > ?'),
-    byOffice: raw.prepare("SELECT COUNT(*) AS n FROM contact_requests WHERE session_id = ? AND ip_hash <> '' AND created_at > ?"),
+    byOffice: raw.prepare("SELECT COUNT(*) AS n FROM contact_requests WHERE session_id = ? AND ip_hash NOT IN ('', 'whatsapp') AND created_at > ?"),
     lobby: raw.prepare('SELECT COUNT(*) AS n FROM contact_requests WHERE session_id IS NULL AND created_at > ?'),
     // A client who left no name or contact is the person of the brief.
     list: raw.prepare(`SELECT c.id, c.message, c.created_at, c.done_at, c.session_id, s.project, COALESCE(c.name, s.client_name) AS name,
@@ -60,6 +60,8 @@ export function createContacts(raw, { limits, now = () => Date.now() }) {
      * one list. The server writes it, not a person at the form: no address, and it uses up none of the office's messages.
      */
     addQuestion: (sessionId, question) => Number(q.add.run(sessionId, null, null, null, clip(`Domanda sul preventivo: ${question}`, MAX_MESSAGE), '', now()).lastInsertRowid),
+    /** What a client wrote to us on WhatsApp, when nobody else takes it (server/whatsapp.js): a person must read it. */
+    addWhatsApp: (sessionId, text) => Number(q.add.run(sessionId, null, null, null, clip(`Da WhatsApp: ${text}`, MAX_MESSAGE), 'whatsapp', now()).lastInsertRowid),
     /** For the admin: the open ones first, and among them who has waited longest; then the done ones, the newest first. */
     list: (limit = 200) => ({
       open: q.open.get().n,

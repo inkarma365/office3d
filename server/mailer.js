@@ -102,15 +102,16 @@ ${SIGN_HTML}</div>`;
 }
 
 // The plain mails below share one shape: a greeting, some lines, the way back to the office, the signature.
-function simpleMail({ to, name, subject, lines }) {
+// `image`: { type, bytes }, shown under the lines; it travels inside the mail, so nothing is loaded from outside.
+function simpleMail({ to, name, subject, lines, image = null }) {
   const hello = name ? `Ciao ${name},` : 'Ciao,';
   const text = `${hello}\n\n${lines.join('\n')}\n\n${OFFICE_TEXT}\n\n${SIGN_TEXT}`;
   const html = `<div style="${STYLE}">
 <p>${esc(hello)}</p>
 ${lines.map(l => `<p>${esc(l)}</p>`).join('\n')}
-<p style="font-size:13px;color:#5b6770">${esc(OFFICE_TEXT)}</p>
+${image ? '<p><img src="cid:anteprima" alt="Anteprima della bozza" style="max-width:100%;border:1px solid #E4DED2;border-radius:8px"></p>\n' : ''}<p style="font-size:13px;color:#5b6770">${esc(OFFICE_TEXT)}</p>
 ${SIGN_HTML}</div>`;
-  return { to, subject, text, html };
+  return { to, subject, text, html, ...(image ? { attachments: [{ filename: image.type === 'image/png' ? 'anteprima.png' : 'anteprima.jpg', content: image.bytes, contentType: image.type, cid: 'anteprima' }] } : {}) };
 }
 
 /** The work is delivered: the client can pay the balance from their office, or we write to them when Stripe is off. */
@@ -138,6 +139,35 @@ export function teamQuestionsMail({ to, name, project, questions }) {
     `la squadra ha studiato la tua richiesta per "${project}". ${one ? 'C’è una cosa che vogliamo chiederti' : 'Ci sono alcune cose che vogliamo chiederti'}, così il preventivo è più preciso:`,
     ...questions.map(q => `- ${q}`),
     'Apri il tuo ufficio e rispondi dalla scheda Progetto. Bastano poche parole, e se non lo sai va bene scriverlo.',
+  ] });
+}
+
+/** The quote is in the office: the short mail, for who does not need the whole table (quoteMail). */
+export function quoteReadyMail({ to, name, project, revised = false }) {
+  return simpleMail({ to, name, subject: `${revised ? 'Nuova versione del preventivo' : 'Il tuo preventivo'} per "${project}"`, lines: [
+    revised ? `nel tuo ufficio c’è una nuova versione del preventivo per "${project}". Sostituisce la precedente.` : `il preventivo che hai chiesto per "${project}" è pronto.`,
+    'Lo trovi nella scheda Progetto del tuo ufficio. Lì puoi anche fare una domanda o accettarlo.',
+  ] });
+}
+
+/** A draft to look at: the client approves it or asks for changes. */
+export function draftMail({ to, name, project, title, image }) {
+  return simpleMail({ to, name, image, subject: `Una bozza da guardare per "${project}"`, lines: [
+    `la bozza «${title}» per "${project}" è pronta.`, 'Aprila nel tuo ufficio: puoi approvarla o dirci che cosa cambiare.',
+  ] });
+}
+
+/** Somebody of the team asks one thing while they work. */
+export function questionMail({ to, name, project, from, text }) {
+  return simpleMail({ to, name, subject: `Una domanda per "${project}"`, lines: [
+    `${from || 'la squadra'} lavora a "${project}" e ti chiede:`, text, 'Apri il tuo ufficio e rispondi da lì. Bastano poche parole.',
+  ] });
+}
+
+/** Everything is ready, and there is nothing to say about money. */
+export function workDoneMail({ to, name, project }) {
+  return simpleMail({ to, name, subject: `Il lavoro per "${project}" è pronto`, lines: [
+    `il lavoro per "${project}" è pronto. Grazie per la fiducia!`, 'Nel tuo ufficio trovi tutto quello che abbiamo fatto.',
   ] });
 }
 

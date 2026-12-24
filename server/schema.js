@@ -9,6 +9,7 @@
 // Step 4 adds what each call to the model costs, and the mails a client must get only once.
 // Step 5 makes each document a draft until a person approves it.
 // Step 6 adds the requests to talk to a person ("Parla con una persona").
+// The later steps say what they add next to their code, below.
 import { ROBOT_MODELS, KINDS, STATUSES, rentKarmaFor } from './catalog.js';
 import { LEASE_STATES, END_REASONS, ACTORS, MAX_AMOUNT, MINT, TREASURY } from './karma.js';
 
@@ -593,7 +594,49 @@ const STEP_12 = `
   CREATE INDEX draft_comments_draft ON draft_comments(draft_id, id);
 `;
 
-const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7), db => db.exec(STEP_8), db => db.exec(STEP_9), db => db.exec(STEP_10), db => db.exec(STEP_11), db => db.exec(STEP_12)];
+// Step 13: what the office writes to a client. outbox (server/outbox.js) is a row for each message and channel, written together
+// with the event it tells and sent later; it holds no address and no number. client_contacts: the number a client gave for
+// WhatsApp, with the words they agreed to. whatsapp_seen: the ids of the messages Meta already gave us, because it repeats them.
+const STEP_13 = `
+  CREATE TABLE outbox (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    channel TEXT NOT NULL CHECK (channel IN ('email', 'whatsapp')),
+    kind TEXT NOT NULL CHECK (${oneWord('kind', 30)}),
+    key TEXT NOT NULL CHECK (length(key) BETWEEN 1 AND 200),
+    payload TEXT NOT NULL CHECK (json_type(payload) = 'object'),
+    status TEXT NOT NULL DEFAULT 'queued' CHECK (status IN ('queued', 'sending', 'sent', 'delivered', 'read', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0 CHECK (${int('attempts')} AND attempts >= 0),
+    next_try INTEGER NOT NULL,
+    provider_id TEXT CHECK (provider_id IS NULL OR length(provider_id) <= 300),
+    error TEXT CHECK (error IS NULL OR length(error) <= 60),                     -- a short code, never the provider's words
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    sent_at INTEGER,
+    UNIQUE (session_id, channel, key)                                            -- the same message never leaves twice
+  );
+  CREATE INDEX outbox_open ON outbox(channel, id) WHERE status IN ('queued', 'sending');
+  CREATE INDEX outbox_provider ON outbox(provider_id) WHERE provider_id IS NOT NULL;
+
+  CREATE TABLE client_contacts (
+    session_id TEXT PRIMARY KEY REFERENCES sessions(id),
+    phone TEXT NOT NULL CHECK (phone GLOB '+[1-9]*' AND substr(phone, 2) NOT GLOB '*[^0-9]*' AND length(phone) BETWEEN 9 AND 16),
+    consent TEXT NOT NULL CHECK (length(consent) BETWEEN 1 AND 1000),            -- the exact words the client agreed to
+    consent_at INTEGER NOT NULL,
+    opted_out_at INTEGER,
+    last_in_at INTEGER,                                                          -- their last message: it opens 24 hours for free text
+    wa_id TEXT,                                                                  -- how WhatsApp writes this number, not always the same
+    user_id TEXT                                                                 -- who hides the number on WhatsApp has only this
+  );
+  CREATE INDEX client_contacts_phone ON client_contacts(phone);
+
+  CREATE TABLE whatsapp_seen (
+    id TEXT PRIMARY KEY,
+    at INTEGER NOT NULL
+  ) WITHOUT ROWID;
+`;
+
+const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7), db => db.exec(STEP_8), db => db.exec(STEP_9), db => db.exec(STEP_10), db => db.exec(STEP_11), db => db.exec(STEP_12), db => db.exec(STEP_13)];
 export const SCHEMA_VERSION = STEPS.length;
 
 /** Brings the database to SCHEMA_VERSION. Each step and its version number commit together, or not at all. */
