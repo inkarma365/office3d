@@ -9,7 +9,8 @@
 // The estimate needs no network. Prices have two sides, input and output tokens, and output costs about five times as
 // much; so a model's price is one number, dollars per "weighted token" (input + 5 × output): the highest one among
 // its last answers. It stays an estimate: when an answer costs more than expected, an office passes its cap by that
-// difference, and the next request is refused. A request that fails counts nothing, because OpenRouter does not bill it.
+// difference, and the next request is refused. A request that fails counts nothing, because OpenRouter does not
+// bill it; one that runs out of time counts in full, because the model may have answered after we stopped waiting.
 import { LlmError } from './llm.js';
 import { adminMail } from './mailer.js';
 

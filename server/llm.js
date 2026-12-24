@@ -7,8 +7,8 @@ import { priceOf } from './usage.js';
 
 export class LlmError extends Error {
   /** `code` says why nothing was sent: 'paused' («Ferma tutti») or 'cap' (the office's spending cap). null for the rest. */
-  constructor(message, { status = 0, retryable = false, code = null, usage = null } = {}) {
-    super(message); this.name = 'LlmError'; this.status = status; this.retryable = retryable; this.code = code; this.usage = usage;
+  constructor(message, { status = 0, retryable = false, code = null, usage = null, timedOut = false } = {}) {
+    super(message); this.name = 'LlmError'; this.status = status; this.retryable = retryable; this.code = code; this.usage = usage; this.timedOut = timedOut;
   }
 }
 
@@ -40,15 +40,16 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${or.key}`, 'X-Title': 'Office3D' },
         body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
       });
-    } catch (err) { throw new LlmError(`OpenRouter non raggiungibile: ${err.message}`, { retryable: true }); }
+    } catch (err) { throw new LlmError(`OpenRouter non raggiungibile: ${err.message}`, { retryable: true, timedOut: err.name === 'TimeoutError' }); }
     if (!r.ok) {
       const text = await r.text().catch(() => '');
       throw new LlmError(`OpenRouter ${r.status}: ${text.slice(0, 200)}`, { status: r.status, retryable: r.status === 429 || r.status >= 500 });
     }
-    const data = await r.json().catch(() => null);
+    let timedOut = false;                                          // the time can also run out while the answer arrives
+    const data = await r.json().catch(err => { timedOut = err?.name === 'TimeoutError'; return null; });
     const msg = data?.choices?.[0]?.message;
     // OpenRouter can answer 200 with an error from the provider behind it: that is worth another try.
-    if (!isObject(msg)) throw new LlmError(`OpenRouter: risposta vuota${data?.error?.message ? ` (${String(data.error.message).slice(0, 200)})` : ''}`, { retryable: true, usage: data?.usage });
+    if (!isObject(msg)) throw new LlmError(`OpenRouter: risposta vuota${data?.error?.message ? ` (${String(data.error.message).slice(0, 200)})` : ''}`, { retryable: true, usage: data?.usage, timedOut });
     return { msg, usage: data.usage };
   }
 
@@ -86,8 +87,10 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
           // stays set aside, so the cap still counts it.
           if (save(answer.usage, hold?.assumed) !== false) hold?.release();
         } catch (err) {
-          // A failed attempt costs nothing, unless OpenRouter says that the empty answer was paid.
-          if (!(priceOf(err.usage) > 0) || save(err.usage) !== false) hold?.release();
+          // A failed attempt costs nothing, with two exceptions: OpenRouter says that the empty answer was paid, or we
+          // stopped waiting. Then the model may have written the whole answer: it counts for its likely highest cost.
+          const billed = priceOf(err.usage) > 0 || err.timedOut;
+          if (!billed || save(err.usage, hold?.assumed) !== false) hold?.release();
           if (!err.retryable || attempt >= retryDelays.length) throw err;
         } finally { if (office !== null) budget?.look(office); }
         if (!answer) await sleep(retryDelays[attempt]);

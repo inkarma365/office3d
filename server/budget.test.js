@@ -144,6 +144,20 @@ test('the real cost replaces the reservation, and a failed request frees it', as
   assert.ok(Math.abs(o.budget.of(id).spent - 0.4412) < 1e-9);
 });
 
+test('a request that runs out of time counts for its likely highest cost, a refused one for nothing', async () => {
+  const o = setup(), id = o.office();
+  o.before = async () => { throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }); };
+  await assert.rejects(o.ask(id), /non raggiungibile/);
+  assert.equal(o.calls.length, 3);
+  const late = o.budget.of(id);
+  assert.ok(late.spent > 0 && late.spent === late.estimated, 'three attempts, all estimated');
+  assert.equal(o.usageOf.ofOffice(id).unpriced, 3);
+  const other = o.office();
+  o.before = async () => { throw new Error('connection refused'); };
+  await assert.rejects(o.ask(other), /non raggiungibile/);
+  assert.equal(o.budget.of(other).spent, 0);
+});
+
 test('an answer without a cost counts: its tokens at the price of the model, or the reservation when it says nothing', async () => {
   const o = setup(), id = o.office();
   o.spend(o.office(), 0.1);                                         // the price of the model, seen in another office
