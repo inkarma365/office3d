@@ -18,6 +18,12 @@ test('the meeting grows one piece at a time, and a line of the quote becomes a q
   await expect(page.locator(`${PANE} .o3d-people li`).first()).toContainText(SAID[0].attivita.join(' · '));
   expect(Object.keys(await colors(page))).toContain('marta');
 
+  // One thing at a time: a draft, then a question, then the quote, then the balance. Without online payment we write to the client: nothing waits for them.
+  const first = d => page.evaluate(x => { const c = pjCall(x); return c && c.go; }, d), asks = [{ id: 4, question: 'Hai già un dominio?', answer: null, member: who('luca'), at: 1, answered_at: null }];
+  expect(await first(living({ teamQuestions: asks, canAnswer: true }))).toBe('Apri la bozza');
+  expect(await first(quoted({ teamQuestions: asks, canAnswer: true }))).toBe('Rispondi');
+  expect(await first(delivered())).toBe('Vai al saldo');
+  expect(await first(delivered({ canPay: { deposit: false, balance: true, online: false } }))).toBe(null);
   // A question of the team comes before everything else; then the quote.
   s.project = planned({ teamQuestions: [{ id: 4, question: 'Hai già un dominio?', answer: null, member: who('luca'), at: 1, answered_at: null }] }); await reload(page);
   await expect(call).toContainText('Luca ha una domanda per te');
@@ -122,9 +128,9 @@ test('the client says that a draft is fine, asks who made it, and reads the deli
 });
 
 test('a hostile draft runs nothing, reaches nothing and stays in its frame', async ({ page, office }) => {
-  const reached = []; await page.route(/fuori\.example/, r => { reached.push(r.request().url()); return r.abort(); });
+  const reached = []; await page.route(/fuori\.example|spia/, r => { reached.push(r.request().url()); return r.abort(); });
   const bad = `<!doctype html><title>x</title><style>@import url(https://fuori.example/a.css);body{height:100vh;background:url(https://fuori.example/b.png)}</style>
-    <meta http-equiv="refresh" content="0;url=https://fuori.example/c"><h1>Ciao</h1><img src="https://fuori.example/d.png" onerror="parent.document.title='preso'"><script>parent.document.title='preso';fetch('https://fuori.example/e')</script>
+    <meta http-equiv="refresh" content="0;url=https://fuori.example/c"><h1>Ciao</h1><img src="/spia.png"><link rel="stylesheet" href="/spia.css"><img src="https://fuori.example/d.png" onerror="parent.document.title='preso'"><script>parent.document.title='preso';fetch('https://fuori.example/e')</script>
     <iframe src="https://fuori.example/f"></iframe><form action="https://fuori.example/g"><button autofocus>Invia</button></form>`;
   const evil = '<img src=x onerror="document.title=\'preso\'">';
   const s = { project: living({ drafts: [draft({ title: evil, summary: evil }), draft({ id: 12, n: 2, kind: 'testo', title: 'Testi', member: who('sara') })], feed: [{ id: 1, from: { id: 'marta', name: evil }, to: null, kind: 'nota', text: evil, at: 1 }] }), bodies: { 11: bad, 12: evil + BODIES_OF[12] } };

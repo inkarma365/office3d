@@ -11,8 +11,10 @@ const createWorkAdmin = kit => {
   const FIELDS = { title: 200, summary: 600 }, BODY = { pagina: 60000, testo: 20000 };   // the server refuses more
   let dirty = false;
 
+  // Nothing is loaded from anywhere, as in the client's page (pjAlone in lectern.js).
+  const alone = html => html.replace(/^(\s*<!doctype[^>]*>)?/i, '$1<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:">');
   /** The page as the client will see it. The empty sandbox stops scripts, forms and links: an agent wrote it, not a person. */
-  const frame = html => el('iframe', { class: 'a-preview', sandbox: '', referrerpolicy: 'no-referrer', title: 'Anteprima della pagina', srcdoc: html });
+  const frame = html => el('iframe', { class: 'a-preview', sandbox: '', referrerpolicy: 'no-referrer', title: 'Anteprima della pagina', srcdoc: alone(html) });
   const comments = (list, title) => list.length ? el('div', { class: 'a-sub' }, el('b', { text: title }),
     el('ul', { class: 'a-ul' }, list.map(c => el('li', { class: 'a-text', text: `${c.author === 'client' ? 'Cliente' : 'Tu'}: ${c.text}` })))) : null;
 
@@ -38,7 +40,7 @@ const createWorkAdmin = kit => {
     const done = (view, text) => { if (box.contains(form)) { dirty = false; clear(box); } saved(id, view); say(text); };
     const form = el('div', { class: 'a-sub', oninput: mark }, head,
       field('title', 'Titolo', inputs.title), field('summary', 'Che cosa legge il cliente accanto alla bozza', inputs.summary),
-      shown, page ? el('details', { class: 'a-sub' }, el('summary', { text: 'Correggi il codice della pagina' }), inputs.body, el('div', { class: 'a-row a-sub' }, btn('Aggiorna l’anteprima', () => { shown.srcdoc = inputs.body.value; }, 'sm')))
+      shown, page ? el('details', { class: 'a-sub' }, el('summary', { text: 'Correggi il codice della pagina' }), inputs.body, el('div', { class: 'a-row a-sub' }, btn('Aggiorna l’anteprima', () => { shown.srcdoc = alone(inputs.body.value); }, 'sm')))
         : field('body', 'Testo', inputs.body),
       el('div', { class: 'a-row a-sub' }, btn('Manda al cliente', e => run(e.currentTarget, async () => {
         if (!await ask('Mandare la bozza al cliente?', `Il cliente riceve un avviso e trova «${inputs.title.value.trim()}» nel suo ufficio. Può approvarla o chiedere modifiche.${why.value.trim() ? '\nQuello che hai scritto per farla correggere non parte.' : ''}`, 'Manda')) return;

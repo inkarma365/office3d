@@ -59,9 +59,11 @@ async function pjBody(id) {
 // The frame is as tall as its page, so the pins stay on their point and the lectern scrolls. The visible frame cannot be
 // measured (it has no permission at all): a hidden twin, that runs no scripts either, is measured and removed at once.
 const pjSrc = html => html.replace(/(\d*\.?\d+)[sld]?vh\b/g, (_, n) => `${Number(n) * 8}px`);   // a frame as tall as its page has no "window height"
+// The page can load nothing, not even from our own server: it holds all it needs. The rule comes first, so the page cannot loosen it.
+const pjAlone = html => html.replace(/^(\s*<!doctype[^>]*>)?/i, '$1<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:">');
 function pjFrame(html, width, powers) {
   const f = document.createElement('iframe');
-  f.setAttribute('sandbox', powers); f.title = 'Anteprima della bozza'; f.tabIndex = -1; f.style.width = width + 'px'; f.srcdoc = html;
+  f.setAttribute('sandbox', powers); f.title = 'Anteprima della bozza'; f.tabIndex = -1; f.style.width = width + 'px'; f.srcdoc = pjAlone(html);
   return f;
 }
 function pjMeasure(id, html, width) {

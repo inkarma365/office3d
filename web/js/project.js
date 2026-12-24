@@ -137,7 +137,7 @@ function pjCall(d) {
   const asks = d.canAnswer === false ? [] : (d.teamQuestions || []).filter(x => !x.answer);
   if (asks.length) return { title: asks.length > 1 ? `La squadra ha ${asks.length} domande per te` : asks[0].member ? `${asks[0].member.name} ha una domanda per te` : 'La squadra ha una domanda per te', text: 'Bastano poche parole.', go: 'Rispondi', attr: `data-go="o3d-answer-${o3dEsc(asks[0].id)}"` };
   if (d.quote && d.quote.status === 'sent' && d.stage === 'quote' && !d.quote.expired && !pjPaid(d)) return { title: 'Il preventivo è pronto', text: 'Leggilo con calma. Se una voce non è chiara, chiedi a Giulio.', go: 'Leggi il preventivo', attr: 'data-go="pj-quote"' };
-  if (d.canPay && d.canPay.balance) return { title: 'Il lavoro è consegnato', text: 'Resta solo il saldo.', go: 'Vai al saldo', attr: 'data-go="pj-end"' };
+  if (d.canPay && d.canPay.balance && d.canPay.online) return { title: 'Il lavoro è consegnato', text: 'Resta solo il saldo.', go: 'Vai al saldo', attr: 'data-go="pj-end"' };
   return null;
 }
 function pjCallHtml(d) {

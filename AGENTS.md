@@ -50,7 +50,7 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 3. `auth.js` and `core.js` load next. `auth.js` sets `STATIC_WEB`, `O3D_SESSION` and `HOSTED_OFFICE`. `core.js` sets `$`, `scene` and the shared materials. Every other script needs them. `batch.js` comes right after `core.js`: the scene files put their meshes in its `interior` group, and `boot.js` joins the static ones (`bakeStatic`) before the first frame.
 4. The scene files come next: `world.js`, `party.js`, `skyline.js`, `skyline-milan.js`, `skyline-cities.js`, `skyline-life.js`, `skyline-tiles.js`, `furniture.js`, `floors.js`, `characters.js`, `motion.js`. Each `skyline-*.js` file loads after `skyline.js`. `skyline-tiles.js` loads after the other `skyline-*.js` files.
 5. `ui.js` and `watchdogs.js` define `toast` and `chime`. `office3d.js` replaces both for the lobby, so it must load after them. `nina.js` comes right after `office3d.js`: it uses the lobby and its chat.
-6. `project.js` and `lectern.js` need `office3d.js`. `lectern.js` shows a draft in a sandboxed frame without scripts: never relax the `sandbox` attribute.
+6. `project.js` and `lectern.js` need `office3d.js`. `lectern.js` shows a draft in a frame with an empty `sandbox` and a policy that loads nothing. Only the hidden twin that measures the height has `allow-same-origin`, and it lives for a moment. Never add `allow-scripts` to either one.
 7. `live.js` needs `auth.js`. `events.js` needs `live.js`, `watchdogs.js` and `outcomes.js`.
 8. `boot.js` loads last. It starts the office.
 9. Code that runs at load time (not inside a function) belongs only in `boot.js`. The exception is the small setup that a script needs for its own constants.
