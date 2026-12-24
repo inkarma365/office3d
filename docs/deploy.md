@@ -61,3 +61,52 @@ Per attivare i pagamenti online:
 
 Servono tutte e due le chiavi: senza il segreto del webhook il server non saprebbe mai che il cliente ha pagato.
 Le chiavi stanno solo in `.env`: mai nel repository, nei test o nei log.
+
+## Messaggi ai clienti e WhatsApp
+
+Ogni avviso a un cliente viene prima salvato nel database e poi spedito. Se la posta o WhatsApp non rispondono, il server
+riprova da solo per circa due giorni. Se il server si ferma proprio mentre spedisce, non sa se il messaggio è partito: allora
+**non lo ripete** e lo conta tra i «Messaggi ai clienti non partiti», in `/admin` → **Impostazioni**. Nei log c'è il numero del messaggio.
+
+Le email partono sempre. WhatsApp parte solo se è configurato, se il cliente ha lasciato il numero con il suo consenso e se non ha
+scritto STOP. Finché manca anche uno solo dei quattro valori qui sotto, WhatsApp è spento.
+
+Che cosa deve fare il titolare, di persona:
+
+1. Aprire (o usare) il portfolio Meta Business dell'azienda, con la verifica in due passaggi.
+2. Avviare la verifica aziendale: visura, sito e dominio. Senza, si può scrivere a 250 persone diverse al giorno.
+3. Scegliere un numero dedicato, che riceva SMS o chiamate e che non sia già usato nell'app WhatsApp.
+4. Su developers.facebook.com creare un'app con il caso d'uso WhatsApp e accettare i termini.
+5. Aggiungere il numero, scegliere il nome visualizzato, inserire il codice ricevuto e impostare il PIN.
+6. Inserire una carta nella fatturazione di Meta, in euro.
+7. Creare un utente di sistema e il suo token permanente, con i permessi `whatsapp_business_messaging` e `whatsapp_business_management`.
+8. In `.env` compilare i quattro valori, poi `pm2 reload office3d --update-env`:
+   - `WHATSAPP_TOKEN`: il token del punto 7;
+   - `WHATSAPP_PHONE_NUMBER_ID`: l'ID del numero (non è il numero di telefono);
+   - `WHATSAPP_APP_SECRET`: la chiave segreta dell'app;
+   - `WHATSAPP_VERIFY_TOKEN`: una parola lunga e casuale, inventata da noi (`openssl rand -hex 24`).
+
+   `WHATSAPP_WABA_ID` e `META_APP_ID` servono solo a chi fa questi passaggi: il server non li legge.
+9. Nell'app di Meta, in **WhatsApp → Configurazione**, mettere l'indirizzo `https://office.inkarma.it/api/whatsapp/webhook` e la stessa
+   parola di `WHATSAPP_VERIFY_TOKEN`. Iscrivere il campo `messages` e collegare l'app all'account (`POST /<WABA_ID>/subscribed_apps`).
+10. Creare i modelli qui sotto, in **italiano (it)**, categoria **Utility**, e aspettare l'approvazione (fino a 24 ore).
+11. Aggiornare l'informativa privacy: WhatsApp e Meta, e il fatto che può rispondere un'AI.
+12. Decidere chi risponde quando un cliente chiede una persona. Oggi i messaggi ricevuti si leggono in `/admin` → **Richieste**.
+13. In `/admin` → **Impostazioni** controllare che WhatsApp risulti configurato.
+
+I modelli. Nomi, ordine dei campi e ordine dei pulsanti devono essere questi:
+
+| Nome | Testo | Pulsanti |
+|---|---|---|
+| `preventivo_pronto` | Ciao {{1}}, il preventivo che hai richiesto è pronto. Lo trovi nel tuo ufficio. | link |
+| `pagamento_ricevuto` | Ciao {{1}}, abbiamo ricevuto il pagamento per il progetto {{2}}. Grazie! | nessuno |
+| `bozza_pronta` (intestazione: immagine) | Ciao {{1}}, una bozza del tuo progetto è pronta. Guardala e dicci che cosa ne pensi. | link, «Approva», «Chiedi modifiche» |
+| `bozza_pronta_testo` | Come `bozza_pronta`, senza intestazione: serve quando non c'è un'immagine. | link, «Approva», «Chiedi modifiche» |
+| `domanda_squadra` | Ciao {{1}}, la squadra ha una domanda sul progetto {{2}}: {{3}} Puoi rispondere qui. | link |
+| `lavoro_pronto` | Ciao {{1}}, il lavoro per il progetto {{2}} è pronto. Lo trovi nel tuo ufficio. | link |
+
+Il link è di tipo «Visita il sito web», dinamico, con testo «Apri l'ufficio» e indirizzo `https://office.inkarma.it/s/{{1}}`.
+Gli altri due pulsanti sono di tipo «Risposta rapida» e vengono dopo il link.
+
+Il link apre l'ufficio **senza la chiave**: funziona nel browser dove il cliente l'ha già aperto. Altrove il cliente usa il link della prima
+email. Del link completo il server conserva solo un'impronta, quindi non può scriverlo di nuovo.

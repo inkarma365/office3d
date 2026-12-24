@@ -25,6 +25,9 @@ import { createPipeline, PipelineError } from './pipeline.js';
 import { createToday } from './today.js';
 import { createStripe } from './stripe.js';
 import { createPayments } from './payments.js';
+import { createClientContacts, ClientContactError } from './client-contacts.js';
+import { createWhatsapp, createWhatsappInbox } from './whatsapp.js';
+import { createOutbox } from './outbox.js';
 
 const WEB = path.join(ROOT, 'web');
 // The browser loads three.js as ES modules from /vendor/three-<version>/. The version is part of the path, so the
@@ -34,6 +37,7 @@ const THREE_BUILD = path.join(ROOT, 'node_modules', 'three', 'build');
 const THREE_VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'node_modules', 'three', 'package.json'), 'utf8')).version;
 const VENDOR_FILES = new Set(['three.module.js', 'three.core.js', 'three.webgpu.js', 'three.tsl.js']);
 const MAX_BODY = 256 * 1024;
+const MAX_META_BODY = 3 * 1024 * 1024;                             // Meta puts many notices in one call, up to 3 MB
 const MAX_WS_MESSAGE = 16 * 1024;
 const WS_PROTOCOL = 'office3d';
 const SESSION_ID = /^[A-Za-z0-9_-]{16,40}$/;
@@ -67,7 +71,8 @@ const pagePolicy = (html, host) => [
   "object-src 'none'", "base-uri 'self'", "form-action 'none'", "frame-ancestors 'none'",
 ].join('; ');
 
-export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = console, now = () => Date.now() }) {
+// `onIncoming({ office, text, payload })`: who takes a client's WhatsApp message (server/whatsapp.js). Without one it waits for a person, in «Richieste».
+export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = console, now = () => Date.now(), onIncoming = null }) {
   const tenants = createTenants({ db, team });
   // The admin's choices for each agent and the office settings; every call to the model goes through llm.
   const settings = createSettings(db.raw, { team, defaults: { model: cfg.openrouter.model, max_tokens: cfg.openrouter.maxTokens } });
@@ -83,6 +88,11 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   // fetchImpl is shared with OpenRouter, so a test's fake fetch can answer both by URL.
   const stripe = createStripe({ secretKey: cfg.stripe?.secretKey, webhookSecret: cfg.stripe?.webhookSecret, fetchImpl, now });
   const payments = createPayments({ db, stripe, pipeline, mailer, cfg, log, now });
+  // What we write to the clients, by email and on WhatsApp: the caller only says what happened (outbox.notifyClient).
+  const clientContacts = createClientContacts(db.raw, { now });
+  const whatsapp = createWhatsapp({ ...cfg.whatsapp, fetchImpl });
+  const outbox = createOutbox({ db, mailer, whatsapp, contacts: clientContacts, cfg, log, now });
+  const whatsappInbox = createWhatsappInbox({ db, whatsapp, outbox, contacts: clientContacts, log, now, onIncoming: onIncoming || (({ office, text }) => { contacts.addWhatsApp(office, text); }) });
   const catalog = createCatalog(db.raw, { periodDays: cfg.karma.periodDays });
   const karma = createKarma(db.raw, { welcome: cfg.karma.welcome, periodMs: cfg.karma.periodDays * DAY, maxLeases: cfg.karma.maxLeases, now, log });
   // At most `max` calls a minute for each key (an address, an office). Old keys are dropped as the map grows.
@@ -108,7 +118,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   // The client's project tab: reads like the wallet; each question costs a model call, so only 3 a minute per office.
   const projectReads = rateLimit(60), questionsBusy = rateLimit(3), answersBusy = rateLimit(6);
   // Each pay request calls Stripe: a few a minute per office are enough for a person; Stripe's webhook gets more room.
-  const payBusy = rateLimit(6), webhookBusy = rateLimit(300);
+  const payBusy = rateLimit(6), webhookBusy = rateLimit(300), metaBusy = rateLimit(600), phoneBusy = rateLimit(6);
   // A message for a person: some room for typing mistakes. What is saved has its own daily limits (server/contacts.js).
   const contactBusy = rateLimit(10), infoBusy = rateLimit(60);
   const hostOk = h => { const host = String(h || '').toLowerCase(); return cfg.allowedHosts.includes(host) || /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host); };
@@ -156,10 +166,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const json = (res, code, body, headers = {}) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...headers }); res.end(JSON.stringify(body)); };
   const deny = (req, res, code) => { req.resume(); res.writeHead(code); res.end(); };
   // The bytes as received: Stripe's webhook signature is checked on them, before any decoding.
-  function readRaw(req) {
+  function readRaw(req, max = MAX_BODY) {
     return new Promise((resolve, reject) => {
       let size = 0; const chunks = [];
-      req.on('data', c => { size += c.length; if (size > MAX_BODY) { reject(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); } else chunks.push(c); });
+      req.on('data', c => { size += c.length; if (size > max) { reject(Object.assign(new Error('too large'), { status: 413 })); req.destroy(); } else chunks.push(c); });
       req.on('end', () => resolve(Buffer.concat(chunks)));
       req.on('error', reject);
     });
@@ -415,8 +425,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       if (what === 'settings') {
         if (m === 'GET') {
           // Only whether each service is set up, never a key.
-          const status = { openrouter: !!cfg.openrouter.key, smtp: !!mailer.configured, stripe: !!cfg.stripe?.secretKey, stripeWebhook: !!cfg.stripe?.webhookSecret };
-          return json(res, 200, { settings: settings.all(), status, cost: usage.lastDays(30) });
+          const status = { openrouter: !!cfg.openrouter.key, smtp: !!mailer.configured, stripe: !!cfg.stripe?.secretKey, stripeWebhook: !!cfg.stripe?.webhookSecret, whatsapp: whatsapp.configured };
+          return json(res, 200, { settings: settings.all(), status, cost: usage.lastDays(30), messages: { failed: outbox.failures(30) } });
         }
         if (m !== 'PUT') return wrong();
         const wanted = await adminBody(req), before = settings.get('agents_paused'), saved = settings.setMany(wanted);
@@ -527,6 +537,25 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     } catch (err) { return pipelineFailed(res, err); }
   }
 
+  // /api/s/<id>/whatsapp: the client's number for WhatsApp. GET what we have, PUT { phone, consent }, DELETE.
+  async function clientPhone(req, res, t) {
+    const answer = () => json(res, 200, { available: whatsapp.configured, ...clientContacts.view(t.id) }), m = req.method;
+    if (!['GET', 'PUT', 'DELETE'].includes(m)) { req.resume(); return json(res, 405, { error: 'Operazione non prevista.' }); }
+    if (m === 'GET' ? projectReads(t.id + '|' + ipHash(req)) : phoneBusy(t.id)) { req.resume(); return json(res, 429, TOO_MANY, { 'Retry-After': '60' }); }
+    if (m === 'GET') return answer();
+    if (m === 'DELETE') { req.resume(); clientContacts.remove(t.id); return answer(); }
+    try {
+      const body = await readJson(req).catch(err => { throw new ClientContactError(err.status === 413 ? 413 : 400, err.status === 413 ? 'Richiesta troppo grande.' : 'Il corpo della richiesta deve essere un oggetto JSON.'); });
+      // A number we cannot use is a number we do not keep.
+      if (!whatsapp.configured) throw new ClientContactError(503, 'Gli avvisi su WhatsApp non sono ancora attivi. Intanto ti scriviamo per email.');
+      clientContacts.save(t.id, body);
+      return answer();
+    } catch (err) {
+      if (err instanceof ClientContactError) return json(res, err.status, { error: err.message, ...(err.field ? { field: err.field } : {}) });
+      throw err;
+    }
+  }
+
   async function hook(req, res, t) {
     const raw = await readJson(req);
     const agent = String(req.headers['x-office-agent'] || 'claude-code').toLowerCase();
@@ -596,6 +625,26 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       const t = SESSION_ID.test(co[1]) ? tenants.get(co[1]) : null;
       if (!viewerOk(t, bearer(req))) { req.resume(); return json(res, 401, { error: 'Serve la chiave di questo ufficio.' }); }
       return contact(req, res, t);
+    }
+
+    // The client's number for WhatsApp, only with the key of their link.
+    const cw = /^\/api\/s\/([^/]+)\/whatsapp$/.exec(p);
+    if (cw) {
+      const t = SESSION_ID.test(cw[1]) ? tenants.get(cw[1]) : null;
+      if (!viewerOk(t, bearer(req))) { req.resume(); return json(res, 401, { error: 'Serve la chiave di questo ufficio.' }); }
+      return clientPhone(req, res, t);
+    }
+
+    // Meta's webhook for WhatsApp: the GET proves the address is ours with our own word, the POST carries a signature of
+    // the raw body (server/whatsapp.js). Without the settings the address does not exist.
+    if (p === '/api/whatsapp/webhook') {
+      if (!whatsapp.configured) return deny(req, res, 404);
+      if (req.method !== 'GET' && req.method !== 'POST') return deny(req, res, 405);
+      if (metaBusy(ipHash(req))) { req.resume(); return json(res, 429, TOO_MANY, { 'Retry-After': '60' }); }
+      if (req.method === 'GET') { const r = whatsappInbox.check(url.searchParams); res.writeHead(r.status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' }); return res.end(r.text); }
+      let rawBody;
+      try { rawBody = await readRaw(req, MAX_META_BODY); } catch (err) { res.writeHead(err.status === 413 ? 413 : 400); return res.end(); }
+      res.writeHead(whatsappInbox.receive(rawBody, req.headers['x-hub-signature-256'])); return res.end();
     }
 
     // Stripe's webhook: no token, the signature on the raw body is the access check (server/payments.js).
@@ -743,9 +792,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   renewLeases();
   const renewal = setInterval(renewLeases, cfg.karma.renewMinutes * 60_000);
   renewal.unref();
+  outbox.start();
 
   return {
-    server, tenants, openSession, karma, renewLeases, settings, llm, adminOk, pipeline, stripe, payments,
-    close() { clearInterval(ping); clearInterval(renewal); tenants.flush(); for (const ws of wss.clients) ws.terminate(); return new Promise(r => server.close(() => r())); },
+    server, tenants, openSession, karma, renewLeases, settings, llm, adminOk, pipeline, stripe, payments, outbox, clientContacts,
+    async close() { clearInterval(ping); clearInterval(renewal); tenants.flush(); for (const ws of wss.clients) ws.terminate(); await Promise.all([outbox.stop(), new Promise(r => server.close(() => r()))]); },
   };
 }
