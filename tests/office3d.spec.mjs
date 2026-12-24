@@ -236,6 +236,12 @@ test('the project tab: Italian stage names, the meeting with its team, agenda an
   await expect(page.locator('#o3d-project .o3d-phases li')).toContainText(['Design']);
   await expect(page.locator('#o3d-project .o3d-phases li')).toContainText(['Marta']);
   await expect(page.locator('#o3d-project .o3d-phases li')).toContainText(['Tu ricevi: Le schermate']);
+  await expect(page.locator('#o3d-project .o3d-phases .pill')).toHaveCount(0);
+  // Once the work started, each phase tells where it is.
+  const phase = (titolo, stato) => ({ titolo, stato, responsabile: { id: 'marta', name: 'Marta' }, attivita: 'Bozze', consegna: '' });
+  s.project = { ...s.project, stage: 'working', meeting: { ...s.project.meeting, procedure: { tempi: '', fasi: [phase('Design', 'done'), phase('Testi', 'check'), phase('Sviluppo', 'doing'), phase('Collaudo', 'todo')] } } };
+  await pjReload(page);
+  await expect(page.locator('#o3d-project .o3d-phases .pill')).toHaveText(['Fatta', 'Una persona controlla', 'In corso', 'Da fare']);
   expect(await page.evaluate(() => Object.values(O3D_STAGES))).toEqual(['Richiesta ricevuta', 'La squadra è in riunione', 'Preventivo in preparazione', 'Preventivo pronto',
     'Preventivo accettato', 'Acconto ricevuto', 'Lavori in corso', 'In revisione', 'Consegnato', 'Saldo ricevuto · grazie!']);
 });

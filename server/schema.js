@@ -460,7 +460,13 @@ const STEP_8 = `
   CREATE INDEX client_questions_office ON client_questions(session_id);
 `;
 
-const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7), db => db.exec(STEP_8)];
+// Step 9: a colleague checks each document before a person reads it. `review` holds who checked it, what was wrong and
+// whether the author corrected it; NULL means not checked (yet, or written before this step).
+const STEP_9 = `
+  ALTER TABLE documents ADD COLUMN review TEXT CHECK (review IS NULL OR json_valid(review));
+`;
+
+const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7), db => db.exec(STEP_8), db => db.exec(STEP_9)];
 export const SCHEMA_VERSION = STEPS.length;
 
 /** Brings the database to SCHEMA_VERSION. Each step and its version number commit together, or not at all. */

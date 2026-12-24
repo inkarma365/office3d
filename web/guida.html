@@ -4173,7 +4173,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         {
           "id": "pl-documenti",
           "titolo": "I documenti di ogni fase",
-          "inBreve": "Dopo l’acconto, il responsabile di ogni fase scrive il suo documento.",
+          "inBreve": "Dopo l’acconto, il responsabile di ogni fase scrive il suo documento e un collega lo controlla.",
           "dettagli": [
             "Ogni documento nasce come bozza. Una persona lo legge, lo corregge se serve e lo approva: solo allora il cliente lo vede.",
             "Intanto il cliente vede quanti documenti sono in controllo, senza titoli né testi.",
@@ -4193,6 +4193,30 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "etichette": [
             "documenti",
             "lavoro"
+          ]
+        },
+        {
+          "id": "pl-controllo",
+          "titolo": "Il controllo dei documenti",
+          "inBreve": "Prima che una persona legga un documento, un collega lo controlla e chi l’ha scritto lo corregge.",
+          "dettagli": [
+            "Elena legge ogni documento appena scritto: guarda se fa quello che la fase promette, se rispetta la richiesta e se inventa qualcosa. I documenti di Elena li controlla Paolo.",
+            "Se trova dei problemi, chi ha scritto il documento lo corregge, una volta sola. La fase dopo legge il testo corretto.",
+            "Accanto alla bozza l’amministratore vede che cosa è stato trovato e se è stato corretto. Il testo corretto non viene ricontrollato dalla squadra: lo legge una persona.",
+            "Se il controllo non riesce, il lavoro va avanti e l’amministratore è avvisato di leggere con più attenzione.",
+            "Se una persona ha già cambiato o approvato il documento, la squadra non lo tocca.",
+            "Il cliente non vede le osservazioni: vede solo i robot al lavoro."
+          ],
+          "dove": "Pagina di amministrazione → Uffici → Documenti",
+          "per": [
+            "agente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "documenti",
+            "qualità"
           ]
         },
         {
@@ -4764,6 +4788,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "inBreve": "L’elenco degli uffici, con la fase di ciascuno e tutto quello che serve per seguirli.",
           "dettagli": [
             "Per ogni ufficio: richiesta, riunione con le obiezioni e le decisioni, domande della squadra, procedura, preventivo con le versioni, domande del cliente, pagamenti e documenti.",
+            "Quando il lavoro è partito, ogni fase mostra il suo stato: da fare, in corso, da approvare, fatta.",
             "Il preventivo si corregge voce per voce; con «Approva e invia» o «Manda la nuova versione» arriva al cliente. Se le ore del preventivo non tornano con quelle della procedura, compare un avviso.",
             "«Riprova» fa ripartire la riunione o il lavoro fermi (usa il modello, quindi ha un costo); «Avvia la riunione» serve per gli uffici creati a mano.",
             "Si vede quanto è costato il modello per quell’ufficio, dalla riunione ai documenti.",
@@ -4787,7 +4812,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "inBreve": "Per Nina e per gli otto esperti, l’amministratore sceglie il modello di intelligenza artificiale e i testi.",
           "dettagli": [
             "Il modello si sceglie da un elenco con ricerca, o si scrive a mano.",
-            "Si cambiano il testo che dice all’agente chi è e quelli di ogni suo passo: ad esempio, la convocazione, l’intervento in riunione, le decisioni di Paolo, il preventivo, il documento di lavoro. Il primo messaggio di Nina è un testo fisso, che si può cambiare.",
+            "Si cambiano il testo che dice all’agente chi è e quelli di ogni suo passo: ad esempio, la convocazione, l’intervento in riunione, le decisioni di Paolo, il preventivo, il documento di lavoro, il suo controllo e la correzione. Il primo messaggio di Nina è un testo fisso, che si può cambiare.",
             "Si regolano anche la temperatura (la fantasia delle risposte) e la lunghezza massima.",
             "Ogni passo mostra i segnaposto che si possono usare, con un clic per inserirli.",
             "«Ripristina i valori di base» annulla le modifiche; quello che non si cambia resta com’è.",
@@ -4929,6 +4954,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Mostra richiesta, obiettivi e tempi, con i servizi richiesti.",
             "Se la squadra ha delle domande, sono le prime della scheda.",
             "Poi la riunione, il preventivo con le domande, i documenti e i pulsanti per pagare.",
+            "Quando il lavoro è partito, ogni fase della procedura dice a che punto è: da fare, in corso, una persona controlla, fatta.",
             "Si aggiorna da sola quando succede qualcosa.",
             "In fondo c’è il pulsante «Parla con una persona»."
           ],
@@ -5509,6 +5535,18 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     }
   ],
   "novita": [
+    {
+      "data": "2026-12-24",
+      "titolo": "Ogni documento è controllato, ogni fase dice a che punto è",
+      "testo": "Elena controlla i documenti dei colleghi e chi li ha scritti li corregge, prima che li legga una persona. Il cliente e l’amministratore vedono lo stato di ogni fase del lavoro.",
+      "voci": [
+        "pl-controllo",
+        "pl-documenti",
+        "st-scheda-progetto",
+        "st-admin-uffici",
+        "st-admin-agenti"
+      ]
+    },
     {
       "data": "2026-12-24",
       "titolo": "Una squadra che discute, decide e chiede",

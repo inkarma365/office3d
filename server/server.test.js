@@ -27,6 +27,7 @@ function stepAnswer(body) {
   if (u.includes('Scrivi la procedura')) return { fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'Bozze', consegna: 'Mockup', ore: 10 }], tempi: '3 settimane' };
   if (u.includes('Scrivi il preventivo')) return { voci: [{ descrizione: 'Design', ore: 10, importo_cents: 60000 }], tempi: '3 settimane', note: '' };
   if (u.includes('domanda sul preventivo')) return { risposta: 'Certo, è incluso.', chiede_modifiche: false };
+  if (u.includes('controllare il documento')) return { esito: 'ok', problemi: [] };
   return { titolo: 'Documento', testo: 'Testo' };
 }
 // A fake OpenRouter: Nina's chat answers with whatever the test queued next; the pipeline's JSON steps get stepAnswer

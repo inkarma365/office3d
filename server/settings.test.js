@@ -16,9 +16,9 @@ test('the defaults: Nina and the 8 members, their steps, the base model, the gre
   assert.deepEqual(agents.map(a => a.id), ['nina', 'paolo', 'giulio', 'sara', 'alessi', 'marta', 'luca', 'davide', 'elena']);
   const steps = id => agents.find(a => a.id === id).steps.map(x => x.step);
   assert.deepEqual(steps('nina'), ['saluto', 'accoglienza', 'convocazione']);
-  assert.deepEqual(steps('paolo'), ['riunione', 'decisioni', 'procedura', 'lavoro']);
-  assert.deepEqual(steps('giulio'), ['riunione', 'preventivo', 'risposta', 'lavoro']);
-  assert.deepEqual(steps('elena'), ['riunione', 'lavoro']);
+  assert.deepEqual(steps('paolo'), ['riunione', 'decisioni', 'procedura', 'lavoro', 'controllo', 'correzione']);
+  assert.deepEqual(steps('giulio'), ['riunione', 'preventivo', 'risposta', 'lavoro', 'correzione']);
+  assert.deepEqual(steps('elena'), ['riunione', 'lavoro', 'controllo', 'correzione']);
   for (const a of agents) { assert.equal(a.model, 'base/model-1'); assert.equal(a.custom, false); assert.ok(a.system_prompt.length > 200, a.id); }
   assert.equal(s.agent('nina').max_tokens, 700);
   assert.equal(s.prompt('nina', 'saluto'), GREETING);
@@ -32,7 +32,8 @@ test('every default template uses only its placeholders and states the JSON shap
   const shapes = { convocazione: ['"esperti"', '"ordine_del_giorno"'], riunione: ['"attivita"', '"titolo"', '"ore"', '"rischi"', '"domande"', '"obiezioni"', '"a"', '"punto"', '"motivo"', '"proposta"'],
     decisioni: ['"decisioni"', '"n"', '"esito"', '"decisione"', '"motivo"', '"per_cliente"', '"domande_cliente"'],
     procedura: ['"fasi"', '"responsabile"', '"attivita"', '"consegna"', '"tempi"'], preventivo: ['"voci"', '"descrizione"', '"importo_cents"', '"tempi"', '"note"'],
-    risposta: ['"risposta"', '"chiede_modifiche"'], lavoro: ['"titolo"', '"testo"'] };
+    risposta: ['"risposta"', '"chiede_modifiche"'], lavoro: ['"titolo"', '"testo"'],
+    controllo: ['"esito"', '"problemi"', '"punto"', '"correzione"'], correzione: ['"titolo"', '"testo"'] };
   for (const id of ['nina', 'paolo', 'giulio', 'sara']) for (const st of stepsOf(id)) {
     assert.deepEqual(placeholdersIn(st.text).sort(), [...st.placeholders].sort(), `${id}.${st.step}`);
     for (const key of shapes[st.step] || []) assert.ok(st.text.includes(key), `${id}.${st.step} ${key}`);

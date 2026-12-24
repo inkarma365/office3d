@@ -86,7 +86,7 @@ test('from version 4: the documents the client could already read are approved, 
   old.close();
   const db = openDb(file), raw = db.raw;
   assert.equal(raw.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
-  assert.deepEqual(plain(raw.prepare('SELECT * FROM documents ORDER BY id').all()), before.map(d => ({ ...d, status: 'approved', approved_at: d.created_at })));
+  assert.deepEqual(plain(raw.prepare('SELECT * FROM documents ORDER BY id').all()), before.map(d => ({ ...d, status: 'approved', approved_at: d.created_at, review: null })));
   raw.exec("INSERT INTO documents (session_id, phase, member_id, title, body, created_at) VALUES ('sessione-di-prova-0001', 2, 'luca', 'T', 'B', 300)");
   assert.deepEqual(plain(raw.prepare('SELECT status, approved_at FROM documents WHERE phase = 2').all()), [{ status: 'draft', approved_at: null }]);
   assert.throws(() => raw.exec("UPDATE documents SET status = 'approved' WHERE phase = 2"), /CHECK/, 'an approved document has its time');

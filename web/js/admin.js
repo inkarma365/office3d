@@ -443,8 +443,8 @@
     }
     if (work && work.status && work.status !== 'idle') {
       card.append(el('div', { class: 'a-sub a-row' }, el('b', { text: 'Lavoro dopo l’acconto:' }), el('span', { text: workHeld ? held : WORK[work.status] || work.status }),
-        work.status === 'error' ? btn('Riprova', e => run(e.currentTarget, () => retry(id)), 'sm primary') : null),
-      work.error ? el('p', { class: 'a-err', text: work.error }) : null);
+        work.status === 'error' ? btn('Riprova', e => run(e.currentTarget, () => retry(id)), 'sm primary') : null));
+      if (work.error) card.append(el('p', { class: 'a-err', text: work.error }));
     }
     if (m && m.status === 'done' && work && work.status === 'idle' && (v.payments || []).some(p => p.kind === 'deposit' && p.status === 'paid')) {
       card.append(el('div', { class: 'a-sub a-row' }, el('p', { class: 'a-warn', text: 'L’acconto è arrivato, ma il lavoro non è partito.' }), btn('Avvia il lavoro', e => run(e.currentTarget, () => startWork(v)), 'sm primary')));
@@ -514,10 +514,12 @@
       }), 'primary')));
     return card;
   }
+  const PHASE = { todo: ['s-idle', 'Da fare'], doing: ['s-working', 'In corso'], check: ['s-waiting', 'Da approvare'], done: ['s-done', 'Fatta'] };
   function procedureNode(p) {
     return el('div', { class: 'a-sub' }, el('b', { text: 'La procedura' }),
       el('ol', { class: 'a-ul' }, (p.fasi || []).map(f => el('li', {},
-        el('b', { text: f.titolo }), ` — ${(f.responsabile && f.responsabile.name) || ''}${f.ore ? ', ' + f.ore + ' ore' : ''}`,
+        el('b', { text: f.titolo }), ` — ${(f.responsabile && f.responsabile.name) || ''}${f.ore ? ', ' + f.ore + ' ore' : ''} `,
+        PHASE[f.stato] ? el('span', { class: 'pill ' + PHASE[f.stato][0], text: PHASE[f.stato][1] }) : null,
         f.attivita ? el('div', { class: 'a-text a-note', text: Array.isArray(f.attivita) ? f.attivita.join('; ') : String(f.attivita) }) : null,
         f.consegna ? el('div', { class: 'a-note', text: 'Consegna: ' + f.consegna }) : null))),
       p.tempi ? el('p', { text: 'Tempi: ' + p.tempi }) : null);
@@ -700,6 +702,16 @@
       el('p', { class: 'a-note', text: `${doc.approved_at ? `Approvato il ${when(doc.approved_at)}. ` : ''}Il cliente lo vede: non si può più cambiare.` }),
       el('div', { class: 'a-doc', text: doc.body || '' })));
   }
+  /** What a colleague found in the document before the person reads it. */
+  function reviewNode(r) {
+    if (!r) return null;
+    const name = r.by.name;
+    if (r.esito === 'non_riuscito') return el('p', { class: 'a-warn', text: `Il controllo di ${name} non è riuscito: leggi il documento con più attenzione.` });
+    if (!r.problemi.length) return el('p', { class: 'a-note', text: `Controllato da ${name}: nessun problema.` });
+    const list = el('ul', { class: 'a-ul' }, r.problemi.map(p => el('li', { text: p.punto + (p.correzione ? ` → ${p.correzione}` : '') })));
+    return r.corretto ? el('details', { class: 'a-sub' }, el('summary', { text: `Controllato da ${name}: corretto dopo ${many(r.problemi.length, 'un’osservazione', 'osservazioni')}` }), list)
+      : el('div', { class: 'a-warn' }, el('b', { text: `Controllato da ${name}: questi punti non sono stati corretti dalla squadra` }), list);
+  }
   /** A draft: the title and the text can be corrected. Approving sends what is on the screen, so nothing unseen goes out. */
   function documentEditor(doc, id, box) {
     const title = el('input', { class: 'a-in', id: 'doc-title', maxlength: DOC_TITLE_CHARS, value: doc.title || '' });
@@ -725,7 +737,7 @@
       if (state.office === id) { state.view = view; renderOffice(view, true); }
     };
     const form = el('div', { class: 'a-sub', oninput: mark },
-      el('div', { class: 'a-row' }, el('b', { text: doc.member ? `Bozza di ${doc.member.name}` : 'Bozza' }), el('span', { class: 'pill s-waiting', text: 'Da approvare' })),
+      el('div', { class: 'a-row' }, el('b', { text: doc.member ? `Bozza di ${doc.member.name}` : 'Bozza' }), el('span', { class: 'pill s-waiting', text: 'Da approvare' })), reviewNode(doc.review),
       el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'doc-title', text: 'Titolo' }), title),
       el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'doc-body', text: 'Testo' }), body),
       el('div', { class: 'a-row a-sub' }, btn('Approva e mostra al cliente', e => run(e.currentTarget, approve), 'primary'),
