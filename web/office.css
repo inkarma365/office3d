@@ -609,6 +609,7 @@ body.o3d-lobby .o3d-example{display:flex;align-items:center;margin:0;padding:0 v
 .o3d-phases{counter-reset:o3d-phase}
 .o3d-phases li{counter-increment:o3d-phase;display:flex;flex-direction:column;gap:2px;padding:var(--sp-2) var(--sp-3);margin-bottom:var(--sp-1);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);font:400 var(--fs-body)/16px var(--font-b);color:var(--muted)}
 .o3d-phases li b{font:600 var(--fs-body-lg)/18px var(--font-b);color:var(--ink);overflow-wrap:anywhere}
+.o3d-phases .pill{align-self:flex-start;font-style:normal}
 .o3d-phases li b::before{content:counter(o3d-phase) ". "}
 .o3d-lines li{display:flex;justify-content:space-between;gap:var(--sp-3);padding:var(--sp-2) 0;border-bottom:1px solid var(--line);font:400 var(--fs-body-lg)/18px var(--font-b);color:var(--ink)}
 .o3d-lines span{min-width:0;overflow-wrap:anywhere}

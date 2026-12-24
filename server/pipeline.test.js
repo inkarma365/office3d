@@ -8,7 +8,7 @@ import { config } from './config.js';
 import { createSettings } from './settings.js';
 import { createLlm } from './llm.js';
 import { createUsage } from './usage.js';
-import { createPipeline, checkContribution, checkDecisions, checkQuote, PipelineError } from './pipeline.js';
+import { checkReview, createPipeline, checkContribution, checkDecisions, checkQuote, PipelineError } from './pipeline.js';
 
 const quiet = { log() {}, error() {}, warn() {} };
 // The default answer of each step, and the words that tell the steps apart in the default templates.
@@ -21,9 +21,12 @@ const ANSWERS = {
   preventivo: () => ({ voci: [{ descrizione: 'Design', ore: 10, importo_cents: 60000 }, { descrizione: 'Sviluppo', ore: 20, importo_cents: 120001 }], tempi: '4 settimane', note: 'Hosting escluso' }),
   risposta: () => ({ risposta: 'Sì, è incluso.', chiede_modifiche: false }),
   lavoro: () => ({ titolo: 'Documento', testo: 'Testo del documento' }),
+  controllo: () => ({ esito: 'ok', problemi: [] }),
+  correzione: () => ({ titolo: 'Documento corretto', testo: 'Testo del documento corretto' }),
 };
 const STEP_OF = [['convocare la riunione', 'convocazione'], ['Sei in riunione', 'riunione'], ['tocca a te decidere', 'decisioni'], ['Scrivi la procedura', 'procedura'],
-  ['Scrivi il preventivo', 'preventivo'], ['domanda sul preventivo', 'risposta'], ['il lavoro è partito', 'lavoro']];
+  ['Scrivi il preventivo', 'preventivo'], ['domanda sul preventivo', 'risposta'], ['il lavoro è partito', 'lavoro'],
+  ['controllare il documento di un collega', 'controllo'], ['correggere il tuo documento', 'correzione']];
 const BRIEF = { nome: 'Mario Rossi', azienda: 'Pasticceria Rossi', email: 'mario@example.com', progetto: 'Sito Rossi', servizi: ['sito web'],
   descrizione: 'Un sito per i dolci', obiettivi: 'Più clienti', tempi: '2 mesi', budget: '5000 €' };
 
@@ -297,14 +300,18 @@ test('deposit paid: stage working, mails without any token, then one document pe
   assert.deepEqual(v.work, { status: 'done', error: null });
   assert.deepEqual(v.documents.map(d => [d.n, d.member.id]), [[1, 'marta'], [2, 'luca']]);
   assert.deepEqual(calls.filter(c => c.step === 'lavoro').map(c => c.agent), ['marta', 'luca']);
-  assert.match(calls.at(-2).user, /Nessun documento finora/); assert.match(calls.at(-1).user, /«Documento» di Marta/);
+  assert.deepEqual(calls.slice(-4).map(c => `${c.agent}:${c.step}`), ['marta:lavoro', 'elena:controllo', 'luca:lavoro', 'elena:controllo']);
+  assert.match(calls.at(-4).user, /Nessun documento finora/); assert.match(calls.at(-2).user, /«Documento» di Marta/);
+  assert.match(calls.at(-1).user, /Documento\n\nTesto del documento/);
+  assert.ok(!/Leggi con più attenzione/.test(toAdmin(sent).at(-1).text));
   assert.equal(toClient(sent).filter(m => /document/i.test(m.subject)).length, 0, 'no mail to the client about the documents');
   assert.match(toClient(sent).at(-1).subject, /Acconto ricevuto/); assert.match(toClient(sent).at(-1).text, /1\.098,01 €/);
   const [tasks, ready] = toAdmin(sent).slice(-2);
   assert.match(ready.subject, /2 documenti da approvare per «Sito Rossi»/); assert.match(ready.text, /2 documenti aspettano la tua approvazione/); assert.match(ready.text, /example\.test\/admin/);
   assert.match(tasks.subject, /compiti per gli agenti esterni/); assert.match(tasks.text, new RegExp(`/api/s/${s.id}/hook`));
   for (const secret of [s.orch, s.viewer]) assert.ok(!tasks.text.includes(secret) && !tasks.html.includes(secret));
-  assert.deepEqual(pipeline.document(s.id, 2), { n: 2, title: 'Documento', body: 'Testo del documento', member: { id: 'luca', name: 'Luca' }, status: 'draft', at: v.documents[1].at, approved_at: null, rev: v.documents[1].rev });
+  assert.deepEqual(pipeline.document(s.id, 2), { n: 2, title: 'Documento', body: 'Testo del documento', member: { id: 'luca', name: 'Luca' }, status: 'draft', at: v.documents[1].at, approved_at: null, rev: v.documents[1].rev,
+    review: { by: { id: 'elena', name: 'Elena' }, esito: 'ok', problemi: [], corretto: false } });
   assert.equal(pipeline.document(s.id, 3), null);
   assert.equal(await pipeline.depositPaid(s.id), false, 'the work starts once');
   assert.deepEqual(pipeline.publicView(s.id).payments, { deposit: 'paid', balance: 'none' });
@@ -329,7 +336,7 @@ test('a failed document stops the work; retry writes only the missing ones', asy
   assert.match(toAdmin(sent).at(-1).text, /Un documento aspetta la tua approvazione/);
   const before = calls.length;
   await pipeline.retry(s.id);
-  assert.deepEqual(calls.slice(before).map(c => `${c.agent}:${c.step}`), ['luca:lavoro']);
+  assert.deepEqual(calls.slice(before).map(c => `${c.agent}:${c.step}`), ['luca:lavoro', 'elena:controllo']);
   v = pipeline.view(s.id);
   assert.equal(v.work.status, 'done'); assert.equal(v.documents.length, 2);
 });
@@ -474,10 +481,103 @@ test('the next phase reads the admin’s corrections, and a retry never writes a
   db.raw.prepare("UPDATE meetings SET work_status = 'running' WHERE session_id = ?").run(s.id);   // as if the server stopped mid-run
   const before = calls.length;
   assert.equal(pipeline.resume(), 1); await pipeline.running(s.id);
-  assert.deepEqual(calls.slice(before).map(c => `${c.agent}:${c.step}`), ['luca:lavoro']);
-  assert.match(calls.at(-1).user, /«Titolo giusto» di Marta:\nTesto corretto a mano/); assert.ok(!calls.at(-1).user.includes('Prima stesura'));
+  assert.deepEqual(calls.slice(before).map(c => `${c.agent}:${c.step}`), ['luca:lavoro', 'elena:controllo']);
+  assert.match(calls.at(-2).user, /«Titolo giusto» di Marta:\nTesto corretto a mano/); assert.ok(!calls.at(-2).user.includes('Prima stesura'));
   assert.equal(pipeline.document(s.id, 1).body, 'Testo corretto a mano');
   assert.equal(toAdmin(sent).filter(m => /da approvare per/.test(m.subject) && /document/.test(m.subject)).length, 1);
+});
+
+// ---- The check of each document, before a person reads it ----
+
+const WRONG = { esito: 'da_correggere', problemi: [{ punto: 'Manca il listino opaco', correzione: 'Aggiungi il listino opaco' }] };
+const steps = (calls, from = 0) => calls.slice(from).filter(c => /lavoro|controllo|correzione/.test(c.step)).map(c => `${c.agent}:${c.step}`);
+
+test('Elena finds something: the author corrects once, the next phase reads the corrected text, the client sees nothing of it', async () => {
+  const o = setup();
+  o.script.controllo = [WRONG];
+  const { pipeline, calls, s, sent, readable } = await withDrafts(o);
+  assert.deepEqual(steps(calls), ['marta:lavoro', 'elena:controllo', 'marta:correzione', 'luca:lavoro', 'elena:controllo']);
+  const fix = calls.find(c => c.step === 'correzione');
+  assert.match(fix.user, /1\. Manca il listino opaco — Aggiungi il listino opaco/); assert.match(fix.user, /Zibellino\n\nLo zafferano segreto/);
+  assert.match(calls.at(-2).user, /«Documento corretto» di Marta:\nTesto del documento corretto/); assert.ok(!calls.at(-2).user.includes('zafferano'));
+  const d = pipeline.document(s.id, 1);
+  assert.deepEqual([d.title, d.status, d.review], ['Documento corretto', 'draft', { by: { id: 'elena', name: 'Elena' }, esito: 'da_correggere', problemi: WRONG.problemi, corretto: true }]);
+  pipeline.approveDocument(s.id, 1);
+  assert.ok(!/listino opaco|review|osservaz/i.test(readable()), 'the check stays inside');
+  assert.ok(!/Leggi con più attenzione/.test(toAdmin(sent).at(-1).text));
+});
+
+test('Paolo checks what Elena writes', async () => {
+  const o = setup();
+  o.script.procedura = [{ fasi: [{ titolo: 'Collaudo', responsabile: 'elena', ore: 2 }], tempi: '' }];
+  const { pipeline, calls, s } = await quoted(o);
+  await pipeline.depositPaid(s.id);
+  assert.deepEqual(steps(calls), ['elena:lavoro', 'paolo:controllo']);
+  assert.equal(pipeline.document(s.id, 1).review.by.id, 'paolo');
+});
+
+test('a check or a correction that fails does not stop the work: the admin is told to read with care', async () => {
+  const o = setup();
+  o.script.controllo = [400, WRONG]; o.script.correzione = [{ titolo: 'X', testo: '' }];
+  const { pipeline, s, sent } = await withDrafts(o);
+  assert.equal(pipeline.view(s.id).work.status, 'done');
+  assert.deepEqual([1, 2].map(n => { const { review: r, title } = pipeline.document(s.id, n); return [title, r.esito, r.corretto]; }), [['Zibellino', 'non_riuscito', false], ['Quokka', 'da_correggere', false]]);
+  const mail = toAdmin(sent).at(-1).text;
+  assert.match(mail, /Leggi con più attenzione/); assert.match(mail, /- Zibellino\n- Quokka/);
+});
+
+test('a text a person changed or approved during the check is never overwritten', async () => {
+  for (const act of ['saveDocument', 'approveDocument']) {
+    const o = setup();
+    o.script.controllo = [WRONG];
+    const r = await quoted(o);
+    r.tenants.get(r.s.id).clients.add({ readyState: 1, send: d => {
+      const m = JSON.parse(d);
+      if (m.type === 'event' && m.event.type === 'PreToolUse' && m.event.summary === 'fase-1.md' && steps(r.calls).at(-1) === 'elena:controllo') r.pipeline[act](r.s.id, 1, { body: 'Scritto da una persona' });
+    } });
+    await r.pipeline.depositPaid(r.s.id);
+    const d = r.pipeline.document(r.s.id, 1);
+    assert.equal(d.body, 'Scritto da una persona'); assert.equal(d.review.corretto, false);
+    assert.equal(r.pipeline.view(r.s.id).work.status, 'done');
+  }
+});
+
+test('a restart goes on from the check or the correction that was missing, and pays for nothing twice', async () => {
+  const o = setup();
+  o.script.controllo = [WRONG];
+  const { pipeline, calls, s, db } = await withDrafts(o);
+  const again = async sql => {
+    await new Promise(setImmediate);                               // the resume before this one has closed its queue
+    db.raw.exec(sql); db.raw.prepare("UPDATE meetings SET work_status = 'running' WHERE session_id = ?").run(s.id);
+    const n = calls.length; assert.equal(pipeline.resume(), 1); await pipeline.running(s.id); return steps(calls, n);
+  };
+  assert.deepEqual(await again('SELECT 1'), []);
+  assert.deepEqual(await again('UPDATE documents SET review = NULL WHERE phase = 1'), ['elena:controllo']);
+  const d = pipeline.document(s.id, 1);
+  const open = JSON.stringify({ da: 'elena', ...WRONG, corretto: false, rev: d.rev });
+  assert.deepEqual(await again(`UPDATE documents SET review = '${open}' WHERE phase = 0`), ['marta:correzione']);
+  assert.equal(pipeline.document(s.id, 1).review.corretto, true);
+});
+
+test('checkReview: a problem counts more than an ok; no verdict is not an answer', () => {
+  assert.deepEqual(checkReview({ esito: 'ok', problemi: [] }), { esito: 'ok', problemi: [] });
+  assert.equal(checkReview({ esito: 'ok', problemi: WRONG.problemi }).esito, 'da_correggere');
+  assert.equal(checkReview({ problemi: Array(9).fill(WRONG.problemi[0]) }).problemi.length, 5);
+  for (const bad of [null, {}, { esito: 'da_correggere', problemi: [] }, { esito: 'boh' }]) assert.throws(() => checkReview(bad), /non dice se/);
+});
+
+test('each phase tells where it is, to the admin and to the client, only after the work started', async () => {
+  const o = setup();
+  o.script.lavoro = [ANSWERS.lavoro(), 400];
+  const { pipeline, s, tenants } = await quoted(o), states = v => (v.meeting.procedure || v.procedure).fasi.map(f => f.stato), seen = new Set();
+  assert.deepEqual(states(pipeline.view(s.id)), [undefined, undefined]);
+  tenants.get(s.id).clients.add({ readyState: 1, send: () => seen.add(states(pipeline.view(s.id)).join()) });
+  await pipeline.depositPaid(s.id);
+  assert.ok(seen.has('doing,todo') && seen.has('check,doing'), [...seen].join(' | '));
+  assert.deepEqual(states(pipeline.view(s.id)), ['check', 'todo'], 'stopped: nothing is under way');
+  await pipeline.retry(s.id); pipeline.approveDocument(s.id, 1);
+  assert.deepEqual(states(pipeline.view(s.id)), ['done', 'check']);
+  assert.deepEqual(states(pipeline.publicView(s.id)), ['done', 'check']);
 });
 
 test('a document approved while its author writes another one does not stop the robot; nothing left to approve, no mail', async () => {

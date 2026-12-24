@@ -16,7 +16,8 @@ import { AGENT_DEFAULTS } from './prompts.js';
 const quiet = { log() {}, error() {}, warn() {} };
 const IN = 2 / 1e6, OUT = 10 / 1e6;                                 // dollars per token (Claude Sonnet 5.5, list price, Dec 2026)
 const STEP_OF = [['convocare la riunione', 'convocazione'], ['Sei in riunione', 'riunione'], ['tocca a te decidere', 'decisioni'], ['Scrivi la procedura', 'procedura'],
-  ['Scrivi il preventivo', 'preventivo'], ['domanda sul preventivo', 'risposta'], ['il lavoro è partito', 'lavoro']];
+  ['Scrivi il preventivo', 'preventivo'], ['domanda sul preventivo', 'risposta'], ['il lavoro è partito', 'lavoro'],
+  ['controllare il documento di un collega', 'controllo'], ['correggere il tuo documento', 'correzione']];
 const TEXT = 'Struttura delle pagine, testi, immagini, prove sui telefoni e consegna al cliente. ';
 const PHASES = ['marta', 'luca', 'davide', 'elena', 'paolo'];
 // Answers as long as real ones: five experts with eight tasks each, five phases, ten items, documents of two pages.
@@ -28,6 +29,8 @@ const ANSWERS = {
   preventivo: () => ({ voci: Array.from({ length: 10 }, (_, i) => ({ descrizione: `${i} ${TEXT}`, ore: 10, importo_cents: 60000 })), tempi: '6 settimane', note: TEXT.repeat(4) }),
   risposta: () => ({ risposta: TEXT.repeat(4), chiede_modifiche: false }),
   lavoro: () => ({ titolo: 'Documento', testo: TEXT.repeat(80) }),
+  controllo: () => ({ esito: 'da_correggere', problemi: Array(5).fill({ punto: TEXT, correzione: TEXT }) }),   // the dear case: every document is corrected
+  correzione: () => ({ titolo: 'Documento', testo: TEXT.repeat(80) }),
 };
 const BRIEF = { nome: 'Mario Rossi', azienda: 'Pasticceria Rossi', email: 'mario@example.com', progetto: 'Sito Rossi', servizi: ['e-commerce'],
   descrizione: TEXT.repeat(8), obiettivi: TEXT, tempi: '2 mesi', budget: '5000 €' };

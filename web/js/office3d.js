@@ -284,6 +284,7 @@ function o3dTeamHtml(d) {
   const said = done.map(x => `<li><p class="o3d-q">${o3dEsc(x.question)}</p><p class="o3d-a"><b>Tu:</b> ${o3dEsc(x.answer)}</p></li>`).join('');
   return form || said ? `<section class="o3d-block"><h3 class="o3d-sec">La squadra ti chiede</h3>${form}${said ? `<ul class="o3d-qa">${said}</ul>` : ''}</section>` : '';
 }
+const O3D_PHASE = { todo: ['idle', 'Da fare'], doing: ['working', 'In corso'], check: ['idle', 'Una persona controlla'], done: ['done', 'Fatta'] };
 function o3dMeetingHtml(m, decisions) {
   if (!m) return '';
   const decided = o3dLines(decisions).map(x => `<li>${o3dEsc(x)}</li>`).join('');
@@ -292,7 +293,8 @@ function o3dMeetingHtml(m, decisions) {
   const pr = m.procedure && Array.isArray(m.procedure.fasi) ? m.procedure : null;
   const fasi = pr ? pr.fasi.map(f => {
     const who = f.responsabile && (f.responsabile.name || f.responsabile), acts = o3dLines(f.attivita);
-    return `<li><b>${o3dEsc(o3dTxt(f.titolo))}</b>${who ? `<span>Chi se ne occupa: ${o3dEsc(o3dTxt(who))}</span>` : ''}
+    const st = O3D_PHASE[f.stato];
+    return `<li><b>${o3dEsc(o3dTxt(f.titolo))}</b>${st ? `<em class="pill s-${st[0]}">${st[1]}</em>` : ''}${who ? `<span>Chi se ne occupa: ${o3dEsc(o3dTxt(who))}</span>` : ''}
       ${acts.length ? `<span>${acts.map(o3dEsc).join(' · ')}</span>` : ''}${f.consegna ? `<span>Tu ricevi: ${o3dEsc(o3dTxt(f.consegna))}</span>` : ''}</li>`;
   }).join('') : '';
   return `<section class="o3d-block"><h3 class="o3d-sec">Riunione</h3>

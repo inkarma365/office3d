@@ -1,7 +1,8 @@
 // From Nina's brief to the paid work (docs/design/2026-12-03-nina-preventivi.md, package B): Nina convenes the
 // experts, each one speaks in turn and may object to a colleague, Paolo decides on the objections and picks the questions
 // for the client, then he writes the procedure and Giulio writes the quote. After the deposit, each phase
-// owner writes the document of their phase; it stays a draft, hidden from the client, until a person approves it.
+// owner writes the document of their phase, Elena checks it and the owner corrects it once if needed; it stays a draft,
+// hidden from the client, until a person approves it.
 // Every step is saved before the next one starts, so a failed or interrupted run continues from where it stopped and
 // never pays twice for a step that is already done.
 //
@@ -27,6 +28,7 @@ export const MAX_TEAM_QUESTIONS = 3, TEAM_QUESTION_CHARS = 300, ANSWER_CHARS = 1
 const OUTCOMES = ['accolta', 'respinta', 'mediata'];
 // Stages only move forward on their own; the admin can still set any stage by hand.
 export const STAGES = ['brief', 'meeting', 'quote_draft', 'quote', 'accepted', 'paid', 'working', 'review', 'done', 'settled'];
+const MAX_PROBLEMS = 5;                                       // of one check of a document
 const DEFAULT_AGENDA = ['Che cosa serve al cliente', 'Attività e ore di ogni reparto', 'Rischi e domande per il cliente'];
 // When Nina's convocation cannot be used: the experts for each service of the brief (Paolo and Giulio always come).
 const BY_SERVICE = {
@@ -78,6 +80,14 @@ export function checkDecisions(d, count) {
   }
   if (count && !decisioni.length) bad('la risposta non contiene decisioni valide');
   return { decisioni: decisioni.sort((a, b) => a.n - b.n), domande: [...new Set(strings(d?.domande_cliente, MAX_TEAM_QUESTIONS, TEAM_QUESTION_CHARS))] };
+}
+
+/** The check of a document -> { esito, problemi }. A problem counts more than an "ok" beside it; neither one is not an answer. */
+export function checkReview(d) {
+  const problemi = (Array.isArray(d?.problemi) ? d.problemi : []).filter(isObject)
+    .map(p => ({ punto: str(p.punto, 400), correzione: str(p.correzione, 400) })).filter(p => p.punto).slice(0, MAX_PROBLEMS);
+  if (!problemi.length && d?.esito !== 'ok') bad('il controllo non dice se il documento va bene');
+  return { esito: problemi.length ? 'da_correggere' : 'ok', problemi };
 }
 
 /** Paolo's procedure -> { fasi, tempi }. A phase owner that is not in the team becomes Paolo. */
@@ -184,9 +194,10 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     questionsOf: raw.prepare('SELECT question, answer FROM quote_questions WHERE quote_id = ? ORDER BY id'),
     addQuestion: raw.prepare('INSERT INTO quote_questions (session_id, quote_id, question, answer, wants_change, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
     payments: raw.prepare('SELECT id, kind, amount_cents, method, status, created_at, paid_at FROM payments WHERE session_id = ? ORDER BY id'),
-    documents: raw.prepare('SELECT phase, member_id, title, body, status, created_at, approved_at FROM documents WHERE session_id = ? ORDER BY phase'),
+    documents: raw.prepare('SELECT phase, member_id, title, body, status, created_at, approved_at, review FROM documents WHERE session_id = ? ORDER BY phase'),
     addDocument: raw.prepare("INSERT INTO documents (session_id, phase, member_id, title, body, status, created_at) VALUES (?, ?, ?, ?, ?, 'draft', ?)"),
     editDocument: raw.prepare("UPDATE documents SET title = ?, body = ? WHERE session_id = ? AND phase = ? AND status = 'draft'"),
+    review: raw.prepare('UPDATE documents SET review = ? WHERE session_id = ? AND phase = ?'),
     approveDocument: raw.prepare("UPDATE documents SET title = ?, body = ?, status = 'approved', approved_at = ? WHERE session_id = ? AND phase = ? AND status = 'draft'"),
   };
   const tx = fn => {
@@ -446,6 +457,55 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
   }
 
   const draftsOf = id => q.documents.all(id).filter(d => d.status === 'draft').length;
+  // Drafts that need a careful eye: the check failed, or something was found and not corrected.
+  const doubtsOf = id => q.documents.all(id).filter(d => { const r = d.status === 'draft' && reviewOf(d); return r && !r.corretto && r.esito !== 'ok'; });
+  const reviewOf = d => d.review ? jsonOf(d.review, null) : null;
+
+  /**
+   * Elena reads the draft of phase i (Paolo reads Elena's own); when something is wrong the author corrects it, once. Each part is
+   * saved, so a run that goes on later does not pay for it again. A check that fails does not stop the work: a person reads
+   * every draft anyway, and sees that nobody checked it. A text that a person corrected or approved meanwhile is never touched.
+   */
+  async function quality(id, i, f, author, vars) {
+    const draft = () => { const d = documentRow(id, i + 1); return d?.status === 'draft' ? d : null; };
+    const text = d => `${d.title}\n\n${d.body}`, checker = author === 'elena' ? 'paolo' : 'elena';
+    let d = draft(), review = d && reviewOf(d);
+    if (!d || !members.has(checker)) return;
+    const save = x => { review = x; q.review.run(JSON.stringify(x), id, i); };
+    // -> the answer, or null when it cannot be used. Stopped agents and the spending cap stop the whole run, as everywhere.
+    const ask = async (member, step, more, check) => {
+      try { return check((await llm.chat({ agentId: member, step, office: id, json: true, vars: { ...vars, fase: phaseText(f, i), documento: text(d), ...more } })).data); }
+      catch (err) {
+        if (stoppedByPause(err) || stoppedByCap(err)) { paused(id, member); throw err; }
+        log.error(`[pipeline] ${id}: ${step} di ${nameOf(member)} non riuscito:`, err.message);
+        return null;
+      }
+    };
+    if (!review) {
+      working(id, checker, `controllo-${i + 1}.md`, 'Controlla un documento');
+      const x = await ask(checker, 'controllo', {}, checkReview) || { esito: 'non_riuscito', problemi: [] };
+      save({ da: checker, ...x, corretto: false, rev: revOf(d) });
+      finished(id, checker, x.problemi.length ? 'Ha chiesto una correzione' : 'Ha controllato un documento');
+      changed(id);
+    }
+    const untouched = () => { d = draft(); return d && revOf(d) === review.rev; };
+    if (!review.problemi.length || review.corretto || review.provato || !untouched()) return;
+    mailTo(id, checker, author, 'Ho qualche correzione per te');
+    working(id, author, `fase-${i + 1}.md`, 'Corregge il suo documento');
+    const old = d, x = await ask(author, 'correzione', { correzioni: review.problemi.map((p, n) => `${n + 1}. ${p.punto}${p.correzione ? ` — ${p.correzione}` : ''}`).join('\n') }, data => {
+      const body = long(data.testo, DOC_BODY_CHARS);
+      if (body.length < old.body.length / 2) bad('il documento corretto è vuoto o ha perso delle parti');
+      return { title: str(data.titolo, DOC_TITLE_CHARS) || old.title, body };
+    });
+    const mine = untouched();
+    tx(() => {
+      if (x && mine) q.editDocument.run(x.title, x.body, id, i);
+      save({ ...review, corretto: !!(x && mine), provato: true });
+    });
+    finished(id, author, 'Ha scritto un documento: una persona lo controlla');
+    changed(id);
+  }
+
   const waitingText = n => n === 1 ? 'Un documento aspetta la tua approvazione: il cliente non lo vede ancora.' : `${n} documenti aspettano la tua approvazione: il cliente non li vede ancora.`;
 
   async function work(id) {
@@ -456,14 +516,14 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       const row = session(id), richiesta = requestOf(id, row), { procedure } = meetingOf(id);
       project = row.project;
       if (!procedure) bad('manca la procedura della riunione');
-      const done = new Set(q.documents.all(id).map(d => d.phase));
+      const done = new Set(q.documents.all(id).map(d => d.phase)), vars = { richiesta, procedura: procedureText(procedure) };
       for (const [i, f] of procedure.fasi.entries()) {
-        if (done.has(i)) continue;
         owner = members.has(f.responsabile) ? f.responsabile : 'paolo'; phase = f;
+        if (done.has(i)) { await quality(id, i, f, owner, vars); continue; }   // written before a stop: perhaps not checked yet
         emit(id, { hook_event_name: 'UserPromptSubmit', session_id: owner, prompt: `Fase ${i + 1}: ${f.titolo}`, office_activity: `Lavora alla fase «${clip(f.titolo, 60)}»` });
         working(id, owner, `fase-${i + 1}.md`, `Scrive il documento della fase «${clip(f.titolo, 60)}»`);
         const out = await llm.chat({ agentId: owner, step: 'lavoro', office: id, json: true,
-          vars: { richiesta, procedura: procedureText(procedure), fase: phaseText(f, i), documenti_precedenti: documentsText(q.documents.all(id)) } });
+          vars: { ...vars, fase: phaseText(f, i), documenti_precedenti: documentsText(q.documents.all(id)) } });
         const body = long(out.data.testo, DOC_BODY_CHARS);
         if (!body) bad('il documento è vuoto');
         const title = str(out.data.titolo, DOC_TITLE_CHARS) || f.titolo;
@@ -471,12 +531,14 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
         // The client sees this event: it says nothing about what the draft holds.
         finished(id, owner, 'Ha scritto un documento: una persona lo controlla');
         changed(id);
+        await quality(id, i, f, owner, vars);
       }
       q.work.run('done', null, now(), id);
       changed(id);
-      const waiting = draftsOf(id);
+      const waiting = draftsOf(id), doubts = doubtsOf(id);
       if (waiting) await notice(`${waiting === 1 ? '1 documento' : `${waiting} documenti`} da approvare per «${project}»`, [
         `Gli esperti hanno finito di scrivere per «${project}» (ufficio ${id}). ${waitingText(waiting)}`, '',
+        ...(doubts.length ? ['Leggi con più attenzione: il controllo della squadra ha trovato problemi non corretti, o non è riuscito.', ...doubts.map(d => `- ${d.title}`), ''] : []),
         `Leggi, correggi se serve e approva dalla pagina di amministrazione: ${adminUrl}`,
       ]);
     } catch (err) {
@@ -805,18 +867,25 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
   // The number of a document is its phase, from 1: it stays the same in whatever order the documents are approved.
   const documentRow = (id, n) => Number.isSafeInteger(n) ? q.documents.all(id).find(d => d.phase === n - 1) : undefined;
   const revOf = d => createHash('sha256').update(JSON.stringify([d.title, d.body])).digest('hex').slice(0, 16);
+  const reviewOut = d => { const r = reviewOf(d); return r && { by: who(r.da), esito: r.esito, problemi: r.problemi, corretto: r.corretto }; };
+  /** Where each phase is, from what is saved: todo, doing, check (written, not approved yet) or done. null before the work starts. */
+  function phaseStates(m, documents) {
+    if (!m?.procedure || m.work_status === 'idle') return null;
+    const of = i => documents.find(d => d.phase === i), next = m.procedure.fasi.findIndex((_, i) => !of(i));
+    return m.procedure.fasi.map((_, i) => of(i) ? (of(i).status === 'approved' ? 'done' : 'check') : i === next && m.work_status === 'running' ? 'doing' : 'todo');
+  }
   const documentsOut = id => q.documents.all(id).map(d => ({ n: d.phase + 1, title: d.title, member: who(d.member_id), status: d.status, at: d.created_at, approved_at: d.approved_at, rev: revOf(d) }));
   const publicDocumentOut = d => ({ n: d.phase + 1, title: d.title, member: who(d.member_id), at: d.approved_at });
 
   /** Everything about one office, for the admin. null when there is no such office. */
   function view(id) {
     const row = db.getSession(id); if (!row) return null;
-    const m = meetingOf(id);
+    const m = meetingOf(id), states = phaseStates(m, q.documents.all(id));
     return {
       session: { id: row.id, created_at: row.created_at, client_name: row.client_name, company: row.company, email: row.email, project: row.project, stage: row.stage, brief: row.brief, set_aside_at: row.set_aside_at },
       meeting: m && { status: m.status, error: m.error, attendees: m.attendees.map(a => ({ ...who(a), role: members.get(a)?.role || '' })), agenda: m.agenda,
         contributions: m.contributions.map(contributionOut), objections: objectionsOut(m), decided: !!m.decisions || !!m.procedure,
-        procedure: m.procedure && { fasi: m.procedure.fasi.map(f => ({ ...f, responsabile: who(f.responsabile) })), tempi: m.procedure.tempi } },
+        procedure: m.procedure && { fasi: m.procedure.fasi.map((f, i) => ({ ...f, responsabile: who(f.responsabile), ...(states && { stato: states[i] }) })), tempi: m.procedure.tempi } },
       quotes: quotesOf(id).map(quoteOut),
       hours: hoursCheck(m?.procedure, quotesOf(id)[0]),
       teamQuestions: q.teamQuestions.all(id), answersNew: answersNew(id, m, quotesOf(id)[0]),
@@ -833,7 +902,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
   /** What the client's page shows: no email, no errors, no hours, never a draft (of the documents, only how many a person is checking). */
   function publicView(id) {
     const row = db.getSession(id); if (!row) return null;
-    const m = meetingOf(id), live = liveQuote(id), payments = q.payments.all(id), documents = q.documents.all(id);
+    const m = meetingOf(id), live = liveQuote(id), payments = q.payments.all(id), documents = q.documents.all(id), states = phaseStates(m, documents);
     const paid = kind => payments.some(p => p.kind === kind && p.status === 'paid') ? 'paid' : 'none';
     const pay = { deposit: paid('deposit'), balance: paid('balance') };
     // canPay says exactly what POST /pay accepts (server/payments.js): an expired quote cannot be paid online.
@@ -842,7 +911,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       stage: row.stage,
       meeting: m && { status: m.status === 'running' || m.status === 'done' ? m.status : 'pending',
         attendees: m.attendees.map(a => ({ ...who(a), role: members.get(a)?.role || '' })), agenda: m.agenda,
-        procedure: m.procedure && { fasi: m.procedure.fasi.map(f => ({ titolo: f.titolo, responsabile: who(f.responsabile), attivita: f.attivita, consegna: f.consegna })), tempi: m.procedure.tempi } },
+        procedure: m.procedure && { fasi: m.procedure.fasi.map((f, i) => ({ titolo: f.titolo, responsabile: who(f.responsabile), attivita: f.attivita, consegna: f.consegna, ...(states && { stato: states[i] }) })), tempi: m.procedure.tempi } },
       quote: live && { version: live.version, status: live.status, voci: live.voci.map(v => ({ descrizione: v.descrizione, importo_cents: v.importo_cents })),
         net_cents: live.net_cents, vat_percent: live.vat_percent, vat_cents: live.vat_cents, total_cents: live.total_cents, deposit_cents: live.deposit_cents,
         balance_cents: live.total_cents - live.deposit_cents, tempi: live.tempi || '', note: live.note || '', valid_until: live.valid_until, expired },
@@ -865,7 +934,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
   /** Document n for the admin, draft or approved -> { n, title, body, member, status, at, approved_at, rev }, or null. */
   function document(id, n) {
     const d = documentRow(id, n);
-    return d ? { n, title: d.title, body: d.body, member: who(d.member_id), status: d.status, at: d.created_at, approved_at: d.approved_at, rev: revOf(d) } : null;
+    return d ? { n, title: d.title, body: d.body, member: who(d.member_id), status: d.status, at: d.created_at, approved_at: d.approved_at, rev: revOf(d), review: reviewOut(d) } : null;
   }
   /** Document n for the client -> { n, title, body, member, at }, or null. A draft is null too, like a number that does not exist. */
   function publicDocument(id, n) {

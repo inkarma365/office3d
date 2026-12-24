@@ -115,6 +115,8 @@ export const PLACEHOLDERS = {
   domanda: 'la nuova domanda del cliente',
   fase: 'la fase della procedura che tocca a questo esperto',
   documenti_precedenti: 'i documenti già scritti dai colleghi',
+  documento: 'il documento da controllare o da correggere',
+  correzioni: 'le correzioni chieste da chi ha controllato il documento',
 };
 
 const JSON_ONLY = 'Rispondi solo con un oggetto JSON in questa forma, senza altro testo:';
@@ -265,6 +267,51 @@ Usa testo semplice: i titoli su righe proprie, gli elenchi con il trattino. Al m
 
 ${JSON_ONLY}
 {"titolo": "Il titolo del documento", "testo": "Il documento completo"}`,
+
+  controllo: `Devi controllare il documento di un collega prima che lo legga una persona e poi il cliente.
+
+Richiesta del cliente:
+{{richiesta}}
+
+Procedura:
+{{procedura}}
+
+La fase di questo documento:
+{{fase}}
+
+Il documento:
+{{documento}}
+
+Controlla che il documento:
+- faccia tutto quello che la fase promette;
+- rispetti la richiesta e le risposte del cliente, senza contraddire la procedura;
+- non inventi fatti, contatti, prezzi o promesse;
+- sia chiaro per chi non è del mestiere, completo e senza parti lasciate a metà.
+Segnala solo i problemi veri, che un cliente noterebbe: al massimo 5. Le questioni di gusto non contano. Se va bene così, dillo.
+
+${JSON_ONLY}
+{"esito": "ok", "problemi": [{"punto": "Che cosa non va e dove", "correzione": "Che cosa deve scrivere il collega"}]}
+"esito" è "ok" con "problemi" vuoto, oppure "da_correggere" con almeno un problema.`,
+
+  correzione: `Devi correggere il tuo documento: un collega l'ha controllato e ha trovato dei problemi.
+
+Richiesta del cliente:
+{{richiesta}}
+
+La tua fase:
+{{fase}}
+
+Il tuo documento:
+{{documento}}
+
+Correzioni da fare:
+{{correzioni}}
+
+Riscrivi il documento intero con le correzioni. Quello che andava bene resta com'è: non togliere parti e non parlare delle correzioni nel testo.
+Usa testo semplice: i titoli su righe proprie, gli elenchi con il trattino. Al massimo 15000 caratteri.
+
+${JSON_ONLY}
+{"titolo": "Il titolo del documento", "testo": "Il documento completo, corretto"}`,
 };
 
 // Each step: its Italian label, its default text and the placeholders it accepts.
@@ -278,13 +325,16 @@ const STEP = {
   preventivo: { label: 'Preventivo', placeholders: ['richiesta', 'procedura', 'listino', 'iva'] },
   risposta: { label: 'Risposta alle domande sul preventivo', placeholders: ['richiesta', 'procedura', 'preventivo', 'domande_precedenti', 'domanda'] },
   lavoro: { label: 'Documento di lavoro dopo l’acconto', placeholders: ['richiesta', 'procedura', 'fase', 'documenti_precedenti'] },
+  controllo: { label: 'Controllo del documento di un collega', placeholders: ['richiesta', 'procedura', 'fase', 'documento'] },
+  correzione: { label: 'Correzione del proprio documento', placeholders: ['richiesta', 'fase', 'documento', 'correzioni'] },
 };
 
-const STEPS_OF = { nina: ['saluto', 'accoglienza', 'convocazione'], paolo: ['riunione', 'decisioni', 'procedura', 'lavoro'], giulio: ['riunione', 'preventivo', 'risposta', 'lavoro'] };
+const STEPS_OF = { nina: ['saluto', 'accoglienza', 'convocazione'], paolo: ['riunione', 'decisioni', 'procedura', 'lavoro', 'controllo', 'correzione'],
+  giulio: ['riunione', 'preventivo', 'risposta', 'lavoro', 'correzione'], elena: ['riunione', 'lavoro', 'controllo', 'correzione'] };
 
-/** The steps of an agent, in order: [{ step, label, text, placeholders }]. Every team member has riunione and lavoro. */
+/** The steps of an agent, in order: [{ step, label, text, placeholders }]. Every team member has riunione, lavoro and correzione. */
 export function stepsOf(agentId) {
-  return (STEPS_OF[agentId] || ['riunione', 'lavoro']).map(step => ({ step, label: STEP[step].label, text: STEP[step].text ?? TEMPLATES[step], placeholders: [...STEP[step].placeholders] }));
+  return (STEPS_OF[agentId] || ['riunione', 'lavoro', 'correzione']).map(step => ({ step, label: STEP[step].label, text: STEP[step].text ?? TEMPLATES[step], placeholders: [...STEP[step].placeholders] }));
 }
 
 const NAME = /\{\{\s*([^{}]*?)\s*\}\}/g;

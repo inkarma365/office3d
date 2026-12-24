@@ -262,6 +262,27 @@ test('a draft document is corrected, saved without approving and then approved; 
     { n: 1, what: 'approve', sent: { title: 'Piano grafico corretto', body: 'Testo finale' } }]);
 });
 
+test('a draft shows what a colleague found, and the procedure shows where each phase is', async ({ page, office }) => {
+  const o = await office.newOffice(), elena = { id: 'elena', name: 'Elena' }, problemi = [{ punto: 'Manca <b>il listino</b>', correzione: 'Aggiungilo' }];
+  const review = (esito, corretto, p = problemi) => ({ by: elena, esito, problemi: p, corretto });
+  const docs = [doc(1, 'Uno', { review: review('ok', false, []) }), doc(2, 'Due', { review: review('da_correggere', true) }),
+    doc(3, 'Tre', { review: review('da_correggere', false) }), doc(4, 'Quattro', { review: review('non_riuscito', false, []) }), doc(5, 'Cinque', { review: null })];
+  const fasi = ['done', 'check', 'doing', 'todo'].map((stato, i) => ({ titolo: `Fase ${i + 1}`, responsabile: { id: 'marta', name: 'Marta' }, attivita: 'Bozze', consegna: 'Schermate', ore: 4, stato }));
+  await docRoutes(page, o.id, docs, { meeting: { status: 'done', error: null, attendees: [], agenda: [], contributions: [], procedure: { fasi, tempi: '' } } });
+  await login(page, office);
+  await page.locator('.a-item').first().click();
+  for (const t of ['Fatta', 'Da approvare', 'In corso', 'Da fare']) await expect(page.locator('#a-app .pill', { hasText: new RegExp(`^${t}$`) }).first()).toBeAttached();
+  await expect(page.locator('#a-app')).not.toContainText('null');
+  const open = page.locator('#a-doc-open');
+  for (const [i, text] of [[0, 'Controllato da Elena: nessun problema.'], [1, 'corretto dopo un’osservazione'], [2, 'questi punti non sono stati corretti'], [3, 'Il controllo di Elena non è riuscito']]) {
+    await page.locator('#a-docs-drafts .chip').nth(i).click();
+    await expect(open).toContainText(text);
+    if (i === 2) await expect(open.locator('.a-warn li')).toHaveText('Manca <b>il listino</b> → Aggiungilo');
+  }
+  await page.locator('#a-docs-drafts .chip').nth(4).click();
+  await expect(open.getByLabel('Titolo')).toHaveValue('Cinque'); await expect(open).not.toContainText(/ontroll|null/);
+});
+
 test('a slow approval leaves the next document alone, and each editor sends the version it was opened with', async ({ page, office }) => {
   const o = await office.newOffice(), docs = [doc(1, 'Piano grafico', { rev: 'uno' }), doc(2, 'Mappa del sito', { rev: 'due' })];
   const calls = await docRoutes(page, o.id, docs);
