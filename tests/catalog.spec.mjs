@@ -13,7 +13,7 @@ test('the rental catalogue lists units and asks Nina about a free one', async ({
   let catalogCalls = 0;
   page.on('request', r => { if (r.url().includes('/api/catalog')) catalogCalls++; });
   await page.goto(office.url + '/');
-  await expect(page.locator('#o3d-team li')).toHaveCount(8, { timeout: 15_000 });
+  await expect(page.locator('#o3d-team li')).toHaveCount(9, { timeout: 15_000 });
   expect(catalogCalls, 'the catalogue is not fetched at page load').toBe(0);
 
   await page.getByRole('tab', { name: 'Spazi' }).click();

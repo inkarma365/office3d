@@ -1,6 +1,6 @@
 import { test, expect, robotNames } from './office.mjs';
 
-const TEAM = ['Alessi', 'Davide', 'Elena', 'Giulio', 'Luca', 'Marta', 'Paolo', 'Sara'];
+const TEAM = ['Alessi', 'Davide', 'Elena', 'Giulio', 'Livia', 'Luca', 'Marta', 'Paolo', 'Sara'];
 
 test('the lobby: the whole team plus Nina, in Milan, and Nina greets you', async ({ page, office }) => {
   await page.goto(office.url + '/');
@@ -8,7 +8,7 @@ test('the lobby: the whole team plus Nina, in Milan, and Nina greets you', async
   await expect.poll(() => robotNames(page), { timeout: 15_000 }).toEqual([...TEAM, 'Nina'].sort());
   await expect(page.locator('#o3d-chat .from-nina').first()).toContainText('Nina');
   await expect(page.locator('#panel .tabs [data-tab="o3d"]')).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#o3d-team li')).toHaveCount(8);
+  await expect(page.locator('#o3d-team li')).toHaveCount(9);
   expect(await page.evaluate(() => uiPrefs.city)).toBe(await page.evaluate(() => O3D_CITY));
 });
 
@@ -28,7 +28,7 @@ test('the lobby lists the services with their prices, and one click starts the t
 test('the lobby shows only what a visitor needs, and says that the work is an example', async ({ page, office }) => {
   test.setTimeout(180_000);   // three loads of the building in software WebGL
   await page.goto(office.url + '/');
-  await expect.poll(() => robotNames(page), { timeout: 30_000 }).toHaveLength(9);
+  await expect.poll(() => robotNames(page), { timeout: 30_000 }).toHaveLength(10);
   await expect(page.locator('#panel .tabs [role=tab]:visible')).toHaveText(['Nina', /Squadra/, 'Vista', 'Spazi']);
   for (const hidden of ['#stats', '#view-plan', '#wall-btn', '#hint kbd']) await expect(page.locator(hidden).first()).toBeHidden();
   await expect(page.locator('.o3d-example')).toBeVisible();
