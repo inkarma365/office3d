@@ -1,0 +1,288 @@
+// The spending cap of each office: what is set aside before a request, what an answer without a
+// cost counts, the two mails, and what stops at the cap. The fake model has the prices of the default one.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { openDb } from './db.js';
+import { loadTeam, createTenants } from './tenants.js';
+import { config } from './config.js';
+import { createSettings } from './settings.js';
+import { createLlm, LlmError } from './llm.js';
+import { createUsage } from './usage.js';
+import { createBudget } from './budget.js';
+import { createPipeline, PipelineError } from './pipeline.js';
+import { AGENT_DEFAULTS } from './prompts.js';
+
+const quiet = { log() {}, error() {}, warn() {} };
+const IN = 2 / 1e6, OUT = 10 / 1e6;                                 // dollars per token (Claude Sonnet 5.5, list price, Dec 2026)
+const STEP_OF = [['convocare la riunione', 'convocazione'], ['Sei in riunione', 'riunione'], ['Scrivi la procedura', 'procedura'],
+  ['Scrivi il preventivo', 'preventivo'], ['domanda sul preventivo', 'risposta'], ['il lavoro è partito', 'lavoro']];
+const TEXT = 'Struttura delle pagine, testi, immagini, prove sui telefoni e consegna al cliente. ';
+const PHASES = ['marta', 'luca', 'davide', 'elena', 'paolo'];
+// Answers as long as real ones: five experts with eight tasks each, five phases, ten items, documents of two pages.
+const ANSWERS = {
+  convocazione: () => ({ esperti: ['marta', 'luca', 'davide', 'paolo', 'giulio'], ordine_del_giorno: Array(6).fill(TEXT) }),
+  riunione: () => ({ attivita: Array.from({ length: 8 }, (_, i) => ({ titolo: `${i} ${TEXT}`, ore: 6 })), rischi: Array(4).fill(TEXT), domande: Array(4).fill(TEXT) }),
+  procedura: () => ({ fasi: PHASES.map(responsabile => ({ titolo: `Fase di ${responsabile}`, responsabile, attivita: TEXT.repeat(4), consegna: TEXT.repeat(2), ore: 20 })), tempi: '6 settimane' }),
+  preventivo: () => ({ voci: Array.from({ length: 10 }, (_, i) => ({ descrizione: `${i} ${TEXT}`, ore: 10, importo_cents: 60000 })), tempi: '6 settimane', note: TEXT.repeat(4) }),
+  risposta: () => ({ risposta: TEXT.repeat(4), chiede_modifiche: false }),
+  lavoro: () => ({ titolo: 'Documento', testo: TEXT.repeat(80) }),
+};
+const BRIEF = { nome: 'Mario Rossi', azienda: 'Pasticceria Rossi', email: 'mario@example.com', progetto: 'Sito Rossi', servizi: ['e-commerce'],
+  descrizione: TEXT.repeat(8), obiettivi: TEXT, tempi: '2 mesi', budget: '5000 €' };
+const tokens = text => Math.ceil(text.length / 3.5);
+
+/**
+ * `times` multiplies the prices. `o.usage(body, content)` replaces what the model says about its cost; `o.before(step)` runs before each answer (a
+ * promise holds it back; { status } refuses it).
+ */
+function setup({ db = openDb(':memory:'), values = {}, times = 1 } = {}) {
+  const team = loadTeam(), cfg = config({ OPENROUTER_API_KEY: 'k', PUBLIC_URL: 'https://office.example.test', ADMIN_EMAIL: 'admin@example.test' });
+  const settings = createSettings(db.raw, { team, defaults: { model: 'base/m' } });
+  settings.setMany({ price_list: 'Ora di lavoro: 60 €', ...values });
+  const o = { db, settings, cfg, calls: [], sent: [], errors: [], mailDown: false, before: null, usage: null };
+  const log = { log() {}, warn() {}, error: (...a) => o.errors.push(a.join(' ')) };
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body), user = body.messages.at(-1).content, step = STEP_OF.find(([k]) => user.includes(k))?.[1];
+    o.calls.push(step);
+    const refused = await o.before?.(step);
+    if (refused?.status) return { ok: false, status: refused.status, text: async () => 'no', json: async () => ({}) };
+    const content = JSON.stringify((ANSWERS[step] || (() => ({ ok: true })))());
+    const prompt = tokens(JSON.stringify(body.messages)), completion = tokens(content);
+    const usage = o.usage ? o.usage(body, content) : { prompt_tokens: prompt, completion_tokens: completion, cost: (prompt * IN + completion * OUT) * times };
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }], usage }), text: async () => '' };
+  };
+  const mailer = { configured: true, send: async m => { if (o.mailDown) return { sent: false }; o.sent.push(m); return { sent: true }; } };
+  o.usageOf = createUsage(db.raw, { log });
+  o.budget = createBudget({ db, settings, mailer, cfg, log });
+  o.llm = createLlm({ cfg, settings, usage: o.usageOf, budget: o.budget, fetchImpl, sleep: async () => { await o.sleeping?.(); } });
+  o.tenants = createTenants({ db, team });
+  o.pipeline = createPipeline({ db, llm: o.llm, usage: o.usageOf, budget: o.budget, settings, team, tenants: o.tenants, mailer, cfg, log });
+  o.office = () => { const s = db.createSession({ clientName: BRIEF.nome, company: BRIEF.azienda, email: BRIEF.email, project: BRIEF.progetto, brief: BRIEF }); o.tenants.get(s.id); return s.id; };
+  o.ask = office => o.llm.chat({ agentId: 'paolo', step: 'lavoro', office, json: true });
+  o.capMails = () => o.sent.filter(m => /tetto/.test(m.subject)).map(m => m.subject);
+  /** Writes one answer of the past straight into the table, with as many tokens as that money buys. */
+  o.spend = (office, cost) => o.usageOf.record({ office, agentId: 'paolo', step: 'lavoro', model: 'base/m', usage: { prompt_tokens: 0, completion_tokens: Math.round(cost / OUT), cost } });
+  o.payDeposit = id => {
+    const quote = db.raw.prepare("SELECT * FROM quotes WHERE session_id = ? AND status = 'sent'").get(id);
+    db.raw.prepare("INSERT INTO payments (session_id, quote_id, kind, amount_cents, method, status, created_at, paid_at) VALUES (?, ?, 'deposit', ?, 'manual', 'paid', 1, 1)").run(id, quote.id, quote.deposit_cents);
+  };
+  return o;
+}
+const tick = (ms = 5) => new Promise(r => setTimeout(r, ms));
+const code = c => err => err instanceof LlmError && err.code === c;
+const until = async (fn, what) => { for (let i = 0; i < 400; i++) { if (fn()) return; await tick(); } assert.fail(`timeout: ${what}`); };
+
+test('a normal project fits: convocation, five experts, procedure and quote under the first cap, five documents under the total', async t => {
+  const o = setup(), id = o.office();
+  assert.equal(AGENT_DEFAULTS.member.max_tokens, 4000, 'the numbers of this test follow the default length of the answers');
+  const biggest = { first: 0, total: 0 }, reserve = o.budget.reserve;
+  o.budget.reserve = (office, body) => { const { which } = o.budget.of(office), hold = reserve(office, body); biggest[which] = Math.max(biggest[which], hold.usd); return hold; };
+  await o.pipeline.start(id);
+  assert.equal(o.pipeline.view(id).meeting.error, null);
+  assert.deepEqual(o.calls, ['convocazione', 'riunione', 'riunione', 'riunione', 'riunione', 'riunione', 'procedura', 'preventivo']);
+  const meeting = o.budget.of(id);
+  assert.equal(meeting.which, 'first');
+  assert.ok(meeting.spent < 0.25, `the meeting costs ${meeting.spent}`);
+  await o.pipeline.approveQuote(id);
+  await o.pipeline.ask(id, 'È incluso il dominio?');
+  o.payDeposit(id);
+  await o.pipeline.depositPaid(id);
+  const all = o.budget.of(id);
+  assert.equal(o.pipeline.view(id).work.status, 'done');
+  assert.equal(all.which, 'total');
+  assert.ok(all.spent < 1, `the whole project costs ${all.spent}`);
+  assert.deepEqual(o.capMails(), []);
+  t.diagnostic(`meeting ${meeting.spent.toFixed(3)} $, biggest reservation ${biggest.first.toFixed(3)} $ (cap 0.50); whole project ${all.spent.toFixed(3)} $, biggest reservation ${biggest.total.toFixed(3)} $ (cap 3.00)`);
+});
+
+test('with a model that costs two and a half times as much, a normal meeting still fits under the first cap', async t => {
+  const o = setup({ times: 2.5 }), id = o.office();
+  await o.pipeline.start(id);
+  assert.equal(o.pipeline.view(id).meeting.error, null);
+  t.diagnostic(`meeting at 5 $ and 25 $ per million: ${o.budget.of(id).spent.toFixed(3)} $`);
+});
+
+test('even with every answer as long as it may be, the meeting still fits under the first cap', async t => {
+  const o = setup(), id = o.office();
+  o.usage = body => { const prompt = tokens(JSON.stringify(body.messages)); return { prompt_tokens: prompt, completion_tokens: body.max_tokens, cost: prompt * IN + body.max_tokens * OUT }; };
+  await o.pipeline.start(id);
+  assert.equal(o.pipeline.view(id).meeting.status, 'done');
+  t.diagnostic(`longest meeting ${o.budget.of(id).spent.toFixed(3)} $`);
+});
+
+test('one short answer with an odd price does not make every request look expensive', async () => {
+  const o = setup(), id = o.office();
+  o.usageOf.record({ office: o.office(), agentId: 'nina', step: 'accoglienza', model: 'base/m', usage: { prompt_tokens: 10, completion_tokens: 0, cost: 0.02 } });
+  await o.ask(id);
+  assert.equal(o.calls.length, 1);
+});
+
+test('two requests at the same time cannot count on the same money', async () => {
+  const o = setup(), id = o.office(), other = o.office();
+  o.spend(id, 0.40);                                                // a request may cost about 0,04 $
+  const open = []; o.before = () => new Promise(r => open.push(r));
+  const waiting = [o.ask(id), o.ask(id)];                           // about 0,08 $ of the 0,10 $ left are set aside
+  await assert.rejects(o.ask(id), code('cap'));
+  assert.equal(o.calls.length, 2, 'the third request never left');
+  o.before = null;
+  await o.ask(other);                                               // another office has its own money
+  assert.equal(o.calls.length, 3);
+  open.forEach(go => go()); await Promise.all(waiting);
+  assert.ok(o.budget.of(id).spent < 0.5);
+});
+
+test('the real cost replaces the reservation, and a failed request frees it', async () => {
+  const o = setup(), id = o.office();
+  o.spend(id, 0.44);         // room for one request at a time
+  o.usage = () => ({ prompt_tokens: 100, completion_tokens: 10, cost: 0.0003 });
+  for (let i = 0; i < 3; i++) await o.ask(id);                      // three in a row: nothing stays set aside
+  o.before = () => ({ status: 400 });
+  for (let i = 0; i < 3; i++) await assert.rejects(o.ask(id), /OpenRouter 400/);
+  o.before = null;
+  await o.ask(id);
+  assert.ok(Math.abs(o.budget.of(id).spent - 0.4412) < 1e-9);
+});
+
+test('an answer without a cost counts: its tokens at the price of the model, or the reservation when it says nothing', async () => {
+  const o = setup(), id = o.office();
+  o.spend(o.office(), 0.1);                                         // the price of the model, seen in another office
+  o.usage = () => ({ prompt_tokens: 1000, completion_tokens: 1000 });
+  await o.ask(id);
+  assert.ok(Math.abs(o.budget.of(id).spent - 0.012) < 1e-9);
+  assert.equal(o.usageOf.ofOffice(id).usd, 0, 'the known sum stays what OpenRouter said');
+  o.usage = () => undefined;
+  await o.ask(id);
+  assert.ok(o.budget.of(id).spent > 0.05, 'the longest answer possible: 4000 tokens at 10 $ per million');
+  assert.equal(o.budget.of(id).estimated, o.budget.of(id).spent);
+  await assert.rejects(async () => { for (let i = 0; i < 40; i++) await o.ask(id); }, code('cap'));
+  assert.ok(o.calls.length < 20, 'the cap is not passed in silence');
+});
+
+test('a model never seen counts a high price, and an old row with no size counts too', () => {
+  const o = setup(), id = o.office();
+  const hold = o.budget.reserve(id, { model: 'new/model', max_tokens: 4000, messages: [{ role: 'user', content: 'x'.repeat(3000) }] });
+  assert.ok(hold.usd > 0.104 && hold.usd < 0.107, `1000 tokens at 5 $ and 4000 at 25 $ per million: ${hold.usd}`);
+  hold.release(); hold.release();
+  o.usageOf.record({ office: id, agentId: 'paolo', step: 'lavoro', model: 'new/model' });
+  assert.ok(o.budget.of(id).spent > 0.1);
+});
+
+test('a cost that cannot be saved stays set aside', async () => {
+  const o = setup(), id = o.office(), record = o.usageOf.record;
+  o.spend(id, 0.40);
+  o.usageOf.record = () => false;
+  await o.ask(id); await o.ask(id);
+  await assert.rejects(o.ask(id), code('cap'));
+  o.usageOf.record = record;
+});
+
+test('a new attempt inside the same request does not start when the cap is reached', async () => {
+  const o = setup(), id = o.office();
+  o.before = () => ({ status: 500 });
+  o.sleeping = () => o.spend(id, 0.49);                             // another answer arrives while this one waits to try again
+  await assert.rejects(o.ask(id), code('cap'));
+  assert.equal(o.calls.length, 1);
+});
+
+test('an empty answer that OpenRouter billed counts', async () => {
+  const db = openDb(':memory:'), o = setup({ db }), id = o.office();
+  let n = 0;
+  const llm = createLlm({ cfg: o.cfg, settings: o.settings, usage: o.usageOf, budget: o.budget, sleep: async () => {}, fetchImpl: async () => { n++; return { ok: true, status: 200, json: async () => ({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 0, cost: 0.02 } }) }; } });
+  await assert.rejects(llm.chat({ agentId: 'paolo', step: 'lavoro', office: id }), /risposta vuota/);
+  assert.equal(n, 3);
+  assert.ok(Math.abs(o.budget.of(id).spent - 0.06) < 1e-9);
+});
+
+test('one mail at 80% and one at 100%, once per office and per cap; a mail that did not leave tries again', async () => {
+  const o = setup(), id = o.office();
+  o.spend(id, 0.39); o.budget.look(id); await tick();
+  assert.deepEqual(o.capMails(), []);
+  o.mailDown = true;
+  o.spend(id, 0.02); o.budget.look(id); await tick();
+  o.mailDown = false;
+  for (let i = 0; i < 3; i++) o.budget.look(id);
+  await tick();
+  assert.deepEqual(o.capMails(), ['Office3D: spesa all’80% del tetto per «Sito Rossi»']);
+  assert.match(o.sent[0].text, /0,41 \$: il tetto prima dell’acconto è 0,50 \$/);
+  assert.ok(!o.sent[0].text.includes(BRIEF.email));
+  o.spend(id, 0.10);
+  for (let i = 0; i < 3; i++) { o.budget.look(id); await assert.rejects(o.ask(id), code('cap')); }
+  await tick();
+  assert.equal(o.capMails().length, 2);
+  assert.match(o.capMails()[1], /tetto di spesa raggiunto/);
+  o.settings.set('cap_before_deposit_cents', 60);                   // a new cap has its own two mails
+  o.budget.look(id); o.budget.look(id); await tick();
+  assert.equal(o.capMails().length, 3);
+  o.settings.set('cap_before_deposit_cents', 50);                   // the old one has already had them
+  o.budget.look(id); await tick();
+  assert.equal(o.capMails().length, 3);
+  // Straight to 100%: the mail at 80% does not come after it.
+  const fast = o.office();
+  o.spend(fast, 0.7); o.budget.look(fast); await tick();
+  o.db.raw.prepare('UPDATE model_calls SET cost_usd = 0.42 WHERE session_id = ?').run(fast);
+  o.budget.look(fast); await tick();
+  assert.equal(o.capMails().length, 4);
+});
+
+test('at the cap the meeting stops with a clear reason, keeps what is done, and goes on after the admin raises it', async () => {
+  const o = setup(), id = o.office();
+  o.spend(id, 0.42);
+  await o.pipeline.start(id); await tick();
+  const v = o.pipeline.view(id), done = v.meeting.contributions.length;
+  assert.equal(v.meeting.status, 'error');
+  assert.match(v.meeting.error, /^Tetto di spesa raggiunto: l’ufficio ha speso 0,\d\d \$ e il tetto prima dell’acconto è 0,50 \$/);
+  assert.ok(v.budget.spent <= 0.5);
+  assert.ok(done >= 1 && done < 5, `${done} turns are kept`);
+  assert.equal(o.capMails().filter(s => /raggiunto/.test(s)).length, 1);
+  assert.ok(!o.sent.some(m => /si è fermata/.test(m.subject)), 'one mail is enough');
+  const before = o.calls.length;
+  await o.pipeline.retry(id);                                       // the cap is the same: nothing leaves
+  assert.equal(o.calls.length, before);
+  o.settings.set('cap_before_deposit_cents', 100);
+  await o.pipeline.retry(id);
+  assert.equal(o.pipeline.view(id).meeting.status, 'done');
+  assert.equal(o.calls.filter(s => s === 'riunione').length, 5, 'no turn is paid twice');
+});
+
+test('the convocation stops at the cap too: it does not fall back to the table of services', async () => {
+  const o = setup(), id = o.office();
+  o.spend(id, 0.5);
+  await o.pipeline.start(id);
+  assert.match(o.pipeline.view(id).meeting.error, /^Tetto di spesa raggiunto/);
+  assert.deepEqual(o.pipeline.view(id).meeting.attendees, []);
+  assert.equal(o.calls.length, 0);
+});
+
+test('the paid deposit moves the office from the first cap to the total one, which counts everything', async () => {
+  const o = setup(), id = o.office();
+  await o.pipeline.start(id); await o.pipeline.approveQuote(id);
+  o.spend(id, 0.5);
+  await assert.rejects(o.ask(id), code('cap'));
+  o.payDeposit(id);
+  const at = o.budget.of(id);
+  assert.equal(at.which, 'total'); assert.equal(at.cap_cents, 300); assert.ok(at.spent > 0.5);
+  o.spend(id, 2.2);                                                 // room for some documents, not for all of them
+  o.settings.set('cap_total_cents', Math.ceil((at.spent + 2.2) * 100) + 8);
+  await o.pipeline.depositPaid(id);
+  const v = o.pipeline.view(id);
+  assert.equal(v.work.status, 'error'); assert.match(v.work.error, /^Tetto di spesa raggiunto: .*il tetto totale per ufficio/);
+  assert.ok(v.documents.length >= 1 && v.documents.length < 5, `${v.documents.length} documents are kept`);
+  o.settings.set('cap_total_cents', 500);
+  await o.pipeline.retry(id);
+  assert.equal(o.pipeline.view(id).work.status, 'done');
+  assert.equal(o.calls.filter(s => s === 'lavoro').length, 5);
+});
+
+test('the client never reads about the money spent on the model', async () => {
+  const o = setup(), id = o.office();
+  await o.pipeline.start(id); await o.pipeline.approveQuote(id);
+  o.spend(id, 0.5);
+  await assert.rejects(o.pipeline.ask(id, 'Quanto dura?'), e => e instanceof PipelineError && e.status === 502 && e.message === 'Giulio non riesce a rispondere in questo momento: riprova tra qualche minuto.');
+  const seen = JSON.stringify(o.pipeline.publicView(id));
+  assert.doesNotMatch(seen, /budget|cost|tetto|spes[ao]|\$|paused/i);
+  const stopped = o.office();
+  o.spend(stopped, 0.5); await o.pipeline.start(stopped);
+  assert.equal(o.pipeline.publicView(stopped).meeting.status, 'pending');
+  assert.doesNotMatch(JSON.stringify(o.pipeline.publicView(stopped)), /tetto|\$/i);
+  assert.doesNotMatch(JSON.stringify(o.tenants.get(stopped).store.snapshot?.() ?? {}), /tetto/i);
+});

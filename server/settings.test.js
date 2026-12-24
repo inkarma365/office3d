@@ -77,10 +77,11 @@ test('every wrong value is refused in Italian, and a refused change saves nothin
   assert.equal(rows(db, 'agents') + rows(db, 'prompts'), 0);
 });
 
+const COSTS = { cap_before_deposit_cents: 50, cap_total_cents: 300 };
 test('office settings: defaults, checks before any write, and the database keeps JSON', () => {
   const { db, s } = fresh();
-  assert.deepEqual(s.all(), { quote_auto_send: false, price_list: '', vat_percent: 22, meetings_per_day: 30 });
-  assert.deepEqual(s.setMany({ quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', vat_percent: 10 }), { quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', vat_percent: 10, meetings_per_day: 30 });
+  assert.deepEqual(s.all(), { quote_auto_send: false, price_list: '', vat_percent: 22, meetings_per_day: 30, ...COSTS });
+  assert.deepEqual(s.setMany({ quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', vat_percent: 10 }), { quote_auto_send: true, price_list: 'Ora di lavoro: 60 €', vat_percent: 10, meetings_per_day: 30, ...COSTS });
   assert.equal(s.set('meetings_per_day', 5), 5);
   refused(() => s.setMany({ vat_percent: 4, meetings_per_day: -1 }), /riunioni/);
   assert.equal(s.get('vat_percent'), 10, 'nothing of a refused change is saved');
@@ -89,4 +90,17 @@ test('office settings: defaults, checks before any write, and the database keeps
   refused(() => s.set('segreto', 1), /sconosciuta/);
   assert.equal(db.raw.prepare("SELECT value FROM settings WHERE key = 'price_list'").get().value, '"Ora di lavoro: 60 €"');
   assert.throws(() => db.raw.exec("INSERT INTO settings (key, value, updated_at) VALUES ('x', 'not json', 1)"), /CHECK/);
+});
+
+test('the spending caps: whole US cents in a sensible range, and the total never below the first', () => {
+  const { s } = fresh();
+  for (const v of [0, 9, 10001, 12.5, '50', null]) {
+    refused(() => s.set('cap_before_deposit_cents', v), /prima dell’acconto va da 0,10 a 100 dollari/);
+    refused(() => s.set('cap_total_cents', v), /totale per ufficio va da 0,10 a 100 dollari/);
+  }
+  refused(() => s.set('cap_before_deposit_cents', 301), /totale non può essere più basso/);   // against the saved total
+  refused(() => s.set('cap_total_cents', 49), /totale non può essere più basso/);
+  refused(() => s.setMany({ cap_before_deposit_cents: 200, cap_total_cents: 100 }), /totale non può essere più basso/);
+  assert.equal(s.get('cap_total_cents'), 300, 'nothing of a refused change is saved');
+  assert.equal(s.setMany({ cap_before_deposit_cents: 500, cap_total_cents: 500 }).cap_total_cents, 500, 'both together, and equal, is fine');
 });

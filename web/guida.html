@@ -938,7 +938,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
 -->
 <script type="application/json" id="guida-dati">
 {
-  "aggiornato": "2026-12-23",
+  "aggiornato": "2026-12-24",
   "intro": {
     "titolo": "Office3D, spiegato bene",
     "sottotitolo": "Tutto quello che la piattaforma fa oggi, in una pagina.",
@@ -4729,6 +4729,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "dettagli": [
             "Il listino e le regole di prezzo: la squadra ne rispetta i limiti di ore in riunione e Giulio li usa per i preventivi.",
             "L’IVA (di base 22%) e le riunioni automatiche al giorno (di base 30).",
+            "I due tetti di spesa per ufficio, in dollari.",
             "L’interruttore per inviare i preventivi in automatico, con un avviso prima di accenderlo.",
             "Il costo dei modelli negli ultimi 30 giorni, chat con Nina compresa.",
             "Per i servizi collegati (modelli, posta e pagamenti) dice solo «Configurato» o «Non configurato».",
@@ -4743,6 +4744,28 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "etichette": [
             "amministrazione",
             "impostazioni"
+          ]
+        },
+        {
+          "id": "st-admin-tetto",
+          "titolo": "Admin: il tetto di spesa per ufficio",
+          "inBreve": "Ogni ufficio può spendere per i modelli di intelligenza artificiale solo fino a un tetto. Poi la squadra si ferma.",
+          "dettagli": [
+            "I tetti sono due: uno prima dell’acconto (di base 0,50 dollari) e uno totale per ufficio (di base 3 dollari). Si cambiano nelle impostazioni.",
+            "Prima di ogni richiesta si calcola quanto può costare: se non ci sta nel tetto, la richiesta non parte.",
+            "L’amministratore riceve una mail all’80% e una quando il tetto ferma la squadra.",
+            "Quello che è già fatto resta. Si alza il tetto, si preme «Riprova» e il lavoro riprende.",
+            "Il cliente non legge mai quanto costano i modelli."
+          ],
+          "dove": "Pagina di amministrazione → Impostazioni e Uffici",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "amministrazione",
+            "costi"
           ]
         },
         {
@@ -5346,6 +5369,15 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     }
   ],
   "novita": [
+    {
+      "data": "2026-12-24",
+      "titolo": "Un tetto alla spesa per ogni ufficio",
+      "testo": "Ogni ufficio ha un tetto di spesa per i modelli di intelligenza artificiale: quando lo raggiunge, la squadra si ferma e l’amministratore riceve una mail.",
+      "voci": [
+        "st-admin-tetto",
+        "st-admin-impostazioni"
+      ]
+    },
     {
       "data": "2026-12-23",
       "titolo": "Via Torino si vede meglio",

@@ -123,3 +123,25 @@ test('the admin sees the cost of the models, and a warning when the hours of the
   await page.getByRole('tab', { name: 'Impostazioni' }).click();
   await expect(page.locator('#st-cost')).toHaveText('Nessuna risposta');
 });
+
+test('the spending caps are written in dollars, checked, and each office shows spent and cap', async ({ page, office }) => {
+  const o = await office.newOffice();
+  await page.route(/\/api\/admin\/sessions\/[^/]+$/, r => r.fulfill({ json: detail(o.id, { cost: { calls: 8, usd: 0.4215, unpriced: 1 }, budget: { spent: 0.45, estimated: 0.0285, which: 'first', cap_cents: 50 } }) }));
+  await login(page, office);
+  await page.locator('.a-item').first().click();
+  await expect(page.locator('#a-cost')).toContainText('Spesi 0,45 $ su 0,50 $ (tetto prima dell’acconto)');
+  await expect(page.locator('#a-cost')).toContainText('0,03 $ sono una stima');
+  await page.getByRole('tab', { name: 'Impostazioni' }).click();
+  await expect(page.locator('#st-cap-first')).toHaveValue('0,50');
+  await expect(page.locator('#st-cap-total')).toHaveValue('3,00');
+  const save = page.getByRole('button', { name: 'Salva', exact: true });
+  await page.locator('#st-cap-first').fill('4');
+  await save.click();
+  await expect(page.locator('#a-msg')).toContainText('non può essere più basso');
+  await page.locator('#st-cap-first').fill('0,80');
+  await page.locator('#st-cap-total').fill('4,5');
+  await save.click();
+  await expect(page.locator('#a-msg')).toContainText('Impostazioni salvate');
+  const s = (await office.api('GET', '/api/admin/settings', null, bearer)).body.settings;
+  expect([s.cap_before_deposit_cents, s.cap_total_cents]).toEqual([80, 450]);
+});

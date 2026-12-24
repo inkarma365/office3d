@@ -17,6 +17,7 @@ import { createKarma, KarmaError } from './karma.js';
 import { createSettings, SettingsError } from './settings.js';
 import { createLlm } from './llm.js';
 import { createUsage } from './usage.js';
+import { createBudget } from './budget.js';
 import { createPipeline, PipelineError } from './pipeline.js';
 import { createStripe } from './stripe.js';
 import { createPayments } from './payments.js';
@@ -65,9 +66,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   // The admin's choices for each agent and the office settings; every call to the model goes through llm.
   const settings = createSettings(db.raw, { team, defaults: { model: cfg.openrouter.model, max_tokens: cfg.openrouter.maxTokens } });
   const usage = createUsage(db.raw, { now, log });                   // what the model costs, for the admin
-  const llm = createLlm({ cfg, settings, usage, fetchImpl });
+  const budget = createBudget({ db, settings, mailer, cfg, log, now });   // the spending cap of each office
+  const llm = createLlm({ cfg, settings, usage, budget, fetchImpl });
   // From the brief to the paid work: meeting, procedure, quote, questions, documents (server/pipeline.js).
-  const pipeline = createPipeline({ db, llm, usage, settings, team, tenants, mailer, cfg, log, now });
+  const pipeline = createPipeline({ db, llm, usage, budget, settings, team, tenants, mailer, cfg, log, now });
   // Deposit and balance: Stripe Checkout, its signed webhook, and the admin's "received by hand" (server/payments.js).
   // fetchImpl is shared with OpenRouter, so a test's fake fetch can answer both by URL.
   const stripe = createStripe({ secretKey: cfg.stripe?.secretKey, webhookSecret: cfg.stripe?.webhookSecret, fetchImpl, now });

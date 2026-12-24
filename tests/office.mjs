@@ -36,7 +36,7 @@ async function fakeModel() {
       }
       calls.push(JSON.parse(body));
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ choices: [{ message: queue.shift() || { content: 'Certo! Dimmi di più.' } }] }));
+      res.end(JSON.stringify({ choices: [{ message: queue.shift() || { content: 'Certo! Dimmi di più.' } }], usage: { prompt_tokens: 1000, completion_tokens: 300, cost: 0.005 } }));
     });
   });
   await new Promise(r => srv.listen(0, '127.0.0.1', r));

@@ -101,9 +101,9 @@ export function requestText(row) {
 /**
  * `db` is openDb's object, `tenants` the open offices (their stores and pages), `mailer` sends mail, `cfg` the server
  * config (publicUrl, adminEmail, stripe), `now` the clock. All model calls go through `llm` (server/llm.js);
- * `usage` (server/usage.js) knows what they cost.
+ * `usage` (server/usage.js) knows what they cost and `budget` (server/budget.js) how much an office may still spend.
  */
-export function createPipeline({ db, llm, usage = null, settings, team, tenants, mailer, cfg, log = console, now = () => Date.now() }) {
+export function createPipeline({ db, llm, usage = null, budget = null, settings, team, tenants, mailer, cfg, log = console, now = () => Date.now() }) {
   const raw = db.raw, members = team.byId;
   const nameOf = id => members.get(id)?.name || id;
   const who = id => ({ id, name: nameOf(id) });
@@ -213,6 +213,9 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
   /** What went wrong, in Italian for the admin. Messages of our own checks and of llm.js are already Italian. */
   const reason = err => err instanceof PipelineError || err?.name === 'LlmError' ? err.message : 'errore interno del server';
 
+  // llm.js sent nothing: the office reached its spending cap.
+  const stoppedByCap = err => err?.code === 'cap';
+
   // ---- The runs: one per office at a time ----
 
   const runs = new Map();                                        // session id -> the promise of its run
@@ -229,7 +232,10 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
   async function convene(id, row, richiesta) {
     let data = null;
     try { data = (await llm.chat({ agentId: 'nina', step: 'convocazione', office: id, vars: { richiesta, squadra: teamText() }, json: true })).data; }
-    catch (err) { log.error(`[pipeline] ${id}: convocazione di Nina non usabile, uso la tabella dei servizi:`, err.message); }
+    catch (err) {
+      if (stoppedByCap(err)) throw err;      // not Nina's fault: the meeting must stop here
+      log.error(`[pipeline] ${id}: convocazione di Nina non usabile, uso la tabella dei servizi:`, err.message);
+    }
     const ids = list => [...new Set(list.filter(x => typeof x === 'string').map(x => x.trim().toLowerCase()))].filter(x => members.has(x));
     let picked = ids(Array.isArray(data?.esperti) ? data.esperti : []);
     if (!picked.length) picked = ids((row.brief?.servizi || []).flatMap(s => BY_SERVICE[s] || []));
@@ -313,7 +319,7 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
       changed(id);
     } catch (err) {
       const why = reason(err);
-      const text = clip({
+      const text = stoppedByCap(err) ? why : clip({
         convocazione: `La riunione non è partita: ${why}`,
         riunione: `L’intervento di ${nameOf(speaker)} in riunione non è riuscito: ${why}`,
         procedura: `Paolo non è riuscito a scrivere la procedura: ${why}`,
@@ -323,6 +329,7 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
       log.error(`[pipeline] ${id}: ${text}`);
       try { q.status.run('error', text, now(), id); } catch (e) { log.error(`[pipeline] ${id}: stato non salvato:`, e.message); }
       paused(id, speaker); changed(id);
+      if (stoppedByCap(err)) return;                               // server/budget.js writes to the admin, once per cap
       await notice(`la riunione per «${project || id}» si è fermata`, [text, '', `Quando hai sistemato, apri ${adminUrl}, scegli l’ufficio e premi «Riprova».`]);
     }
   }
@@ -354,11 +361,12 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
       changed(id);
     } catch (err) {
       const why = reason(err);
-      const text = clip(phase ? `${nameOf(owner)} non è riuscito a scrivere il documento della fase «${phase.titolo}»: ${why}` : `Il lavoro non è partito: ${why}`, 2000);
+      const text = stoppedByCap(err) ? why : clip(phase ? `${nameOf(owner)} non è riuscito a scrivere il documento della fase «${phase.titolo}»: ${why}` : `Il lavoro non è partito: ${why}`, 2000);
       if (why === 'errore interno del server') log.error(`[pipeline] ${id}:`, err);
       log.error(`[pipeline] ${id}: ${text}`);
       try { q.work.run('error', text, now(), id); } catch (e) { log.error(`[pipeline] ${id}: stato non salvato:`, e.message); }
       paused(id, owner); changed(id);
+      if (stoppedByCap(err)) return;
       await notice(`il lavoro per «${project || id}» si è fermato`, [text, '', `I documenti già scritti restano. Quando hai sistemato, apri ${adminUrl}, scegli l’ufficio e premi «Riprova».`]);
     }
   }
@@ -526,6 +534,7 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
       quotes: quotesOf(id).map(quoteOut),
       hours: hoursCheck(m?.procedure, quotesOf(id)[0]),
       cost: usage ? usage.ofOffice(id) : null,
+      budget: budget ? budget.of(id) : null,
       questions: q.questions.all(id).map(x => ({ id: x.id, quote_version: x.quote_version, question: x.question, answer: x.answer, wants_change: !!x.wants_change, at: x.created_at })),
       payments: q.payments.all(id),
       documents: documentsOut(id),

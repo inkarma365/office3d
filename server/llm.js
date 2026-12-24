@@ -3,9 +3,13 @@
 // Only the text the step needs goes out: the server decides what is in `vars` and `messages`.
 import { fillTemplate } from './prompts.js';
 import { isObject } from './lib.js';
+import { priceOf } from './usage.js';
 
 export class LlmError extends Error {
-  constructor(message, { status = 0, retryable = false } = {}) { super(message); this.name = 'LlmError'; this.status = status; this.retryable = retryable; }
+  /** `code` says why nothing was sent: 'cap' (the office's spending cap). null for the rest. */
+  constructor(message, { status = 0, retryable = false, code = null, usage = null } = {}) {
+    super(message); this.name = 'LlmError'; this.status = status; this.retryable = retryable; this.code = code; this.usage = usage;
+  }
 }
 
 /** The JSON object in a model's answer: the whole text, or the text inside a ``` block, or from the first { to the last }. */
@@ -22,9 +26,10 @@ export function readJsonAnswer(text) {
 /**
  * `cfg` is the server config (cfg.openrouter: key, url). `sleep` and `retryDelays` are there so tests do not wait.
  * Each attempt may take `timeoutMs`; network errors, timeouts, 429 and 5xx get two more attempts.
- * `usage` (server/usage.js) gets the cost of each answer.
+ * `usage` (server/usage.js) gets the cost of each answer; `budget` (server/budget.js) holds the spending cap of each
+ * office. The cap is checked here, before every attempt, so no caller can forget it.
  */
-export function createLlm({ cfg, settings, usage = null, fetchImpl = fetch, sleep = ms => new Promise(r => setTimeout(r, ms)), retryDelays = [1000, 3000], timeoutMs = 60_000 }) {
+export function createLlm({ cfg, settings, usage = null, budget = null, fetchImpl = fetch, sleep = ms => new Promise(r => setTimeout(r, ms)), retryDelays = [1000, 3000], timeoutMs = 60_000 }) {
   const or = cfg.openrouter;
 
   async function once(body) {
@@ -43,7 +48,7 @@ export function createLlm({ cfg, settings, usage = null, fetchImpl = fetch, slee
     const data = await r.json().catch(() => null);
     const msg = data?.choices?.[0]?.message;
     // OpenRouter can answer 200 with an error from the provider behind it: that is worth another try.
-    if (!isObject(msg)) throw new LlmError(`OpenRouter: risposta vuota${data?.error?.message ? ` (${String(data.error.message).slice(0, 200)})` : ''}`, { retryable: true });
+    if (!isObject(msg)) throw new LlmError(`OpenRouter: risposta vuota${data?.error?.message ? ` (${String(data.error.message).slice(0, 200)})` : ''}`, { retryable: true, usage: data?.usage });
     return { msg, usage: data.usage };
   }
 
@@ -69,17 +74,24 @@ export function createLlm({ cfg, settings, usage = null, fetchImpl = fetch, slee
       if (Array.isArray(tools) && tools.length) { body.tools = tools; body.tool_choice = 'auto'; }
       if (json) body.response_format = { type: 'json_object' };
 
+      const save = (used, assumed) => usage?.record({ office, agentId, step, model: agent.model, usage: used, assumed });
       let answer;
-      for (let attempt = 0; ; attempt++) {
-        try { answer = await once(body); break; }
-        catch (err) {
+      for (let attempt = 0; !answer; attempt++) {
+        // The likely highest cost of this attempt is set aside until its real cost is saved. Throws at the cap.
+        const hold = office === null ? null : budget?.reserve(office, body);
+        try {
+          answer = await once(body);
+          // Before the answer is read: an answer that is not usable was paid for too. A cost that could not be saved
+          // stays set aside, so the cap still counts it.
+          if (save(answer.usage, hold?.assumed) !== false) hold?.release();
+        } catch (err) {
+          // A failed attempt costs nothing, unless OpenRouter says that the empty answer was paid.
+          if (!(priceOf(err.usage) > 0) || save(err.usage) !== false) hold?.release();
           if (!err.retryable || attempt >= retryDelays.length) throw err;
-          await sleep(retryDelays[attempt]);
-        }
+        } finally { if (office !== null) budget?.look(office); }
+        if (!answer) await sleep(retryDelays[attempt]);
       }
       const { msg } = answer;
-      // Before the answer is read: an answer that is not usable was paid for too.
-      usage?.record({ office, agentId, step, model: agent.model, usage: answer.usage });
       const out = { content: typeof msg.content === 'string' ? msg.content : '' };
       if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) out.tool_calls = msg.tool_calls;
       if (json) out.data = readJsonAnswer(out.content);

@@ -67,7 +67,7 @@ documents(id PK, session_id, member_id, title, body, created_at)
 - `meetings.status`: `pending | running | done | error | waiting` (`waiting` = oltre il limite del giorno).
 - `quotes.status`: `draft | sent | superseded | accepted`. Una sola `sent` o `accepted` per ufficio.
 - `payments.kind`: `deposit | balance`. `method`: `stripe | manual`. `status`: `pending | paid`.
-- `settings`: `quote_auto_send` (bool, false), `price_list` (testo), `vat_percent` (22), `meetings_per_day` (30).
+- `settings`: `quote_auto_send` (bool, false), `price_list` (testo), `vat_percent` (22), `meetings_per_day` (30), `cap_before_deposit_cents` (50) e `cap_total_cents` (300), in centesimi di dollaro.
 
 ## Moduli del server
 
@@ -195,7 +195,7 @@ Una pagina sola, in italiano semplice, con i token di `web/office.css`. Niente 3
 - **Accesso**: password.
 - **Uffici**: elenco con fase. Un ufficio aperto mostra richiesta, riunione, procedura, preventivo (si modifica voce per voce; "Approva e invia" o "Manda nuova versione"), domande del cliente, pagamenti ("Segna acconto ricevuto"), documenti, "Riprova", cambio di fase, nuovo link del cliente, nuovo token dell'orchestratore.
 - **Agenti**: per ogni agente il modello (elenco di OpenRouter con ricerca, più testo libero), il prompt di sistema, i prompt utente dei suoi passi con l'elenco dei segnaposto, "Salva" e "Ripristina".
-- **Impostazioni**: invio automatico del preventivo, listino, IVA, riunioni al giorno, stato di OpenRouter, posta e Stripe, "Manda una mail di prova".
+- **Impostazioni**: invio automatico del preventivo, listino, IVA, riunioni al giorno, tetti di spesa, stato di OpenRouter, posta e Stripe, "Manda una mail di prova".
 
 ### Ufficio del cliente (pacchetto E): `web/js/office3d.js`, `web/office.css`
 

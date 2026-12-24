@@ -292,8 +292,15 @@
         work.status === 'error' ? btn('Riprova', e => run(e.currentTarget, () => retry(id)), 'sm primary') : null),
       work.error ? el('p', { class: 'a-err', text: work.error }) : null);
     }
-    if (v.cost && v.cost.calls) card.append(el('p', { class: 'a-note', id: 'a-cost', text: `Costo dei modelli per questo ufficio: ${costText(v.cost)}` }));
+    const cost = v.cost && v.cost.calls ? `Costo dei modelli per questo ufficio: ${costText(v.cost)}.` : '';
+    if (cost || v.budget) card.append(el('p', { class: 'a-note', id: 'a-cost', text: [cost, v.budget && budgetText(v.budget)].filter(Boolean).join(' ') }));
     return card;
+  }
+  const usdText = usd => (Number(usd) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
+  /** Spent / cap, for example «Spesi 0,42 $ su 0,50 $ (tetto prima dell’acconto).» Answers without a price are estimated. */
+  function budgetText(b) {
+    return `Spesi ${usdText(b.spent)} su ${usdText(b.cap_cents / 100)} (tetto ${b.which === 'total' ? 'totale per ufficio' : 'prima dell’acconto'}).`
+      + (b.estimated > 0 ? ` Di questi, ${usdText(b.estimated)} sono una stima: per alcune risposte il prezzo non è arrivato.` : '');
   }
   /** What the model cost, for example «0,42 $ in 8 risposte». Some answers can come without a price: then it is "at least". */
   function costText(c) {
@@ -567,6 +574,8 @@
     const price = el('textarea', { class: 'a-ta big', id: 'st-price', placeholder: PRICE_EXAMPLE }); price.value = s.price_list || '';
     const vat = el('input', { class: 'a-in num', id: 'st-vat', type: 'number', min: 0, max: 100, step: 1, value: String(s.vat_percent ?? 22) });
     const per = el('input', { class: 'a-in num', id: 'st-per', type: 'number', min: 0, max: 1000, step: 1, value: String(s.meetings_per_day ?? 30) });
+    const first = el('input', { class: 'a-in num', id: 'st-cap-first', inputmode: 'decimal', value: eurText(s.cap_before_deposit_cents ?? 50) });
+    const total = el('input', { class: 'a-in num', id: 'st-cap-total', inputmode: 'decimal', value: eurText(s.cap_total_cents ?? 300) });
     const mail = el('input', { class: 'a-in', id: 'st-mail', type: 'email', placeholder: 'Lascia vuoto per usare la mail dell’amministratore' });
     if (!root.dataset.dirtyWatch) { root.dataset.dirtyWatch = '1'; root.addEventListener('input', () => { state.settingsDirty = true; }); }   // once: the same root is drawn again after a save
     const yes = ok => el('span', { class: 'pill ' + (ok ? 's-done' : 's-idle'), text: ok ? 'Configurato' : 'Non configurato' });
@@ -575,9 +584,12 @@
       const v = Number(vat.value), m = Number(per.value);
       if (!Number.isInteger(v) || v < 0 || v > 100) return say('L’IVA è un numero intero tra 0 e 100.', 'bad');
       if (!Number.isInteger(m) || m < 0 || m > 1000) return say('Le riunioni al giorno sono un numero intero tra 0 e 1000.', 'bad');
+      const capFirst = parseEuro(first.value), capTotal = parseEuro(total.value);   // same writing as euro: 0,50
+      if (![capFirst, capTotal].every(Number.isInteger)) return say('Scrivi i tetti di spesa in dollari, per esempio 0,50.', 'bad');
       if (auto.checked && !s.quote_auto_send && !await ask('Accendere l’invio automatico?',
         'I preventivi scritti dal modello vanno al cliente senza che tu li legga. Nessuno controlla prezzi e testi prima dell’invio.', 'Accendi')) return;
-      const r = await api('PUT', '/settings', { quote_auto_send: auto.checked, price_list: price.value, vat_percent: v, meetings_per_day: m });
+      const r = await api('PUT', '/settings', { quote_auto_send: auto.checked, price_list: price.value, vat_percent: v, meetings_per_day: m,
+        cap_before_deposit_cents: capFirst, cap_total_cents: capTotal });
       state.settingsDirty = false;
       renderSettings(clear(root), r.settings || {}, status, cost);
       say('Impostazioni salvate.');
@@ -599,7 +611,11 @@
         el('div', { class: 'a-grid a-sub' },
           el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-vat', text: 'IVA (%)' }), vat),
           el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-per', text: 'Riunioni automatiche al giorno' }), per,
-            el('span', { class: 'a-note', text: 'Oltre il limite la riunione aspetta il tuo via.' }))),
+            el('span', { class: 'a-note', text: 'Oltre il limite la riunione aspetta il tuo via.' })),
+          el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-cap-first', text: 'Tetto prima dell’acconto ($)' }), first,
+            el('span', { class: 'a-note', text: 'Quanto possono costare i modelli per un ufficio finché il cliente non paga l’acconto. In dollari, come i prezzi dei modelli.' })),
+          el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-cap-total', text: 'Tetto totale per ufficio ($)' }), total,
+            el('span', { class: 'a-note', text: 'Vale dopo l’acconto e conta tutto, anche la riunione. Al tetto la squadra si ferma e ricevi una mail: alzalo e premi Riprova.' }))),
         el('div', { class: 'a-row a-sub' }, btn('Salva', save, 'primary'))),
       el('div', { class: 'a-card' }, el('h2', { text: 'Servizi collegati' }),
         el('dl', { class: 'a-kv' },
