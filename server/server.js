@@ -105,7 +105,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   let wrongLogins = [];
   const loginsBlocked = () => { const t = Date.now(); wrongLogins = wrongLogins.filter(x => t - x < 60_000); return wrongLogins.length >= 20; };
   // The client's project tab: reads like the wallet; each question costs a model call, so only 3 a minute per office.
-  const projectReads = rateLimit(60), questionsBusy = rateLimit(3);
+  const projectReads = rateLimit(60), questionsBusy = rateLimit(3), answersBusy = rateLimit(6);
   // Each pay request calls Stripe: a few a minute per office are enough for a person; Stripe's webhook gets more room.
   const payBusy = rateLimit(6), webhookBusy = rateLimit(300);
   // A message for a person: some room for typing mistakes. What is saved has its own daily limits (server/contacts.js).
@@ -450,7 +450,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     return v;
   }
 
-  // /api/admin/sessions/<id>, .../retry, .../quote/approve, .../quote/revise, .../documents/<n>, .../documents/<n>/save,
+  // /api/admin/sessions/<id>, .../retry, .../quote/approve, .../quote/revise, .../quote/redo, .../team-questions { questions }, .../documents/<n>, .../documents/<n>/save,
   // .../documents/<n>/approve, .../questions/<id> { done }, .../aside { aside }.
   async function adminPipeline(req, res, id, what, n) {
     const admin = adminOk(req);
@@ -467,10 +467,15 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       }
       if (m !== 'POST') return wrong();
       if (what === 'retry') { req.resume(); pipeline.retry(id); return json(res, 200, { ok: true }); }
+      if (what === 'quote/redo') { req.resume(); pipeline.redoQuote(id); return json(res, 200, { ok: true }); }
       const body = await pipelineBody(req);
       if (what === 'payments') {
         for (const k of Object.keys(body || {})) if (k !== 'kind') throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
         return json(res, 200, payments.markManual(id, body?.kind));
+      }
+      if (what === 'team-questions') {
+        if (!isObject(body) || Object.keys(body).some(k => k !== 'questions')) throw new PipelineError(400, 'Manda solo { questions }.');
+        return json(res, 200, await pipeline.sendTeamQuestions(id, body.questions));
       }
       if (what === 'question' || what === 'aside') {
         const key = what === 'aside' ? 'aside' : 'done';
@@ -488,7 +493,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     } catch (err) { return pipelineFailed(res, err); }
   }
 
-  // /api/s/<id>/project, /documents/<n>, /quote/questions: the client's project tab, with the key of their link.
+  // /api/s/<id>/project, /documents/<n>, /quote/questions, /answers (to the team's questions), /pay: the client's project tab, with the key of their link.
   async function clientProject(req, res, t, what, n) {
     const wrong = () => { req.resume(); return json(res, 405, { error: 'Operazione non prevista.' }); };
     try {
@@ -498,6 +503,13 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
         const body = await pipelineBody(req) || {};
         for (const k of Object.keys(body)) if (k !== 'text') throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
         return json(res, 201, await pipeline.ask(t.id, body.text));
+      }
+      if (what === 'answers') {
+        if (req.method !== 'POST') return wrong();
+        if (answersBusy(t.id)) { req.resume(); return json(res, 429, { error: 'Troppi invii di fila: aspetta un minuto e riprova.' }, { 'Retry-After': '60' }); }
+        const body = await pipelineBody(req) || {};
+        for (const k of Object.keys(body)) if (k !== 'answers') throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
+        return json(res, 200, await pipeline.answerTeam(t.id, body.answers));
       }
       if (what === 'pay') {
         if (req.method !== 'POST') return wrong();
@@ -566,7 +578,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     }
 
     // The client's project tab: meeting, quote, questions and documents. Only with the key of the client's link.
-    const cp = /^\/api\/s\/([^/]+)\/(project|documents\/(\d{1,4})|quote\/questions|pay)$/.exec(p);
+    const cp = /^\/api\/s\/([^/]+)\/(project|documents\/(\d{1,4})|quote\/questions|answers|pay)$/.exec(p);
     if (cp) {
       const t = SESSION_ID.test(cp[1]) ? tenants.get(cp[1]) : null;
       if (!viewerOk(t, bearer(req))) { req.resume(); return json(res, 401, { error: 'Serve la chiave di questo ufficio.' }); }
@@ -652,7 +664,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (ac) return adminContacts(req, res, ac[1] === undefined ? undefined : Number(ac[1]));
 
     // Admin: one office from the brief to the paid work (package B): the whole view, retry, quote and documents.
-    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|payments|aside|questions\/(\d{1,9})|documents\/(\d{1,4})(\/save|\/approve)?))?$/.exec(p);
+    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|quote\/redo|team-questions|payments|aside|questions\/(\d{1,9})|documents\/(\d{1,4})(\/save|\/approve)?))?$/.exec(p);
     if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'question' : ap[4] ? 'document' + (ap[5] || '') : ap[2], Number(ap[3] || ap[4]));
 
     // Admin: list and open offices, hand out a new orchestrator token or client link, change the stage.

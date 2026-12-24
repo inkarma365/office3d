@@ -1,5 +1,6 @@
 // From Nina's brief to the paid work (docs/design/2026-12-03-nina-preventivi.md, package B): Nina convenes the
-// experts, each one speaks in turn, Paolo writes the procedure, Giulio writes the quote. After the deposit, each phase
+// experts, each one speaks in turn and may object to a colleague, Paolo decides on the objections and picks the questions
+// for the client, then he writes the procedure and Giulio writes the quote. After the deposit, each phase
 // owner writes the document of their phase; it stays a draft, hidden from the client, until a person approves it.
 // Every step is saved before the next one starts, so a failed or interrupted run continues from where it stopped and
 // never pays twice for a step that is already done.
@@ -9,7 +10,7 @@
 import { createHash } from 'node:crypto';
 import { clip, isObject } from './lib.js';
 import { publicBrief } from './tenants.js';
-import { quoteMail, depositMail, adminMail, euro } from './mailer.js';
+import { quoteMail, depositMail, teamQuestionsMail, adminMail, euro } from './mailer.js';
 
 export class PipelineError extends Error {
   constructor(status, message) { super(message); this.name = 'PipelineError'; this.status = status; }
@@ -21,6 +22,9 @@ export const MAX_QUESTIONS = 10, QUESTION_CHARS = 1000;
 const DOC_TITLE_CHARS = 200, DOC_BODY_CHARS = 20000;          // the same limits as the documents table
 const MIN_TOTAL = 100_00, MAX_TOTAL = 200_000_00;            // euro cents
 const MAX_ITEMS = 30, MAX_SPEAKERS = 5;
+const MAX_OBJECTIONS = 2;                                     // of each speaker
+export const MAX_TEAM_QUESTIONS = 3, TEAM_QUESTION_CHARS = 300, ANSWER_CHARS = 1000;
+const OUTCOMES = ['accolta', 'respinta', 'mediata'];
 // Stages only move forward on their own; the admin can still set any stage by hand.
 export const STAGES = ['brief', 'meeting', 'quote_draft', 'quote', 'accepted', 'paid', 'working', 'review', 'done', 'settled'];
 const DEFAULT_AGENDA = ['Che cosa serve al cliente', 'Attività e ore di ogni reparto', 'Rischi e domande per il cliente'];
@@ -43,12 +47,37 @@ const hours = (v, min, max) => {
 };
 const bad = msg => { throw new PipelineError(400, msg); };
 
-/** One expert's answer in the meeting -> { attivita, rischi, domande }; throws when nothing usable is left. */
-export function checkContribution(d) {
+/**
+ * One expert's answer in the meeting -> { attivita, rischi, domande, obiezioni }; throws when nothing usable is left.
+ * `spoken` are the ids of the colleagues who already spoke: an objection to anybody else has no proposal to talk about.
+ */
+export function checkContribution(d, spoken = []) {
   const attivita = (Array.isArray(d?.attivita) ? d.attivita : []).filter(isObject)
     .map(a => ({ titolo: str(a.titolo, 200), ore: hours(a.ore, 1, 200) })).filter(a => a.titolo && a.ore !== null).slice(0, 8);
   if (!attivita.length) bad('la risposta non contiene attività valide con le ore');
-  return { attivita, rischi: strings(d.rischi, 8, 300), domande: strings(d.domande, 8, 300) };
+  const obiezioni = (Array.isArray(d.obiezioni) ? d.obiezioni : []).filter(isObject)
+    .map(o => ({ a: str(o.a, 40).toLowerCase(), punto: str(o.punto, 300), motivo: str(o.motivo, 300), proposta: str(o.proposta, 300) }))
+    .filter(o => spoken.includes(o.a) && o.punto).slice(0, MAX_OBJECTIONS);
+  return { attivita, rischi: strings(d.rischi, 8, 300), domande: strings(d.domande, 8, 300), obiezioni };
+}
+
+// The client never reads about hours, money or the quote in a decision: such a sentence stays with the admin.
+const INTERNAL = /€|\beuro\b|\bore\b|\d\s*(?:h|or[ae])\b|\bcost(?!ru|ant)|prezz|scont|tariff|budget|preventiv/i;
+
+/**
+ * Paolo's decisions on `count` numbered objections -> { decisioni, domande }. An objection he left out has no decision
+ * here: the admin's page and mail say so. When there were objections and he decided none, the answer is not usable.
+ */
+export function checkDecisions(d, count) {
+  const decisioni = [];
+  for (const x of (Array.isArray(d?.decisioni) ? d.decisioni : []).filter(isObject)) {
+    const n = hours(x.n, 1, count), decisione = str(x.decisione, 400), esito = str(x.esito, 20).toLowerCase();
+    if (n === null || !decisione || decisioni.some(y => y.n === n)) continue;
+    const sentence = str(x.per_cliente, 300);
+    decisioni.push({ n, esito: OUTCOMES.includes(esito) ? esito : 'mediata', decisione, motivo: str(x.motivo, 400), per_cliente: INTERNAL.test(sentence) ? '' : sentence });
+  }
+  if (count && !decisioni.length) bad('la risposta non contiene decisioni valide');
+  return { decisioni: decisioni.sort((a, b) => a.n - b.n), domande: [...new Set(strings(d?.domande_cliente, MAX_TEAM_QUESTIONS, TEAM_QUESTION_CHARS))] };
 }
 
 /** Paolo's procedure -> { fasi, tempi }. A phase owner that is not in the team becomes Paolo. */
@@ -100,8 +129,8 @@ export function checkDocument(d, base) {
   return { title, body };
 }
 
-/** The text the experts read about the request: what the client asked for, never their name or email. */
-export function requestText(row) {
+/** The text the experts read about the request: what the client asked for and answered, never their name or email. */
+export function requestText(row, answers = []) {
   const b = row.brief || {};
   return [
     `Progetto: ${str(row.project, 80)}`,
@@ -112,6 +141,7 @@ export function requestText(row) {
     `Tempi: ${str(b.tempi, 200) || 'da definire'}`,
     `Budget: ${str(b.budget, 200) || 'da definire'}`,
     b.note ? `Note: ${long(b.note, 1500)}` : '',
+    answers.length ? `Risposte del cliente alle domande della squadra:\n${answers.map(x => `- ${x.question}\n  Risposta: ${x.answer}`).join('\n')}` : '',
   ].filter(Boolean).join('\n');
 }
 
@@ -133,7 +163,13 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     status: raw.prepare('UPDATE meetings SET status = ?, error = ?, updated_at = ? WHERE session_id = ?'),
     convened: raw.prepare('UPDATE meetings SET attendees = ?, agenda = ?, updated_at = ? WHERE session_id = ?'),
     contributions: raw.prepare('UPDATE meetings SET contributions = ?, updated_at = ? WHERE session_id = ?'),
+    decisions: raw.prepare('UPDATE meetings SET decisions = ?, updated_at = ? WHERE session_id = ?'),
     procedure: raw.prepare('UPDATE meetings SET procedure = ?, updated_at = ? WHERE session_id = ?'),
+    teamQuestions: raw.prepare('SELECT id, question, answer, created_at, sent_at, answered_at FROM client_questions WHERE session_id = ? ORDER BY id'),
+    addTeamQuestion: raw.prepare('INSERT INTO client_questions (session_id, question, created_at) VALUES (?, ?, ?)'),
+    sendTeamQuestion: raw.prepare('UPDATE client_questions SET question = ?, sent_at = ? WHERE id = ? AND session_id = ? AND sent_at IS NULL'),
+    dropTeamQuestions: raw.prepare('DELETE FROM client_questions WHERE session_id = ? AND sent_at IS NULL'),
+    answerTeamQuestion: raw.prepare('UPDATE client_questions SET answer = ?, answered_at = ? WHERE id = ? AND session_id = ? AND sent_at IS NOT NULL AND answer IS NULL'),
     work: raw.prepare('UPDATE meetings SET work_status = ?, work_error = ?, updated_at = ? WHERE session_id = ?'),
     unfinished: raw.prepare("SELECT session_id, status, work_status FROM meetings WHERE status IN ('pending', 'running') OR work_status = 'running'"),
     quotes: raw.prepare('SELECT * FROM quotes WHERE session_id = ? ORDER BY version DESC'),
@@ -161,10 +197,15 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
   const jsonOf = (s, fallback) => { try { return JSON.parse(s); } catch { return fallback; } };
   const meetingOf = id => {
     const m = q.meeting.get(id);
-    return m ? { ...m, attendees: jsonOf(m.attendees, []), agenda: jsonOf(m.agenda, []), contributions: jsonOf(m.contributions, []), procedure: m.procedure ? jsonOf(m.procedure, null) : null } : null;
+    return m ? { ...m, attendees: jsonOf(m.attendees, []), agenda: jsonOf(m.agenda, []), contributions: jsonOf(m.contributions, []), decisions: m.decisions ? jsonOf(m.decisions, null) : null,
+      procedure: m.procedure ? jsonOf(m.procedure, null) : null } : null;
   };
   const quotesOf = id => q.quotes.all(id).map(r => ({ ...r, voci: jsonOf(r.items, []) }));
   const liveQuote = id => quotesOf(id).find(x => x.status === 'sent' || x.status === 'accepted') || null;
+  const requestOf = (id, row) => requestText(row, q.teamQuestions.all(id).filter(x => x.answer));
+  // The objections of the whole meeting, numbered from 1 in the order they were made: Paolo answers by number.
+  const objectionsOf = contributions => contributions.flatMap(c => (c.obiezioni || []).map(o => ({ da: c.member, ...o }))).map((o, i) => ({ n: i + 1, ...o }));
+  const undecided = (contributions, decisions) => objectionsOf(contributions).filter(o => !decisions?.decisioni.some(x => x.n === o.n));
   const session = id => { const row = db.getSession(id); if (!row) throw new PipelineError(404, 'Ufficio non trovato.'); return row; };
 
   // ---- The office: robots at work, and the open pages told to reload the project ----
@@ -223,11 +264,17 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     return planned && quoted ? { procedura: planned, preventivo: quoted, differ: planned !== quoted } : null;
   };
   const agendaText = agenda => agenda.length ? agenda.map(a => `- ${a}`).join('\n') : 'Nessun ordine del giorno: parlate della richiesta.';
+  const objectionText = o => [`${nameOf(o.a)}: ${o.punto}`, o.motivo && `Perché: ${o.motivo}`, o.proposta && `Propone: ${o.proposta}`].filter(Boolean).join(' — ');
+  const decisionsText = (contributions, decisions) => decisions?.decisioni.length ? `\n\nDecisioni di Paolo sulle obiezioni, da rispettare:\n${objectionsOf(contributions).flatMap(o => {
+    const x = decisions.decisioni.find(y => y.n === o.n);
+    return x ? [`${o.n}. ${nameOf(o.da)} a ${nameOf(o.a)}, «${o.punto}»: ${x.esito}. ${x.decisione}${x.motivo ? ` (${x.motivo})` : ''}`] : [];
+  }).join('\n')}` : '';
   const contributionsText = list => list.length ? list.map(c => [
     `${nameOf(c.member)} (${members.get(c.member)?.role || ''}):`,
     `- Attività: ${c.attivita.map(a => `${a.titolo} (${a.ore} ore)`).join('; ')}`,
     `- Rischi: ${c.rischi.length ? c.rischi.join('; ') : 'nessuno'}`,
     `- Domande per il cliente: ${c.domande.length ? c.domande.join('; ') : 'nessuna'}`,
+    ...(c.obiezioni || []).map(o => `- Obiezione a ${objectionText(o)}`),
   ].join('\n')).join('\n\n') : 'Nessun intervento finora: sei il primo a parlare.';
   const phaseText = (f, i) => `${i + 1}. ${f.titolo} (responsabile: ${nameOf(f.responsabile)}, ${f.ore} ore)\n   Attività: ${f.attivita || '-'}\n   Consegna: ${f.consegna || '-'}`;
   const procedureText = p => `${p.fasi.map(phaseText).join('\n')}\nOre totali: ${hoursOf(p.fasi)}\nDurata complessiva: ${p.tempi || 'da definire'}`;
@@ -281,7 +328,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     try {
       q.status.run('running', null, now(), id);
       advance(id, 'meeting'); changed(id);
-      const row = session(id), richiesta = requestText(row), m = meetingOf(id);
+      const row = session(id), richiesta = requestOf(id, row), m = meetingOf(id);
       project = row.project;
       let { attendees, agenda } = m;
       if (!attendees.length) {
@@ -298,11 +345,32 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
         speaker = member;
         working(id, member, 'riunione.md', 'In riunione: propone attività, ore e rischi');
         const out = await llm.chat({ agentId: member, step: 'riunione', office: id, vars: { richiesta, listino: priceListText(), ordine_del_giorno: agendaText(agenda), interventi: contributionsText(contributions) }, json: true });
-        const c = { member, ...checkContribution(out.data) };
+        const c = { member, ...checkContribution(out.data, contributions.map(x => x.member)) };
         contributions.push(c);
         q.contributions.run(JSON.stringify(contributions), now(), id);
         finished(id, member, `Intervento fatto: ${c.attivita.length} attività`);
+        // The client sees these notes: they say that somebody objects, not what about.
+        for (const o of c.obiezioni) mailTo(id, member, o.a, 'Ho un’idea diversa su un punto');
         mailTo(id, member, attendees[i + 1] || 'paolo', 'Ho finito il mio intervento');
+        changed(id);
+      }
+
+      // Paolo decides once; with no objection and no question there is nothing to pay for.
+      step = 'decisioni'; speaker = 'paolo';
+      let decisions = m.decisions;
+      const objections = objectionsOf(contributions), proposed = contributions.flatMap(c => c.domande.map(d => `- ${d} (${nameOf(c.member)})`));
+      if (!decisions && (objections.length || proposed.length)) {
+        working(id, 'paolo', 'decisioni.md', 'Ascolta i colleghi e decide');
+        const out = await llm.chat({ agentId: 'paolo', step: 'decisioni', office: id, json: true, vars: { richiesta, interventi: contributionsText(contributions),
+          obiezioni: objections.map(o => `${o.n}. ${nameOf(o.da)} a ${objectionText(o)}`).join('\n') || 'Nessuna obiezione.', domande_squadra: proposed.join('\n') || 'Nessuna domanda.' } });
+        const x = checkDecisions(out.data, objections.length), t = now();
+        decisions = { decisioni: x.decisioni };
+        tx(() => {
+          q.decisions.run(JSON.stringify(decisions), t, id);
+          for (const question of x.domande) q.addTeamQuestion.run(id, question, t);
+        });
+        finished(id, 'paolo', 'Ha deciso come si procede');
+        for (const member of new Set(objections.map(o => o.da))) mailTo(id, 'paolo', member, 'Ho deciso sul punto che hai sollevato');
         changed(id);
       }
 
@@ -310,8 +378,9 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       let procedure = m.procedure;
       if (!procedure) {
         working(id, 'paolo', 'procedura.md', 'Scrive la procedura di lavoro');
-        const out = await llm.chat({ agentId: 'paolo', step: 'procedura', office: id, vars: { richiesta, listino: priceListText(), interventi: contributionsText(contributions) }, json: true });
-        procedure = checkProcedure(out.data, members);
+        const letto = now();                                       // answers of the client from here on are not in this procedure
+        const out = await llm.chat({ agentId: 'paolo', step: 'procedura', office: id, vars: { richiesta: requestOf(id, row), listino: priceListText(), interventi: contributionsText(contributions) + decisionsText(contributions, decisions) }, json: true });
+        procedure = { ...checkProcedure(out.data, members), letto };
         q.procedure.run(JSON.stringify(procedure), now(), id);
         finished(id, 'paolo', `Procedura pronta: ${procedure.fasi.length} fasi`);
         mailTo(id, 'paolo', 'giulio', 'La procedura è pronta per il preventivo');
@@ -319,7 +388,8 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       }
 
       step = 'preventivo'; speaker = 'giulio';
-      if (!quotesOf(id).length) {
+      const before = quotesOf(id)[0];
+      if (!before || before.status === 'superseded') {               // superseded and alone at the top: redoQuote() asked for a new one
         // Without a price list Giulio would have to guess the prices: the run stops here until the admin writes one.
         const listino = settings.get('price_list').trim();
         if (!listino) bad('Manca il listino: scrivi il listino e le regole di prezzo nelle impostazioni, poi premi «Riprova».');
@@ -327,14 +397,17 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
         working(id, 'giulio', 'preventivo.pdf', 'Scrive il preventivo');
         const out = await llm.chat({ agentId: 'giulio', step: 'preventivo', office: id, vars: { richiesta, procedura: procedureText(procedure), listino, iva: vat }, json: true });
         const x = checkQuote(out.data, vat), t = now();
-        q.addQuote.run(id, 1, 'draft', JSON.stringify(x.voci), x.net_cents, x.vat_percent, x.vat_cents, x.total_cents, x.deposit_cents, x.tempi, x.note, t + QUOTE_VALID_MS, t, null);
+        q.addQuote.run(id, (before?.version || 0) + 1, 'draft', JSON.stringify(x.voci), x.net_cents, x.vat_percent, x.vat_cents, x.total_cents, x.deposit_cents, x.tempi, x.note, t + QUOTE_VALID_MS, t, null);
       }
       q.status.run('done', null, now(), id);
 
       const draft = quotesOf(id)[0];
       if (draft?.status === 'draft') {
-        if (settings.get('quote_auto_send')) await approveQuote(id);
-        else {
+        const questions = q.teamQuestions.all(id).filter(x => !x.sent_at), open = undecided(contributions, decisions).length;
+        if (settings.get('quote_auto_send')) {
+          for (const x of questions) q.sendTeamQuestion.run(x.question, now(), x.id, id);   // no mail of their own: the quote's mail follows
+          await approveQuote(id);
+        } else {
           advance(id, 'quote_draft');
           finished(id, 'giulio', 'Preventivo pronto: lo controlla l’amministratore');
           const hours = hoursCheck(procedure, draft);
@@ -342,6 +415,8 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
             `Giulio ha scritto il preventivo per «${project}» (ufficio ${id}).`, '',
             quoteText(draft), '',
             ...(hours?.differ ? [`Attenzione: la procedura prevede ${hours.procedura} ore, il preventivo ne conta ${hours.preventivo}.`, ''] : []),
+            ...(open ? [open === 1 ? 'Attenzione: Paolo non ha deciso su un’obiezione. La trovi nella scheda dell’ufficio.' : `Attenzione: Paolo non ha deciso su ${open} obiezioni. Le trovi nella scheda dell’ufficio.`, ''] : []),
+            ...(questions.length ? ['La squadra vorrebbe chiedere al cliente:', ...questions.map(x => `- ${x.question}`), 'Il cliente non le vede finché non le mandi tu. Con le sue risposte puoi far rifare il preventivo.', ''] : []),
             `Controllalo e approvalo dalla pagina di amministrazione: ${adminUrl}`,
           ]);
         }
@@ -357,6 +432,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       const text = stoppedByCap(err) ? why : clip({
         convocazione: `La riunione non è partita: ${why}`,
         riunione: `L’intervento di ${nameOf(speaker)} in riunione non è riuscito: ${why}`,
+        decisioni: `Paolo non è riuscito a decidere dopo la riunione: ${why}`,
         procedura: `Paolo non è riuscito a scrivere la procedura: ${why}`,
         preventivo: why.startsWith('Manca il listino') ? why : `Giulio non è riuscito a scrivere il preventivo: ${why}`,
       }[step], 2000);
@@ -377,7 +453,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     try {
       q.work.run('running', null, now(), id);
       changed(id);
-      const row = session(id), richiesta = requestText(row), { procedure } = meetingOf(id);
+      const row = session(id), richiesta = requestOf(id, row), { procedure } = meetingOf(id);
       project = row.project;
       if (!procedure) bad('manca la procedura della riunione');
       const done = new Set(q.documents.all(id).map(d => d.phase));
@@ -517,12 +593,84 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     const all = quotesOf(id), last = all[0];
     if (!last) throw new PipelineError(409, 'Non c’è ancora un preventivo: aspetta la riunione o premi «Riprova».');
     if (all.some(x => x.status === 'accepted')) throw new PipelineError(409, 'Il cliente ha già accettato il preventivo: non si può più cambiare.');
+    if (last.status === 'superseded') throw new PipelineError(409, 'La squadra sta rifacendo il preventivo: aspetta che finisca, o premi «Riprova» se si è fermata.');
     const x = edited(edits, last), t = now();
     tx(() => {
       q.supersede.run(id);
       q.addQuote.run(id, last.version + 1, 'sent', JSON.stringify(x.voci), x.net_cents, x.vat_percent, x.vat_cents, x.total_cents, x.deposit_cents, x.tempi, x.note, t + QUOTE_VALID_MS, t, t);
     });
     return quoteSent(id, quotesOf(id)[0], true);
+  }
+
+  // ---- The team's questions for the client ----
+
+  /** The admin sends the questions, corrected or with some taken out: { questions: [{ id, text }] }. -> the admin view. */
+  async function sendTeamQuestions(id, list) {
+    const row = session(id), waiting = q.teamQuestions.all(id).filter(x => !x.sent_at);
+    if (!waiting.length) throw new PipelineError(409, 'Non ci sono domande da mandare.');
+    if (!answersOpen(row)) throw new PipelineError(409, 'Il lavoro è finito: le domande non servono più.');
+    if (!Array.isArray(list) || !list.length || list.length > MAX_TEAM_QUESTIONS) bad('Lascia almeno una domanda.');
+    const seen = new Set(), picked = list.map(x => {
+      const text = typeof x?.text === 'string' ? x.text.replace(/\s+/g, ' ').trim() : '';
+      if (!waiting.some(w => w.id === x?.id) || seen.has(x.id)) throw new PipelineError(409, 'Le domande sono cambiate: riapri l’ufficio.');
+      seen.add(x.id);
+      if (!text) bad('Una domanda è vuota: scrivila o toglila.');
+      if (text.length > TEAM_QUESTION_CHARS) bad(`Una domanda è troppo lunga (massimo ${TEAM_QUESTION_CHARS} caratteri).`);
+      return { id: x.id, text };
+    });
+    const t = now();
+    tx(() => { for (const x of picked) q.sendTeamQuestion.run(x.text, t, x.id, id); q.dropTeamQuestions.run(id); });
+    // While a run is going on Paolo may be writing: then his robot goes on with that.
+    if (!runs.has(id)) emit(id, { hook_event_name: 'Notification', session_id: 'paolo', notification_type: 'idle_prompt', office_activity: 'Aspetta le tue risposte' });
+    changed(id);
+    await send(teamQuestionsMail({ to: row.email, name: row.client_name, project: row.project, questions: picked.map(x => x.text) }), 'mail con le domande della squadra');
+    return view(id);
+  }
+
+  /** While the work is not delivered, an answer can still help. */
+  const answersOpen = row => STAGES.indexOf(row.stage) < STAGES.indexOf('done');
+
+  /** The client's answers: [{ id, text }], one or more of the open questions; each is answered once. -> the client view. */
+  async function answerTeam(id, list) {
+    const row = session(id);
+    if (!answersOpen(row)) throw new PipelineError(409, 'Il lavoro è già consegnato. Per altro scrivici a info@inkarma.it.');
+    if (!Array.isArray(list) || !list.length || list.length > MAX_TEAM_QUESTIONS) bad('Scrivi almeno una risposta.');
+    const all = q.teamQuestions.all(id), picked = new Map();
+    for (const x of list) {
+      const asked = all.find(y => y.id === x?.id && y.sent_at), text = typeof x?.text === 'string' ? x.text.trim() : '';
+      if (!asked) throw new PipelineError(404, 'Questa domanda non c’è più: ricarica la pagina.');
+      if (asked.answer) throw new PipelineError(409, 'Hai già risposto a questa domanda. Se vuoi correggere, premi «Parla con una persona».');
+      if (!text) bad('Scrivi la tua risposta.');
+      if (text.length > ANSWER_CHARS) bad(`La risposta è troppo lunga (massimo ${ANSWER_CHARS} caratteri).`);
+      picked.set(x.id, { question: asked.question, text });
+    }
+    const t = now();
+    tx(() => { for (const [n, x] of picked) q.answerTeamQuestion.run(x.text, t, n, id); });
+    if (!runs.has(id)) finished(id, 'paolo', 'Ha ricevuto le tue risposte');
+    changed(id);
+    const draft = quotesOf(id)[0]?.status === 'draft';
+    await notice(`il cliente ha risposto alla squadra su «${row.project}»`, [
+      `Risposte per «${row.project}» (ufficio ${id}):`, '', ...[...picked.values()].flatMap(x => [x.question, `Risposta: ${x.text}`, '']),
+      draft ? `Il preventivo è ancora in bozza. Se le risposte cambiano il lavoro, premi «Rifai il preventivo con le risposte»: ${adminUrl}`
+        : `Gli esperti le leggono da ora in poi. Se cambiano il preventivo già inviato, manda una nuova versione: ${adminUrl}`,
+    ]);
+    return publicView(id);
+  }
+
+  /** The client answered after Paolo read the request: the draft quote does not know it yet. */
+  const answersNew = (id, m, draft) => draft?.status === 'draft' && q.teamQuestions.all(id).some(x => x.answered_at >= (m?.procedure?.letto ?? draft.created_at));
+
+  /** The draft quote was written before the client's answers: Paolo and Giulio write procedure and quote again. It costs two answers of the model. */
+  function redoQuote(id) {
+    session(id);
+    if (runs.has(id)) throw new PipelineError(409, 'La squadra sta già lavorando a questo ufficio: aspetta che finisca.');
+    if (agentsPaused()) throw new PipelineError(409, 'Gli agenti sono fermi: premi «Riaccendi» in alto, poi riprova.');
+    const draft = quotesOf(id)[0];
+    if (draft?.status !== 'draft') throw new PipelineError(409, 'Si può rifare solo un preventivo in bozza.');
+    if (!answersNew(id, meetingOf(id), draft)) throw new PipelineError(409, 'Non ci sono risposte nuove del cliente: il preventivo resterebbe uguale.');
+    const t = now();
+    tx(() => { q.supersede.run(id); q.procedure.run(null, t, id); q.status.run('pending', null, t, id); });
+    return launch(id, meeting);
   }
 
   /** Document n of the office while it is still a draft; throws when it does not exist or is already approved. */
@@ -583,7 +731,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       let answer = '', wants = false, toPerson = false;
       try {
         const { procedure } = meetingOf(id) || {};
-        const out = await llm.chat({ agentId: 'giulio', step: 'risposta', office: id, json: true, vars: { richiesta: requestText(row), procedura: procedure ? procedureText(procedure) : 'non disponibile',
+        const out = await llm.chat({ agentId: 'giulio', step: 'risposta', office: id, json: true, vars: { richiesta: requestOf(id, row), procedura: procedure ? procedureText(procedure) : 'non disponibile',
           preventivo: quoteText(live), domande_precedenti: questionsText(before), domanda: text } });
         answer = long(out.data.risposta, 3000);
         wants = out.data.chiede_modifiche === true || out.data.chiede_modifiche === 'true';
@@ -647,6 +795,11 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
   // ---- What the admin and the client read ----
 
   const contributionOut = c => ({ member: who(c.member), attivita: c.attivita, rischi: c.rischi, domande: c.domande });
+  /** Every objection with Paolo's decision; `decisione` is null while he has not decided, or when he left it out. */
+  const objectionsOut = m => objectionsOf(m.contributions).map(({ da, a, ...o }) => {
+    const x = m.decisions?.decisioni.find(y => y.n === o.n);
+    return { ...o, da: who(da), a: who(a), decisione: x ? { esito: x.esito, testo: x.decisione, motivo: x.motivo, per_cliente: x.per_cliente } : null };
+  });
   const quoteOut = x => ({ id: x.id, version: x.version, status: x.status, voci: x.voci, net_cents: x.net_cents, vat_percent: x.vat_percent, vat_cents: x.vat_cents,
     total_cents: x.total_cents, deposit_cents: x.deposit_cents, tempi: x.tempi || '', note: x.note || '', valid_until: x.valid_until, created_at: x.created_at, sent_at: x.sent_at });
   // The number of a document is its phase, from 1: it stays the same in whatever order the documents are approved.
@@ -662,10 +815,11 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     return {
       session: { id: row.id, created_at: row.created_at, client_name: row.client_name, company: row.company, email: row.email, project: row.project, stage: row.stage, brief: row.brief, set_aside_at: row.set_aside_at },
       meeting: m && { status: m.status, error: m.error, attendees: m.attendees.map(a => ({ ...who(a), role: members.get(a)?.role || '' })), agenda: m.agenda,
-        contributions: m.contributions.map(contributionOut),
+        contributions: m.contributions.map(contributionOut), objections: objectionsOut(m), decided: !!m.decisions || !!m.procedure,
         procedure: m.procedure && { fasi: m.procedure.fasi.map(f => ({ ...f, responsabile: who(f.responsabile) })), tempi: m.procedure.tempi } },
       quotes: quotesOf(id).map(quoteOut),
       hours: hoursCheck(m?.procedure, quotesOf(id)[0]),
+      teamQuestions: q.teamQuestions.all(id), answersNew: answersNew(id, m, quotesOf(id)[0]),
       cost: usage ? usage.ofOffice(id) : null,
       budget: budget ? budget.of(id) : null,
       agents_paused: agentsPaused(),
@@ -692,6 +846,10 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       quote: live && { version: live.version, status: live.status, voci: live.voci.map(v => ({ descrizione: v.descrizione, importo_cents: v.importo_cents })),
         net_cents: live.net_cents, vat_percent: live.vat_percent, vat_cents: live.vat_cents, total_cents: live.total_cents, deposit_cents: live.deposit_cents,
         balance_cents: live.total_cents - live.deposit_cents, tempi: live.tempi || '', note: live.note || '', valid_until: live.valid_until, expired },
+      // What Paolo decided, in the words for the client: only with a quote, so a person has read it first.
+      decisions: live && m?.decisions ? m.decisions.decisioni.map(x => x.per_cliente).filter(Boolean) : [],
+      teamQuestions: q.teamQuestions.all(id).filter(x => x.sent_at).map(x => ({ id: x.id, question: x.question, answer: x.answer })),
+      canAnswer: answersOpen(row),
       questions: q.questions.all(id).map(x => ({ question: x.question, answer: x.answer, at: x.created_at })),
       questionsLeft: live ? Math.max(0, MAX_QUESTIONS - q.questionsOf.all(live.id).length) : 0,
       documents: documents.filter(d => d.status === 'approved').map(publicDocumentOut),
@@ -715,5 +873,5 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     return d?.status === 'approved' ? { ...publicDocumentOut(d), body: d.body } : null;
   }
 
-  return { start, retry, resume, resumeAfterPause, approveQuote, reviseQuote, saveDocument, approveDocument, ask, changeHandled, depositPaid, view, publicView, document, publicDocument, changed, running: id => runs.get(id) || null, busy: id => runs.has(id) || asking.has(id) };
+  return { start, retry, resume, resumeAfterPause, approveQuote, reviseQuote, redoQuote, sendTeamQuestions, answerTeam, saveDocument, approveDocument, ask, changeHandled, depositPaid, view, publicView, document, publicDocument, changed, running: id => runs.get(id) || null, busy: id => runs.has(id) || asking.has(id) };
 }

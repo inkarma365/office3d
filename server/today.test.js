@@ -127,6 +127,18 @@ test('a change is closed with «Fatto» and keeps its place while the client ask
   await done(id, b, { done: false }); assert.equal((await o.read()).waiting.length, 1);
 });
 
+test('the answers of the client wait until the quote takes them in: written again, approved or replaced', async t => {
+  const o = await setup(t), draft = o.office('Bozza', 'quote_draft'), sent = o.office('Inviato', 'quote');
+  const ask = (id, answered, at = NOW - 3 * DAY) => o.raw.prepare("INSERT INTO client_questions (session_id, question, answer, created_at, sent_at, answered_at) VALUES (?, 'Foto?', ?, ?, ?, ?)").run(id, answered ? 'Sì' : null, at, answered ? at : null, answered);
+  o.meeting(draft); o.quote(draft, 'draft', { at: NOW - 2 * DAY }); ask(draft, null); ask(draft, NOW - DAY);
+  o.meeting(sent); const q = o.quote(sent, 'sent', { at: NOW - 2 * DAY }); ask(sent, NOW - DAY + 1); ask(sent, NOW - DAY + 2); ask(sent, NOW - 3 * DAY);
+  const rows = async () => (await o.read()).waiting.map(x => [x.kind, x.office.project, x.questions ?? x.n]);
+  assert.deepEqual(await rows(), [['quote', 'Bozza', 1], ['answers', 'Bozza', 1], ['answers', 'Inviato', 2]], 'an answer older than the quote is already in it');
+  o.raw.prepare('UPDATE meetings SET procedure = ? WHERE session_id = ?').run(JSON.stringify({ fasi: [], letto: NOW }), draft);     // written again after the answer
+  o.raw.prepare("UPDATE quotes SET status = 'superseded' WHERE id = ?").run(q); o.quote(sent, 'sent', { version: 2, at: NOW });
+  assert.deepEqual(await rows(), [['quote', 'Bozza', 1]]);
+});
+
 test('an office put aside leaves the page until something new happens; a quote that expired is listed', async t => {
   const o = await setup(t), a = o.office('Abbandonato', 'quote'), b = o.office('Fermo', 'meeting');
   o.quote(a, 'sent', { until: NOW - 1 }); o.meeting(b, { status: 'waiting' });

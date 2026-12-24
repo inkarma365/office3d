@@ -131,6 +131,16 @@ export function balanceMail({ to, name, project, amountCents }) {
   ] });
 }
 
+/** The team has some questions: the client answers them in their office. The questions are in the mail too. */
+export function teamQuestionsMail({ to, name, project, questions }) {
+  const one = questions.length === 1;
+  return simpleMail({ to, name, subject: `${one ? 'Una domanda' : `${questions.length} domande`} per "${project}"`, lines: [
+    `la squadra ha studiato la tua richiesta per "${project}". ${one ? 'C’è una cosa che vogliamo chiederti' : 'Ci sono alcune cose che vogliamo chiederti'}, così il preventivo è più preciso:`,
+    ...questions.map(q => `- ${q}`),
+    'Apri il tuo ufficio e rispondi dalla scheda Progetto. Bastano poche parole, e se non lo sai va bene scriverlo.',
+  ] });
+}
+
 /** A notice for the admin: a subject and plain lines (each line is escaped in the html part). */
 export function adminMail({ to, subject, lines }) {
   const text = lines.join('\n');

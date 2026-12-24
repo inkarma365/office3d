@@ -3991,7 +3991,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "inBreve": "Ogni esperto dice la sua, a turno, sulla richiesta del cliente.",
           "dettagli": [
             "Ognuno propone le attività con le ore, segnala i rischi e le domande per il cliente.",
-            "Chi parla dopo legge quello che hanno detto gli altri.",
+            "Chi parla dopo legge quello che hanno detto gli altri e, se non è d’accordo, fa un’obiezione: che cosa non va, perché e che cosa propone.",
             "Gli esperti leggono la richiesta (progetto, servizi, descrizione, obiettivi, tempi e budget), ma mai il nome né l’email del cliente.",
             "Nell’ufficio i robot si mettono al lavoro e si scrivono biglietti, così il cliente vede la riunione.",
             "Il cliente trova nella scheda Progetto chi partecipa e di cosa si parla.",
@@ -4007,6 +4007,55 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "etichette": [
             "riunione",
             "esperti"
+          ]
+        },
+        {
+          "id": "pl-decisioni",
+          "titolo": "Le obiezioni e le decisioni",
+          "inBreve": "Quando gli esperti non sono d’accordo, Paolo decide e spiega perché.",
+          "dettagli": [
+            "Ogni esperto può fare al massimo due obiezioni, a un collega che ha già parlato.",
+            "Alla fine Paolo decide su ognuna: accolta, respinta o una via di mezzo. La procedura di lavoro rispetta le sue decisioni.",
+            "L’amministratore legge tutto: chi ha obiettato, perché e che cosa ha deciso Paolo. Se un’obiezione resta senza decisione, compare un avviso.",
+            "Il cliente legge solo una frase semplice per ogni scelta, in «Che cosa abbiamo scelto», e solo quando il preventivo è inviato. Le ore, i costi e le discussioni interne non li vede.",
+            "Se nessuno obietta e nessuno ha domande, questo passo non c’è e non costa niente."
+          ],
+          "dove": "Pagina di amministrazione → Uffici → La riunione",
+          "per": [
+            "cliente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "riunione",
+            "decisioni",
+            "paolo"
+          ]
+        },
+        {
+          "id": "pl-domande-squadra",
+          "titolo": "La squadra chiede al cliente",
+          "inBreve": "Dopo la riunione la squadra può fare fino a tre domande al cliente, e il preventivo tiene conto delle risposte.",
+          "dettagli": [
+            "Paolo sceglie le domande che contano davvero. L’amministratore le corregge o le toglie, poi le manda: prima di allora il cliente non le vede.",
+            "Il cliente riceve una email e risponde dalla scheda Progetto, in «La squadra ti chiede». Può rispondere anche solo ad alcune.",
+            "L’amministratore riceve le risposte per email e le trova in «Oggi».",
+            "Se il preventivo è ancora in bozza, «Rifai il preventivo con le risposte» fa riscrivere la procedura e il preventivo (usa il modello, quindi ha un costo).",
+            "Anche i documenti scritti dopo l’acconto tengono conto delle risposte.",
+            "Con l’invio automatico dei preventivi acceso, le domande arrivano al cliente insieme al preventivo, senza che una persona le legga prima."
+          ],
+          "dove": "Ufficio del cliente → scheda «Progetto»; pagina di amministrazione → Uffici",
+          "per": [
+            "cliente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "domande",
+            "riunione",
+            "preventivo"
           ]
         },
         {
@@ -4192,8 +4241,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "Le email del percorso",
           "inBreve": "Il cliente e l’amministratore ricevono una email a ogni passo importante.",
           "dettagli": [
-            "Al cliente: il link al suo ufficio, il preventivo (e le nuove versioni), la conferma dell’acconto, l’avviso di consegna con l’invito al saldo e il grazie per il saldo.",
-            "All’amministratore: il preventivo da approvare, una riunione o un lavoro che si è fermato, una richiesta di modifiche, l’acconto con i compiti per gli agenti esterni, il saldo ricevuto e chi chiede di parlare con una persona.",
+            "Al cliente: il link al suo ufficio, il preventivo (e le nuove versioni), le domande della squadra, la conferma dell’acconto, l’avviso di consegna con l’invito al saldo e il grazie per il saldo.",
+            "All’amministratore: il preventivo da approvare, una riunione o un lavoro che si è fermato, una richiesta di modifiche, le risposte del cliente alla squadra, l’acconto con i compiti per gli agenti esterni, il saldo ricevuto e chi chiede di parlare con una persona.",
             "Alcuni avvisi segnalano anche un pagamento da controllare: importo diverso, doppio o su un preventivo sostituito.",
             "Le email dopo la prima rimandano al link personale già ricevuto: il server non lo conserva.",
             "Senza posta configurata le email non partono; il cliente vede tutto nel suo ufficio."
@@ -4689,7 +4738,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "Admin: la giornata in una pagina",
           "inBreve": "La pagina di amministrazione si apre su «Oggi»: che cosa aspetta te, che cosa è fermo, i soldi, il costo dell’AI e gli agenti.",
           "dettagli": [
-            "«Aspetta te» elenca le richieste di parlare con una persona, i preventivi e i documenti da approvare, le modifiche chieste dai clienti e le riunioni che aspettano il via. In alto c’è chi aspetta da più tempo.",
+            "«Aspetta te» elenca le richieste di parlare con una persona, i preventivi e i documenti da approvare, le modifiche chieste dai clienti, le loro risposte alla squadra e le riunioni che aspettano il via. In alto c’è chi aspetta da più tempo.",
             "Ci trovi anche i preventivi scaduti, gli acconti pagati senza che il lavoro sia partito (con il pulsante «Avvia il lavoro» nell’ufficio) e i lavori pronti da consegnare.",
             "«Metti da parte», nell’ufficio, toglie da «Oggi» quello che aspetta adesso. Se succede qualcosa di nuovo, l’ufficio torna da solo.",
             "«Fermo» dice quale riunione o quale lavoro si è fermato, e perché.",
@@ -4714,7 +4763,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "Admin: gli uffici dei clienti",
           "inBreve": "L’elenco degli uffici, con la fase di ciascuno e tutto quello che serve per seguirli.",
           "dettagli": [
-            "Per ogni ufficio: richiesta, riunione, procedura, preventivo con le versioni, domande del cliente, pagamenti e documenti.",
+            "Per ogni ufficio: richiesta, riunione con le obiezioni e le decisioni, domande della squadra, procedura, preventivo con le versioni, domande del cliente, pagamenti e documenti.",
             "Il preventivo si corregge voce per voce; con «Approva e invia» o «Manda la nuova versione» arriva al cliente. Se le ore del preventivo non tornano con quelle della procedura, compare un avviso.",
             "«Riprova» fa ripartire la riunione o il lavoro fermi (usa il modello, quindi ha un costo); «Avvia la riunione» serve per gli uffici creati a mano.",
             "Si vede quanto è costato il modello per quell’ufficio, dalla riunione ai documenti.",
@@ -4738,7 +4787,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "inBreve": "Per Nina e per gli otto esperti, l’amministratore sceglie il modello di intelligenza artificiale e i testi.",
           "dettagli": [
             "Il modello si sceglie da un elenco con ricerca, o si scrive a mano.",
-            "Si cambiano il testo che dice all’agente chi è e quelli di ogni suo passo: ad esempio, la convocazione, l’intervento in riunione, il preventivo, il documento di lavoro. Il primo messaggio di Nina è un testo fisso, che si può cambiare.",
+            "Si cambiano il testo che dice all’agente chi è e quelli di ogni suo passo: ad esempio, la convocazione, l’intervento in riunione, le decisioni di Paolo, il preventivo, il documento di lavoro. Il primo messaggio di Nina è un testo fisso, che si può cambiare.",
             "Si regolano anche la temperatura (la fantasia delle risposte) e la lunghezza massima.",
             "Ogni passo mostra i segnaposto che si possono usare, con un clic per inserirli.",
             "«Ripristina i valori di base» annulla le modifiche; quello che non si cambia resta com’è.",
@@ -4878,6 +4927,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "dettagli": [
             "In alto dice la fase: richiesta ricevuta, la squadra è in riunione, preventivo in preparazione, preventivo pronto, preventivo accettato, acconto ricevuto, lavori in corso, in revisione, consegnato, saldo ricevuto.",
             "Mostra richiesta, obiettivi e tempi, con i servizi richiesti.",
+            "Se la squadra ha delle domande, sono le prime della scheda.",
             "Poi la riunione, il preventivo con le domande, i documenti e i pulsanti per pagare.",
             "Si aggiorna da sola quando succede qualcosa.",
             "In fondo c’è il pulsante «Parla con una persona»."
@@ -5459,6 +5509,19 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     }
   ],
   "novita": [
+    {
+      "data": "2026-12-24",
+      "titolo": "Una squadra che discute, decide e chiede",
+      "testo": "In riunione gli esperti possono non essere d’accordo: Paolo decide e spiega perché. La squadra può fare fino a tre domande al cliente, dopo il sì di una persona, e il preventivo si può rifare con le risposte.",
+      "voci": [
+        "pl-decisioni",
+        "pl-domande-squadra",
+        "pl-riunione",
+        "st-scheda-progetto",
+        "st-admin-uffici",
+        "st-admin-oggi"
+      ]
+    },
     {
       "data": "2026-12-24",
       "titolo": "La giornata in una pagina",

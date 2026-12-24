@@ -207,12 +207,13 @@ const pjData = (extra = {}) => ({ stage: 'quote', meeting: null, quote: pjQuote(
 // Answers the project routes of one office with `s` (change s.project, s.ask, s.pay, s.docs between steps) and returns the calls it saw.
 async function pjRoutes(page, id, s) {
   const calls = [], json = (route, status, body) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
-  await page.route(new RegExp(`/api/s/${id}/(project|quote/questions|pay|documents/\\d+)$`), async route => {
+  await page.route(new RegExp(`/api/s/${id}/(project|quote/questions|answers|pay|documents/\\d+)$`), async route => {
     const req = route.request(), url = new URL(req.url()), what = url.pathname.split(`/s/${id}/`)[1], body = req.postData() ? JSON.parse(req.postData()) : null;
     calls.push({ what, body });
     if (what === 'project') return json(route, 200, s.project);
     if (what === 'pay') return json(route, ...s.pay(body));
     if (what === 'quote/questions') return json(route, ...(await s.ask(body)));
+    if (what === 'answers') return json(route, ...s.answer(body));
     return json(route, ...s.doc(what.split('/')[1]));
   });
   return calls;
@@ -237,6 +238,39 @@ test('the project tab: Italian stage names, the meeting with its team, agenda an
   await expect(page.locator('#o3d-project .o3d-phases li')).toContainText(['Tu ricevi: Le schermate']);
   expect(await page.evaluate(() => Object.values(O3D_STAGES))).toEqual(['Richiesta ricevuta', 'La squadra è in riunione', 'Preventivo in preparazione', 'Preventivo pronto',
     'Preventivo accettato', 'Acconto ricevuto', 'Lavori in corso', 'In revisione', 'Consegnato', 'Saldo ricevuto · grazie!']);
+});
+
+test('the team asks: the client answers some questions, what was typed survives a reload of the data, and the choices are listed', async ({ page, office }) => {
+  const o = await office.newOffice('Sito Viola'), id = o.url.match(/\/s\/([\w-]+)/)[1], evil = '<img src=x onerror="window.__pwned=1">';
+  const ask = (n, question, answer = null) => ({ id: n, question, answer });
+  const s = { project: pjData({ stage: 'quote_draft', quote: null, canAnswer: true, teamQuestions: [ask(1, 'Hai già le foto?'), ask(2, 'Vuoi vendere online? ' + evil)] }), answer: () => [500, null] };
+  const calls = await pjRoutes(page, id, s);
+  await page.goto(o.url);
+  const form = page.locator('#o3d-answers'), send = form.getByRole('button', { name: 'Manda le risposte' });
+  await expect(form.locator('textarea')).toHaveCount(2, PJ_WAIT);
+  await send.click();
+  await expect(form.getByRole('alert')).toHaveText('Scrivi almeno una risposta.');
+  await form.getByLabel('Hai già le foto?').fill('Sì, trenta');
+  s.project = { ...s.project, meeting: { status: 'done', attendees: [], agenda: [], procedure: null } };
+  await pjReload(page);
+  await expect(page.locator('#o3d-project')).toContainText('Riunione');
+  await expect(form.getByLabel('Hai già le foto?')).toHaveValue('Sì, trenta');
+  await expect(form.getByLabel('Hai già le foto?')).toBeFocused();
+  await send.click();
+  await expect(form.getByRole('alert')).toContainText('Non sono riuscito a mandare le risposte');
+  await expect(form.getByLabel('Hai già le foto?')).toHaveValue('Sì, trenta');
+  s.answer = () => [200, s.project = { ...s.project, teamQuestions: [ask(1, 'Hai già le foto?', 'Sì, trenta'), s.project.teamQuestions[1]] }];
+  await send.click();
+  await expect(page.locator('#o3d-project .o3d-qa')).toContainText('Tu: Sì, trenta');
+  await expect(form.locator('textarea')).toHaveCount(1);
+  expect(calls.filter(c => c.what === 'answers').map(c => c.body)).toEqual(Array(2).fill({ answers: [{ id: 1, text: 'Sì, trenta' }] }));
+  // With the quote come the choices of the team, as text.
+  s.project = pjData({ canAnswer: true, teamQuestions: [], decisions: ['Una pagina sola: più facile da aggiornare. ' + evil], meeting: s.project.meeting });
+  await pjReload(page);
+  await expect(page.locator('#o3d-project')).toContainText('Che cosa abbiamo scelto');
+  await expect(page.locator('#o3d-project .o3d-list')).toContainText('Una pagina sola');
+  await expect(form).toHaveCount(0);
+  expect(await page.evaluate(() => window.__pwned)).toBeUndefined();
 });
 
 test('the quote shows amounts in euro and pays the deposit; without Stripe it says we will write', async ({ page, office }) => {

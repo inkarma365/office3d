@@ -5,7 +5,7 @@
 const O3D_CITY = Object.hasOwn(CITIES, 'milan') ? 'milan' : 'generic';
 const o3d = { team: null, brief: null, chatId: null, busy: false, done: false, muted: false, lobbySeq: 0,
   // The client's project (see /api/s/<id>/project) and the small states of its page.
-  pj: { init: false, data: null, raw: '', last: 0, timer: 0, loading: false, again: false, q: { text: '', busy: false, error: '', asked: '' }, pay: { busy: '', error: '' } } };
+  pj: { init: false, data: null, raw: '', last: 0, timer: 0, loading: false, again: false, q: { text: '', busy: false, error: '', asked: '' }, a: { text: {}, busy: false, error: '' }, pay: { busy: '', error: '' } } };
 const O3D_STAGES = { brief: 'Richiesta ricevuta', meeting: 'La squadra è in riunione', quote_draft: 'Preventivo in preparazione', quote: 'Preventivo pronto',
   accepted: 'Preventivo accettato', paid: 'Acconto ricevuto', working: 'Lavori in corso', review: 'In revisione', done: 'Consegnato', settled: 'Saldo ricevuto · grazie!' };
 
@@ -249,6 +249,21 @@ async function o3dAsk(text) {
   } else q.error = o3dFail(res, 'Non sono riuscito a mandare la domanda. Riprova tra poco.');
   o3dProjectRender();
 }
+// The answers to the team's questions: the ones the client wrote; the others stay open.
+async function o3dAnswer() {
+  const a = o3d.pj.a, d = o3d.pj.data; if (a.busy || !d) return;
+  const answers = (d.teamQuestions || []).filter(x => !x.answer && (a.text[x.id] || '').trim()).map(x => ({ id: x.id, text: a.text[x.id].trim() }));
+  if (!answers.length) { a.error = 'Scrivi almeno una risposta.'; return o3dProjectRender(); }
+  a.busy = true; a.error = ''; o3dProjectRender();
+  const res = await o3dPost('answers', { answers });
+  a.busy = false;
+  if (res.status === 200 && res.body && res.body.stage) {
+    for (const x of answers) delete a.text[x.id];
+    o3dProjectApply({ raw: JSON.stringify(res.body), data: res.body });
+    toast({ title: 'Grazie! La squadra ha le tue risposte' });
+  } else a.error = o3dFail(res, 'Non sono riuscito a mandare le risposte. Riprova tra poco.');
+  o3dProjectRender();
+}
 async function o3dPay(kind) {
   const p = o3d.pj.pay; if (p.busy) return;
   p.busy = kind; p.error = ''; o3dProjectRender();
@@ -258,8 +273,20 @@ async function o3dPay(kind) {
 }
 
 /* ---------- the project: page ---------- */
-function o3dMeetingHtml(m) {
+// What the team asks the client: first in the tab, because it waits for them.
+function o3dTeamHtml(d) {
+  const all = d.teamQuestions || [], a = o3d.pj.a; if (!all.length) return '';
+  const open = d.canAnswer === false ? [] : all.filter(x => !x.answer), done = all.filter(x => x.answer);
+  const form = open.length ? `<form class="o3d-ask" id="o3d-answers" novalidate><p class="o3d-calm">Bastano poche parole. Se non lo sai, scrivilo: va bene lo stesso.</p>
+    ${open.map(x => `<label class="o3d-sub" for="o3d-answer-${o3dEsc(x.id)}">${o3dEsc(x.question)}</label><textarea id="o3d-answer-${o3dEsc(x.id)}" data-answer="${o3dEsc(x.id)}" rows="2" maxlength="1000"${a.busy ? ' disabled' : ''}></textarea>`).join('')}
+    ${a.error ? `<p class="o3d-err" role="alert">${o3dEsc(a.error)}</p>` : ''}
+    <div class="o3d-ask-row"><span></span><button type="submit" class="btn sm primary"${a.busy ? ' disabled' : ''}>${a.busy ? 'Invio…' : 'Manda le risposte'}</button></div></form>` : '';
+  const said = done.map(x => `<li><p class="o3d-q">${o3dEsc(x.question)}</p><p class="o3d-a"><b>Tu:</b> ${o3dEsc(x.answer)}</p></li>`).join('');
+  return form || said ? `<section class="o3d-block"><h3 class="o3d-sec">La squadra ti chiede</h3>${form}${said ? `<ul class="o3d-qa">${said}</ul>` : ''}</section>` : '';
+}
+function o3dMeetingHtml(m, decisions) {
   if (!m) return '';
+  const decided = o3dLines(decisions).map(x => `<li>${o3dEsc(x)}</li>`).join('');
   const names = (m.attendees || []).map(a => `<li><b>${o3dEsc(a.name)}</b><span>${o3dEsc(a.role)}</span></li>`).join('');
   const agenda = o3dLines(m.agenda).map(x => `<li>${o3dEsc(x)}</li>`).join('');
   const pr = m.procedure && Array.isArray(m.procedure.fasi) ? m.procedure : null;
@@ -272,6 +299,7 @@ function o3dMeetingHtml(m) {
     ${m.status === 'running' ? '<p class="o3d-calm">La squadra è in riunione: sta preparando il tuo preventivo. Non devi fare nulla.</p>' : m.status === 'pending' ? `<p class="o3d-calm">${names ? 'La riunione è cominciata e non è ancora finita. Ti scriviamo quando il preventivo è pronto: non devi fare nulla.' : 'La riunione sta per cominciare.'}</p>` : ''}
     ${names ? `<p class="o3d-sub">Chi partecipa</p><ul class="o3d-people">${names}</ul>` : ''}
     ${agenda ? `<p class="o3d-sub">Di cosa si parla</p><ul class="o3d-list">${agenda}</ul>` : ''}
+    ${decided ? `<p class="o3d-sub">Che cosa abbiamo scelto</p><ul class="o3d-list">${decided}</ul>` : ''}
     ${fasi ? `<p class="o3d-sub">Come lavoreremo</p><ol class="o3d-phases">${fasi}</ol>${pr.tempi ? `<p class="o3d-calm">Tempi: ${o3dEsc(o3dTxt(pr.tempi))}</p>` : ''}` : ''}</section>`;
 }
 function o3dQuoteHtml(d) {
@@ -316,11 +344,14 @@ function o3dRestHtml(d) {
 // Built only when the data or a local state changes. The question being typed survives it.
 function o3dProjectRender() {
   const pj = o3d.pj, el = $('#o3d-project .o3d-pj'), d = pj.data; if (!el) return;
-  const old = el.querySelector('.o3d-ask textarea'), had = old && document.activeElement === old;
+  const old = el.querySelector('#o3d-qtext'), had = document.activeElement && el.contains(document.activeElement) ? document.activeElement.id : '';
   if (old && !old.disabled) pj.q.text = old.value;
-  el.innerHTML = d ? o3dMeetingHtml(d.meeting) + o3dQuoteHtml(d) + o3dRestHtml(d) : '';
-  const ta = el.querySelector('.o3d-ask textarea');
-  if (ta) { ta.value = pj.q.text; if (had && !ta.disabled) ta.focus(); }
+  el.innerHTML = d ? o3dTeamHtml(d) + o3dMeetingHtml(d.meeting, d.decisions) + o3dQuoteHtml(d) + o3dRestHtml(d) : '';
+  const ta = el.querySelector('#o3d-qtext');
+  if (ta) ta.value = pj.q.text;
+  for (const x of el.querySelectorAll('[data-answer]')) x.value = pj.a.text[x.dataset.answer] || '';
+  const again = had && document.getElementById(had);
+  if (again && !again.disabled) again.focus({ preventScroll: true });
 }
 function o3dProjectInit(pane) {
   o3d.pj.init = true;
@@ -328,8 +359,9 @@ function o3dProjectInit(pane) {
     const pay = e.target.closest('[data-pay]'), doc = e.target.closest('[data-doc]');
     if (pay) o3dPay(pay.dataset.pay); else if (doc) o3dDocOpen(doc.dataset.doc);
   });
-  pane.addEventListener('submit', e => { e.preventDefault(); const ta = e.target.querySelector('textarea'); if (ta) o3dAsk(ta.value); });
-  pane.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && e.target.matches('.o3d-ask textarea')) { e.preventDefault(); e.target.form.requestSubmit(); } });
+  pane.addEventListener('input', e => { const n = e.target.dataset.answer; if (n) o3d.pj.a.text[n] = e.target.value; });
+  pane.addEventListener('submit', e => { e.preventDefault(); if (e.target.id === 'o3d-answers') return o3dAnswer(); const ta = e.target.querySelector('textarea'); if (ta) o3dAsk(ta.value); });
+  pane.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey && e.target.matches('#o3d-qtext')) { e.preventDefault(); e.target.form.requestSubmit(); } });
   addEventListener('pageshow', e => { if (e.persisted && o3d.pj.pay.busy) { o3d.pj.pay.busy = ''; o3dProjectRender(); } });   // back from the payment page
   o3dReturnFromStripe();
 }

@@ -94,6 +94,14 @@ test('from version 4: the documents the client could already read are approved, 
   db.close();
 });
 
+test('a question for the client is answered only after it was sent, and the answer has its time', () => {
+  const { raw } = openDb(':memory:');
+  raw.exec("INSERT INTO sessions (id, created_at, updated_at, project, brief, viewer_hash, orch_hash) VALUES ('sessione-di-prova-0001', 1, 2, 'Sito', '{}', 'vh', 'oh')");
+  const add = (answer, sent, answered) => raw.prepare("INSERT INTO client_questions (session_id, question, answer, created_at, sent_at, answered_at) VALUES ('sessione-di-prova-0001', 'Foto?', ?, 1, ?, ?)").run(answer, sent, answered);
+  add(null, null, null); add('Sì', 2, 3);
+  for (const x of [['Sì', null, 3], ['Sì', 2, null], [null, 2, 3], ['', 2, 3]]) assert.throws(() => add(...x), /CHECK/);
+});
+
 test('a database newer than this server is refused, and a failed step leaves the old version', () => {
   const db = new DatabaseSync(':memory:');
   db.exec('PRAGMA user_version = 99');

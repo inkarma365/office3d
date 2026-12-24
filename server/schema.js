@@ -441,7 +441,26 @@ const STEP_7 = `
   ALTER TABLE sessions ADD COLUMN set_aside_at INTEGER;
 `;
 
-const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7)];
+// Step 8: the meeting decides. `decisions` holds what Paolo decided on each objection (the objections are in
+// `contributions`). `client_questions` are the team's questions for the client: the client sees one only after a person sent
+// it (`sent_at`), and answers it once. A question the person took out is deleted, never sent.
+const STEP_8 = `
+  ALTER TABLE meetings ADD COLUMN decisions TEXT CHECK (decisions IS NULL OR json_valid(decisions));
+  CREATE TABLE client_questions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    question TEXT NOT NULL CHECK (length(question) BETWEEN 1 AND 300),
+    answer TEXT CHECK (answer IS NULL OR length(answer) BETWEEN 1 AND 1000),
+    created_at INTEGER NOT NULL,
+    sent_at INTEGER,
+    answered_at INTEGER,
+    CHECK ((answer IS NULL) = (answered_at IS NULL)),
+    CHECK (answered_at IS NULL OR sent_at IS NOT NULL)
+  );
+  CREATE INDEX client_questions_office ON client_questions(session_id);
+`;
+
+const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7), db => db.exec(STEP_8)];
 export const SCHEMA_VERSION = STEPS.length;
 
 /** Brings the database to SCHEMA_VERSION. Each step and its version number commit together, or not at all. */
