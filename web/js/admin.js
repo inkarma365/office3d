@@ -103,7 +103,7 @@
   }
   const btn = (label, onclick, cls = '', extra = {}) => el('button', { type: 'button', class: 'btn ' + cls, onclick, text: label, ...extra });
 
-  const state = { tab: 'offices', office: null, view: null, quoteDirty: false, docDirty: false, agentsLoaded: false, settingsLoaded: false, secret: null };
+  const state = { tab: 'today', office: null, view: null, quoteDirty: false, docDirty: false, agentsLoaded: false, settingsLoaded: false, secret: null };
   const dirtyAgents = new Set();
   window.addEventListener('beforeunload', e => {
     if (dirtyAgents.size || state.quoteDirty || state.docDirty || state.settingsDirty) { e.preventDefault(); e.returnValue = ''; }
@@ -143,7 +143,8 @@
   function openTab(name) {
     state.tab = name;
     for (const b of document.querySelectorAll('[data-tab]')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
-    for (const t of ['offices', 'contacts', 'agents', 'settings']) $('a-' + t).hidden = t !== name;
+    for (const t of ['today', 'offices', 'contacts', 'agents', 'settings']) $('a-' + t).hidden = t !== name;
+    if (name === 'today') loadToday();
     if (name === 'offices') loadList();
     if (name === 'contacts') loadContacts();
     if (name === 'agents' && !state.agentsLoaded) loadAgents();
@@ -177,7 +178,65 @@
     showPower(!!saved.agents_paused);
     say(stop ? 'Agenti fermi: da ora nessuna richiesta parte per i modelli. Chi scrive a Nina legge l’invito a mandare una mail.' : 'Agenti attivi: quello che era in pausa riparte da solo.');
     if (state.office) loadOffice(state.office, { quiet: true });
+    if (state.tab === 'today') loadToday({ quiet: true });
   }));
+
+  // =====================================================================================================
+  // OGGI: what waits for you, what is stopped, the money, what the models cost, the agents (server/today.js)
+  // =====================================================================================================
+  let todayAsk = 0;                                                // a slow, older answer must never repaint a newer one
+  async function loadToday({ quiet = false } = {}) {
+    const turn = ++todayAsk, box = $('a-today');
+    if (!box.firstChild) put(box, el('p', { class: 'a-muted', text: 'Carico la giornata…' }));
+    try {
+      const d = await api('GET', '/today');
+      if (turn === todayAsk) renderToday(d);
+    } catch (err) { if (!quiet) fail(err); }
+  }
+  // While the page is in front, once a minute. Not while a button of the page has the keyboard: it would lose it.
+  setInterval(() => {
+    if (document.hidden || state.tab !== 'today' || $('a-app').hidden || $('a-today').contains(document.activeElement)) return;
+    loadToday({ quiet: true });
+  }, 60000);
+  const goOffice = id => { openTab('offices'); openOffice(id); };
+  const many = (n, one, more) => n === 1 ? one : `${n} ${more}`;
+  const TODO = {
+    contact: x => [`${x.name || 'Una persona'} vuole parlare con una persona`, x.text],
+    change: x => ['Il cliente chiede una modifica al preventivo', 'Leggi le sue domande e, se serve, manda una nuova versione.'],
+    quote: x => [`Preventivo da approvare: ${money(x.total_cents)}`, 'Il cliente non lo vede finché non lo approvi.'],
+    documents: x => [many(x.n, 'Un documento da approvare', 'documenti da approvare'), 'Il cliente non li vede finché non li approvi.'],
+    meeting: () => ['La riunione aspetta il tuo via', 'Oggi le riunioni automatiche hanno raggiunto il limite. Apri l’ufficio e premi «Riprova».'],
+  };
+  function todoRow(x, title, text) {
+    const open = x.kind === 'contact' ? btn('Vedi richiesta', () => openTab('contacts'), 'sm') : btn('Apri', () => goOffice(x.office.id), 'sm', { 'aria-label': `Apri ${x.office.project || 'l’ufficio'}` });
+    return el('div', { class: 'a-todo a-sub', 'data-todo': x.kind }, el('div', {}, el('b', { text: title }), text ? el('p', { class: 'a-text', text }) : null,
+      el('small', { class: 'a-muted', text: [x.office ? x.office.project || 'Senza nome' : 'Lobby', x.office && x.office.client, when(x.at)].filter(Boolean).join(' · ') })), open);
+  }
+  const num = (label, value, note) => el('div', { class: 'a-num' }, el('span', { class: 'a-muted', text: label }), el('b', { text: value }), note ? el('span', { class: 'a-note', text: note }) : null);
+  function renderToday(d) {
+    const { money: m, cost: c } = d, waiting = d.waiting || [], stopped = d.stopped || [];
+    const held = d.paused ? el('p', { class: 'a-warn', text: 'Gli agenti sono fermi: li hai fermati con «Ferma tutti». ' + (d.held ? many(d.held, 'Un lavoro riparte', 'lavori ripartono') + ' quando premi «Riaccendi».' : 'Nessun lavoro è rimasto a metà.') }) : null;
+    put($('a-today'),
+      el('div', { class: 'a-row' }, el('h2', { text: 'Oggi' }), el('span', { class: 'a-grow' }), el('small', { class: 'a-muted', text: `Aggiornato: ${when(d.at)}` }), btn('Aggiorna', () => loadToday(), 'sm')),
+      el('section', { class: 'a-card', id: 'a-today-waiting' }, el('h3', { text: waiting.length ? `Aspetta te (${waiting.length})` : 'Aspetta te' }),
+        waiting.length ? waiting.map(x => todoRow(x, ...TODO[x.kind](x))) : el('p', { class: 'a-muted', text: 'Niente: hai fatto tutto.' })),
+      el('section', { class: 'a-card', id: 'a-today-stopped' }, el('h3', { text: stopped.length ? `Fermo (${stopped.length})` : 'Fermo' }), held,
+        stopped.map(x => todoRow(x, x.kind === 'meeting' ? 'La riunione si è fermata' : 'Il lavoro si è fermato', x.reason)),
+        !stopped.length && !held ? el('p', { class: 'a-muted', text: 'Niente è fermo.' }) : null),
+      el('section', { class: 'a-card', id: 'a-today-money' }, el('h3', { text: 'Soldi' }), el('div', { class: 'a-grid' },
+        num(`Ricevuti in ${d.days} giorni`, money(m.received.cents), many(m.received.n, '1 pagamento', 'pagamenti')),
+        num('Acconti in attesa', money(m.deposits.cents), many(m.deposits.n, '1 preventivo dal cliente', 'preventivi dal cliente')),
+        num('Saldi da ricevere', money(m.balances.cents), many(m.balances.n, '1 lavoro consegnato', 'lavori consegnati')))),
+      el('section', { class: 'a-card', id: 'a-today-cost' }, el('h3', { text: 'Costo dell’AI' }), el('div', { class: 'a-grid' },
+        num('Ultime 24 ore', usdText(c.day.usd), many(c.day.calls, '1 risposta', 'risposte')), num(`Ultimi ${d.days} giorni`, usdText(c.month.usd), many(c.month.calls, '1 risposta', 'risposte'))),
+        c.month.unpriced ? el('p', { class: 'a-note', text: `Il totale vero può essere un po’ più alto: per ${many(c.month.unpriced, 'una risposta', 'risposte')} il prezzo non è arrivato.` }) : null,
+        c.near.map(x => el('div', { class: 'a-todo a-sub', 'data-near': x.office.id }, el('div', {}, el('b', { text: x.office.project || 'Senza nome' }), el('p', { class: 'a-text', text: budgetText(x) })),
+          btn('Apri', () => goOffice(x.office.id), 'sm', { 'aria-label': `Apri ${x.office.project || 'l’ufficio'}` })))),
+      el('section', { class: 'a-card', id: 'a-today-agents' }, el('h3', { text: 'Agenti' }), (d.agents || []).map(a => el('div', { class: 'a-todo a-sub', 'data-agent-now': a.id },
+        el('div', {}, el('b', { text: a.name }), ' ', el('span', { class: 'a-muted', text: a.role }),
+          el('p', { class: 'a-text', text: a.working.length ? 'Al lavoro per: ' + a.working.map(o => o.project || 'Senza nome').join(', ') : 'Libero' })),
+        el('small', { class: 'a-muted', text: a.calls ? `${costText(a)} in ${d.days} giorni` : `Nessun costo in ${d.days} giorni` })))));
+  }
 
   // =====================================================================================================
   // RICHIESTE: who asked to talk to a person ("Parla con una persona"), the open ones first
@@ -201,7 +260,7 @@
       el('dl', { class: 'a-kv' },
         c.email && [el('dt', { text: 'Email' }), el('dd', {}, el('a', { href: 'mailto:' + encodeURIComponent(c.email).replace('%40', '@'), text: c.email }))],
         c.phone && [el('dt', { text: 'Telefono' }), el('dd', {}, el('a', { href: 'tel:' + c.phone.replace(/[^\d+]/g, ''), text: c.phone }))],
-        el('dt', { text: 'Da' }), el('dd', {}, c.office ? btn(c.office.project || 'Ufficio del cliente', () => { openTab('offices'); openOffice(c.office.id); }, 'sm') : 'Lobby')),
+        el('dt', { text: 'Da' }), el('dd', {}, c.office ? btn(c.office.project || 'Ufficio del cliente', () => goOffice(c.office.id), 'sm') : 'Lobby')),
       el('div', { class: 'a-row a-end' }, btn(done ? 'Riapri' : 'Fatto', e => run(e.currentTarget, async () => {
         renderContacts(await api('POST', '/contacts/' + c.id, { done: !done }));
         // The list is new: keep the keyboard on the same request, which may have moved.

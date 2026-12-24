@@ -21,6 +21,7 @@ import { createLlm } from './llm.js';
 import { createUsage } from './usage.js';
 import { createBudget } from './budget.js';
 import { createPipeline, PipelineError } from './pipeline.js';
+import { createToday } from './today.js';
 import { createStripe } from './stripe.js';
 import { createPayments } from './payments.js';
 
@@ -71,16 +72,17 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const usage = createUsage(db.raw, { now, log });                   // what the model costs, for the admin
   const budget = createBudget({ db, settings, mailer, cfg, log, now });   // the spending cap of each office
   const llm = createLlm({ cfg, settings, usage, budget, fetchImpl });
+  // "Parla con una persona": the messages for a human, from the lobby and from the clients' offices.
+  const contacts = createContacts(db.raw, { limits: cfg.limits, now });
   // From the brief to the paid work: meeting, procedure, quote, questions, documents (server/pipeline.js).
-  const pipeline = createPipeline({ db, llm, usage, budget, settings, team, tenants, mailer, cfg, log, now });
+  const pipeline = createPipeline({ db, llm, usage, budget, settings, team, tenants, mailer, cfg, contacts, log, now });
+  const today = createToday(db.raw, { settings, usage, budget, pipeline, tenants, team, now });   // the first tab of /admin
   // Deposit and balance: Stripe Checkout, its signed webhook, and the admin's "received by hand" (server/payments.js).
   // fetchImpl is shared with OpenRouter, so a test's fake fetch can answer both by URL.
   const stripe = createStripe({ secretKey: cfg.stripe?.secretKey, webhookSecret: cfg.stripe?.webhookSecret, fetchImpl, now });
   const payments = createPayments({ db, stripe, pipeline, mailer, cfg, log, now });
   const catalog = createCatalog(db.raw, { periodDays: cfg.karma.periodDays });
   const karma = createKarma(db.raw, { welcome: cfg.karma.welcome, periodMs: cfg.karma.periodDays * DAY, maxLeases: cfg.karma.maxLeases, now, log });
-  // "Parla con una persona": the messages for a human, from the lobby and from the clients' offices.
-  const contacts = createContacts(db.raw, { limits: cfg.limits, now });
   // At most `max` calls a minute for each key (an address, an office). Old keys are dropped as the map grows.
   const rateLimit = max => {
     const hits = new Map();
@@ -388,7 +390,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     } catch (err) { log.error('[admin] elenco dei modelli non disponibile:', err.message); return []; }
   }
 
-  // /api/admin/agents, /agents/<id>, /agents/<id>/reset, /models, /settings, /test-mail.
+  // /api/admin/agents, /agents/<id>, /agents/<id>/reset, /models, /settings, /test-mail, /today.
   async function adminSetup(req, res, what, id, reset) {
     const admin = adminOk(req);
     if (!admin.ok) { req.resume(); return json(res, admin.status, { error: admin.error }); }
@@ -403,6 +405,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
         return json(res, 200, { agent: settings.saveAgent(id, await adminBody(req)) });
       }
       if (id !== undefined) { req.resume(); return json(res, 404, { error: 'Non trovato.' }); }
+      if (what === 'today') return m === 'GET' ? json(res, 200, today.read()) : wrong();
       if (what === 'models') return m === 'GET' ? json(res, 200, { models: await openRouterModels() }) : wrong();
       if (what === 'settings') {
         if (m === 'GET') {
@@ -631,7 +634,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
 
     // Admin: login of the /admin page, the agents and the settings (package A of the design).
     if (p === '/api/admin/login' || p === '/api/admin/logout' || p === '/api/admin/me') return adminAccess(req, res, p.slice(11));
-    const aa = /^\/api\/admin\/(agents|models|settings|test-mail)(?:\/([^/]+)(\/reset)?)?$/.exec(p);
+    const aa = /^\/api\/admin\/(agents|models|settings|test-mail|today)(?:\/([^/]+)(\/reset)?)?$/.exec(p);
     if (aa) return adminSetup(req, res, aa[1], aa[2], !!aa[3]);
 
     // Admin: who asked to talk to a person.

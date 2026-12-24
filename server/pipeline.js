@@ -118,9 +118,10 @@ export function requestText(row) {
 /**
  * `db` is openDb's object, `tenants` the open offices (their stores and pages), `mailer` sends mail, `cfg` the server
  * config (publicUrl, adminEmail, stripe), `now` the clock. All model calls go through `llm` (server/llm.js);
+ * `contacts` (server/contacts.js) keeps the questions that only a person can answer;
  * `usage` (server/usage.js) knows what they cost and `budget` (server/budget.js) how much an office may still spend.
  */
-export function createPipeline({ db, llm, usage = null, budget = null, settings, team, tenants, mailer, cfg, log = console, now = () => Date.now() }) {
+export function createPipeline({ db, llm, usage = null, budget = null, settings, team, tenants, mailer, cfg, contacts = null, log = console, now = () => Date.now() }) {
   const raw = db.raw, members = team.byId;
   const nameOf = id => members.get(id)?.name || id;
   const who = id => ({ id, name: nameOf(id) });
@@ -579,12 +580,13 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       } catch (err) { toPerson = stoppedByPause(err) || stoppedByCap(err); log.error(`[pipeline] ${id}: risposta di Giulio non riuscita:`, err.message); }
       if (toPerson) {
         const at = now();
-        q.addQuestion.run(id, live.id, text, null, 0, at);
+        tx(() => { q.addQuestion.run(id, live.id, text, null, 0, at); contacts?.addQuestion(id, text); });
         finished(id, 'giulio', 'Ha passato la domanda a una persona');
         changed(id);
         await notice(`rispondi a una domanda del cliente su «${row.project}»`, [
           `Il cliente ha fatto una domanda sul preventivo n. ${live.version} (ufficio ${id}). Giulio non può rispondere: ${agentsPaused() ? 'gli agenti sono fermi' : 'l’ufficio è al tetto di spesa'}.`, '',
           text, '', `Il cliente legge che gli risponde una persona, via email: ${row.email}`,
+          `Quando hai risposto, premi «Fatto» in ${adminUrl}, scheda «Richieste».`,
         ]);
         return { question: text, answer: null, at, questionsLeft: MAX_QUESTIONS - before.length - 1 };
       }

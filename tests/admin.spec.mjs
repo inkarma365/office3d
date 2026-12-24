@@ -4,10 +4,12 @@ import { test, expect } from './office.mjs';
 process.env.ADMIN_PASSWORD = 'e2e-password';
 const bearer = { Authorization: 'Bearer e2e-admin' };
 
-async function login(page, office, password = 'e2e-password') {
+// The page opens on «Oggi»; most tests work on the offices.
+async function login(page, office, { password = 'e2e-password', tab = 'Uffici' } = {}) {
   await page.goto(office.url + '/admin');
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Entra' }).click();
+  if (tab) await page.getByRole('tab', { name: tab }).click();
 }
 
 // The shape of "Contratti precisi" in docs/design/2026-12-03-nina-preventivi.md, for the routes of packages B and C.
@@ -20,11 +22,11 @@ const detail = (id, over = {}) => ({
 });
 
 test('login: a wrong password is refused, the right one opens the page', async ({ page, office }) => {
-  await login(page, office, 'sbagliata');
+  await login(page, office, { password: 'sbagliata', tab: null });
   await expect(page.locator('#a-login-err')).toContainText('Password non corretta');
   await page.getByLabel('Password').fill('e2e-password');
   await page.getByRole('button', { name: 'Entra' }).click();
-  await expect(page.getByRole('heading', { name: 'Uffici dei clienti' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Oggi' })).toBeVisible();
   await page.getByRole('button', { name: 'Esci' }).click();
   await expect(page.getByRole('button', { name: 'Entra' })).toBeVisible();
 });
@@ -269,4 +271,37 @@ test('marking the work as delivered warns first when documents still wait for ap
   await expect(page.locator('#a-dlg')).not.toContainText('approvazione');
   await page.locator('#a-dlg-yes').click();
   await expect.poll(() => stages).toEqual([{ stage: 'done' }]);
+});
+
+test('«Oggi» opens first: what waits, what is stopped, money, costs and agents; each row leads to its place', async ({ page, office }) => {
+  await login(page, office, { tab: null });
+  await expect(page.locator('#a-today-waiting')).toContainText('Niente: hai fatto tutto');
+  await expect(page.locator('#a-today-stopped')).toContainText('Niente è fermo');
+  await expect(page.locator('[data-agent-now]')).toHaveCount(9);
+  const o = await office.newOffice(), at = { id: o.id, project: 'Sito <b>Bianchi</b>', client: 'Bianchi' };
+  await office.api('POST', '/api/contact', { name: 'Anna Verdi', email: 'anna@example.com', message: 'Mi richiamate?' });
+  await page.getByRole('button', { name: 'Aggiorna' }).click();
+  await expect(page.locator('[data-todo="contact"]')).toContainText('Mi richiamate?');
+  await page.route(/\/api\/admin\/today$/, async r => {
+    const real = await (await r.fetch()).json();
+    await r.fulfill({ json: { ...real, waiting: [...real.waiting, { kind: 'quote', at: 1796000000000, office: at, total_cents: 146400 }, { kind: 'documents', at: 1796000000000, office: at, n: 2 }],
+      stopped: [{ kind: 'work', at: 1796000000000, office: at, reason: 'Tetto di spesa raggiunto' }], paused: true, held: 1,
+      money: { received: { n: 1, cents: 73200 }, deposits: { n: 2, cents: 100000 }, balances: { n: 0, cents: 0 } },
+      cost: { day: { calls: 3, usd: 0.12, unpriced: 0 }, month: { calls: 9, usd: 1.5, unpriced: 1 }, near: [{ office: at, spent: 0.45, estimated: 0, which: 'first', cap_cents: 50 }] } } });
+  });
+  await page.getByRole('button', { name: 'Aggiorna' }).click();
+  await expect(page.locator('#a-today-waiting h3')).toHaveText('Aspetta te (3)');
+  await expect(page.locator('[data-todo="quote"]')).toContainText('1.464,00');
+  await expect(page.locator('[data-todo="quote"]')).toContainText('Sito <b>Bianchi</b>');     // text, never HTML
+  await expect(page.locator('[data-todo="documents"]')).toContainText('2 documenti da approvare');
+  await expect(page.locator('#a-today-stopped')).toContainText('Tetto di spesa raggiunto');
+  await expect(page.locator('#a-today-stopped')).toContainText('Un lavoro riparte');
+  await expect(page.locator('#a-today-money')).toContainText('732,00');
+  await expect(page.locator('#a-today-cost')).toContainText('Spesi 0,45 $ su 0,50 $');
+  await page.locator('[data-todo="contact"] .btn').click();
+  await expect(page.getByRole('heading', { name: 'Richieste di contatto' })).toBeVisible();
+  await page.getByRole('tab', { name: 'Oggi' }).click();
+  await page.locator('[data-todo="quote"] .btn').click();
+  await expect(page.locator('#a-offices')).toBeVisible();
+  await expect(page.locator(`.a-item[data-id="${o.id}"]`)).toHaveAttribute('aria-current', 'true');
 });
