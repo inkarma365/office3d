@@ -118,9 +118,9 @@ export function requestText(row) {
 /**
  * `db` is openDb's object, `tenants` the open offices (their stores and pages), `mailer` sends mail, `cfg` the server
  * config (publicUrl, adminEmail, stripe), `now` the clock. All model calls go through `llm` (server/llm.js);
- * `usage` (server/usage.js) knows what they cost.
+ * `usage` (server/usage.js) knows what they cost and `budget` (server/budget.js) how much an office may still spend.
  */
-export function createPipeline({ db, llm, usage = null, settings, team, tenants, mailer, cfg, log = console, now = () => Date.now() }) {
+export function createPipeline({ db, llm, usage = null, budget = null, settings, team, tenants, mailer, cfg, log = console, now = () => Date.now() }) {
   const raw = db.raw, members = team.byId;
   const nameOf = id => members.get(id)?.name || id;
   const who = id => ({ id, name: nameOf(id) });
@@ -232,13 +232,17 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
   const quoteText = x => [...x.voci.map(v => `- ${v.descrizione}: ${euro(v.importo_cents)}`),
     `Imponibile: ${euro(x.net_cents)}`, `IVA ${x.vat_percent}%: ${euro(x.vat_cents)}`, `Totale: ${euro(x.total_cents)}`, `Acconto (50%): ${euro(x.deposit_cents)}`,
     `Tempi: ${x.tempi || 'da definire'}`, x.note ? `Note: ${x.note}` : ''].filter(Boolean).join('\n');
-  const questionsText = list => list.length ? list.map(x => `Domanda: ${x.question}\nRisposta: ${x.answer}`).join('\n\n') : 'Nessuna domanda finora.';
+  const questionsText = list => list.length ? list.map(x => `Domanda: ${x.question}\nRisposta: ${x.answer ?? 'risponde una persona, via email'}`).join('\n\n') : 'Nessuna domanda finora.';
   // Earlier documents can be long: each one goes in cut short, so the prompt stays a sane size.
   const documentsText = docs => docs.length ? docs.map(d => `«${d.title}» di ${nameOf(d.member_id)}:\n${d.body.slice(0, 1500)}${d.body.length > 1500 ? '…' : ''}`).join('\n\n')
     : 'Nessun documento finora: sei il primo.';
 
   /** What went wrong, in Italian for the admin. Messages of our own checks and of llm.js are already Italian. */
   const reason = err => err instanceof PipelineError || err?.name === 'LlmError' ? err.message : 'errore interno del server';
+
+  // llm.js sent nothing: the admin stopped all agents, or the office reached its spending cap.
+  const stoppedByPause = err => err?.code === 'paused', stoppedByCap = err => err?.code === 'cap';
+  const agentsPaused = () => settings.get('agents_paused') === true;
 
   // ---- The runs: one per office at a time ----
 
@@ -256,7 +260,10 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
   async function convene(id, row, richiesta) {
     let data = null;
     try { data = (await llm.chat({ agentId: 'nina', step: 'convocazione', office: id, vars: { richiesta, squadra: teamText() }, json: true })).data; }
-    catch (err) { log.error(`[pipeline] ${id}: convocazione di Nina non usabile, uso la tabella dei servizi:`, err.message); }
+    catch (err) {
+      if (stoppedByPause(err) || stoppedByCap(err)) throw err;      // not Nina's fault: the meeting must stop here
+      log.error(`[pipeline] ${id}: convocazione di Nina non usabile, uso la tabella dei servizi:`, err.message);
+    }
     const ids = list => [...new Set(list.filter(x => typeof x === 'string').map(x => x.trim().toLowerCase()))].filter(x => members.has(x));
     let picked = ids(Array.isArray(data?.esperti) ? data.esperti : []);
     if (!picked.length) picked = ids((row.brief?.servizi || []).flatMap(s => BY_SERVICE[s] || []));
@@ -339,8 +346,13 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
       }
       changed(id);
     } catch (err) {
+      if (stoppedByPause(err)) {                                   // no error: it goes on when the admin restarts the agents
+        q.status.run('pending', null, now(), id);
+        paused(id, speaker); changed(id);
+        return log.log(`[pipeline] ${id}: riunione in pausa, gli agenti sono fermi`);
+      }
       const why = reason(err);
-      const text = clip({
+      const text = stoppedByCap(err) ? why : clip({
         convocazione: `La riunione non è partita: ${why}`,
         riunione: `L’intervento di ${nameOf(speaker)} in riunione non è riuscito: ${why}`,
         procedura: `Paolo non è riuscito a scrivere la procedura: ${why}`,
@@ -350,6 +362,7 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
       log.error(`[pipeline] ${id}: ${text}`);
       try { q.status.run('error', text, now(), id); } catch (e) { log.error(`[pipeline] ${id}: stato non salvato:`, e.message); }
       paused(id, speaker); changed(id);
+      if (stoppedByCap(err)) return;                               // server/budget.js writes to the admin, once per cap
       await notice(`la riunione per «${project || id}» si è fermata`, [text, '', `Quando hai sistemato, apri ${adminUrl}, scegli l’ufficio e premi «Riprova».`]);
     }
   }
@@ -389,13 +402,18 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
         `Leggi, correggi se serve e approva dalla pagina di amministrazione: ${adminUrl}`,
       ]);
     } catch (err) {
+      if (stoppedByPause(err)) {                                   // the work stays `running`: the same row that a restart resumes
+        paused(id, owner); changed(id);
+        return log.log(`[pipeline] ${id}: lavoro in pausa, gli agenti sono fermi`);
+      }
       const why = reason(err);
-      const text = clip(phase ? `${nameOf(owner)} non è riuscito a scrivere il documento della fase «${phase.titolo}»: ${why}` : `Il lavoro non è partito: ${why}`, 2000);
+      const text = stoppedByCap(err) ? why : clip(phase ? `${nameOf(owner)} non è riuscito a scrivere il documento della fase «${phase.titolo}»: ${why}` : `Il lavoro non è partito: ${why}`, 2000);
       if (why === 'errore interno del server') log.error(`[pipeline] ${id}:`, err);
       log.error(`[pipeline] ${id}: ${text}`);
       let waiting = 0;
       try { q.work.run('error', text, now(), id); waiting = draftsOf(id); } catch (e) { log.error(`[pipeline] ${id}: stato non salvato:`, e.message); }
       paused(id, owner); changed(id);
+      if (stoppedByCap(err)) return;
       await notice(`il lavoro per «${project || id}» si è fermato`, [text, '', ...(waiting ? [waitingText(waiting), ''] : []), `I documenti già scritti restano. Quando hai sistemato, apri ${adminUrl}, scegli l’ufficio e premi «Riprova».`]);
     }
   }
@@ -409,6 +427,7 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     const t = now(), cap = settings.get('meetings_per_day');
     const waiting = q.meetingsSince.get(t - DAY).n >= cap;
     q.newMeeting.run(id, waiting ? 'waiting' : 'pending', t, t);
+    if (!waiting && agentsPaused()) return Promise.resolve(false);  // saved as pending: it starts with resumeAfterPause
     if (!waiting) return launch(id, meeting);
     log.log(`[pipeline] ${id}: limite di ${cap} riunioni al giorno raggiunto, la riunione aspetta`);
     return notice(`riunione in attesa per «${row.project}»`, [
@@ -421,6 +440,7 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
   function retry(id) {
     session(id);
     if (runs.has(id)) throw new PipelineError(409, 'La squadra sta già lavorando a questo ufficio: aspetta che finisca.');
+    if (agentsPaused()) throw new PipelineError(409, 'Gli agenti sono fermi: premi «Riaccendi» in alto, poi riprova.');
     const m = q.meeting.get(id);
     if (!m) { const t = now(); q.newMeeting.run(id, 'pending', t, t); return launch(id, meeting); }
     if (m.status !== 'done') return launch(id, meeting);
@@ -428,12 +448,31 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     throw new PipelineError(409, 'Non c’è niente da riprovare: la riunione è finita e il lavoro non è fermo.');
   }
 
-  /** At start: the runs a restart cut short continue from their last saved step. -> how many. */
+  /** At start: the runs a restart cut short continue from their last saved step, one office after the other. -> how many. */
   function resume() {
-    let n = 0;
-    for (const r of q.unfinished.all()) if (launch(r.session_id, r.status === 'done' ? work : meeting)) n++;
-    if (n) log.log(`[pipeline] riprendo ${n} lavori rimasti a metà`);
+    if (agentsPaused()) { log.log('[pipeline] gli agenti sono fermi: niente riparte finché l’amministratore non li riaccende'); return 0; }
+    const n = q.unfinished.all().filter(r => !runs.has(r.session_id)).length;
+    if (n) { log.log(`[pipeline] riprendo ${n} lavori rimasti a metà`); resumeAfterPause(); }
     return n;
+  }
+
+  let resuming = null, resumed = new Set();
+  /**
+   * The admin restarts the agents, or the server starts: what was held back goes on, one office after the other. Those are the rows
+   * still pending or running; a meeting or a work that stopped with an error, or that waits for the admin, stays so.
+   * -> a promise for the end of the queue; it never rejects.
+   */
+  function resumeAfterPause() {
+    resumed = new Set();                                           // after a second pause every office gets its turn again
+    resuming ??= (async () => {
+      while (!agentsPaused()) {
+        const next = q.unfinished.all().find(r => !runs.has(r.session_id) && !resumed.has(r.session_id));
+        if (!next) break;
+        resumed.add(next.session_id);
+        await launch(next.session_id, next.status === 'done' ? work : meeting);
+      }
+    })().catch(err => log.error('[pipeline] ripresa dopo la pausa non riuscita:', err.message)).finally(() => { resuming = null; });
+    return resuming;
   }
 
   // The admin's edits: { voci?, tempi?, note? }; what is left out stays as in `base`.
@@ -512,7 +551,11 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
   }
 
   const asking = new Set();
-  /** The client's question on the quote: Giulio answers; a request for changes goes to the admin. */
+  /**
+   * The client's question on the quote: Giulio answers; a request for changes goes to the admin. When the agents are
+   * stopped or the office is at its spending cap, waiting would not help: the question is saved with no answer, and a
+   * person answers it by mail.
+   */
   async function ask(id, question) {
     const row = session(id);
     const text = typeof question === 'string' ? question.trim() : '';
@@ -526,14 +569,25 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     asking.add(id);
     try {
       emit(id, { hook_event_name: 'UserPromptSubmit', session_id: 'giulio', prompt: 'Una domanda del cliente sul preventivo', office_activity: 'Legge la domanda del cliente' });
-      let answer = '', wants = false;
+      let answer = '', wants = false, toPerson = false;
       try {
         const { procedure } = meetingOf(id) || {};
         const out = await llm.chat({ agentId: 'giulio', step: 'risposta', office: id, json: true, vars: { richiesta: requestText(row), procedura: procedure ? procedureText(procedure) : 'non disponibile',
           preventivo: quoteText(live), domande_precedenti: questionsText(before), domanda: text } });
         answer = long(out.data.risposta, 3000);
         wants = out.data.chiede_modifiche === true || out.data.chiede_modifiche === 'true';
-      } catch (err) { log.error(`[pipeline] ${id}: risposta di Giulio non riuscita:`, err.message); }
+      } catch (err) { toPerson = stoppedByPause(err) || stoppedByCap(err); log.error(`[pipeline] ${id}: risposta di Giulio non riuscita:`, err.message); }
+      if (toPerson) {
+        const at = now();
+        q.addQuestion.run(id, live.id, text, null, 0, at);
+        finished(id, 'giulio', 'Ha passato la domanda a una persona');
+        changed(id);
+        await notice(`rispondi a una domanda del cliente su «${row.project}»`, [
+          `Il cliente ha fatto una domanda sul preventivo n. ${live.version} (ufficio ${id}). Giulio non può rispondere: ${agentsPaused() ? 'gli agenti sono fermi' : 'l’ufficio è al tetto di spesa'}.`, '',
+          text, '', `Il cliente legge che gli risponde una persona, via email: ${row.email}`,
+        ]);
+        return { question: text, answer: null, at, questionsLeft: MAX_QUESTIONS - before.length - 1 };
+      }
       if (!answer) { paused(id, 'giulio'); throw new PipelineError(502, 'Giulio non riesce a rispondere in questo momento: riprova tra qualche minuto.'); }
       const at = now();
       q.addQuestion.run(id, live.id, text, answer, wants ? 1 : 0, at);
@@ -572,7 +626,9 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
         `e usalo con l’indirizzo ${cfg.publicUrl}/api/s/${id}/hook. Per sicurezza il token non è in questa mail.`,
       ]),
     ]);
-    return launch(id, async () => { await mails(); await work(id); }) || mails().then(() => false);
+    // The deposit can arrive while the last run still sends its mail: the work then starts right after that run.
+    const go = () => launch(id, async () => { await mails(); await work(id); }) || runs.get(id).then(go);
+    return go();
   }
 
   // ---- What the admin and the client read ----
@@ -598,6 +654,8 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
       quotes: quotesOf(id).map(quoteOut),
       hours: hoursCheck(m?.procedure, quotesOf(id)[0]),
       cost: usage ? usage.ofOffice(id) : null,
+      budget: budget ? budget.of(id) : null,
+      agents_paused: agentsPaused(),
       questions: q.questions.all(id).map(x => ({ id: x.id, quote_version: x.quote_version, question: x.question, answer: x.answer, wants_change: !!x.wants_change, at: x.created_at })),
       payments: q.payments.all(id),
       documents: documentsOut(id),
@@ -644,5 +702,5 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     return d?.status === 'approved' ? { ...publicDocumentOut(d), body: d.body } : null;
   }
 
-  return { start, retry, resume, approveQuote, reviseQuote, saveDocument, approveDocument, ask, depositPaid, view, publicView, document, publicDocument, changed, running: id => runs.get(id) || null };
+  return { start, retry, resume, resumeAfterPause, approveQuote, reviseQuote, saveDocument, approveDocument, ask, depositPaid, view, publicView, document, publicDocument, changed, running: id => runs.get(id) || null };
 }

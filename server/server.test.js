@@ -30,13 +30,14 @@ function stepAnswer(body) {
 }
 // A fake OpenRouter: Nina's chat answers with whatever the test queued next; the pipeline's JSON steps get stepAnswer
 // and stay out of Nina's queue and call list, since they run in the background. The list of models answers the picker.
+const USAGE = { prompt_tokens: 1000, completion_tokens: 300, cost: 0.005 };   // the price of a real mid-size model
 const fakeFetch = async (url, init = {}) => {
   if (String(url).endsWith('/models')) { fakeFetch.modelCalls++; return { ok: true, json: async () => ({ data: [{ id: 'acme/fast-1', name: 'Acme Fast' }, { id: 'bad id!' }, { id: 'acme/smart-2' }] }) }; }
   const body = JSON.parse(init.body);
-  if (body.response_format) return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(stepAnswer(body)) } }] }), text: async () => '' };
+  if (body.response_format) return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(stepAnswer(body)) } }], usage: USAGE }), text: async () => '' };
   fakeFetch.calls.push(body);
   const next = modelReplies.shift() || { content: 'Ok!' };
-  return { ok: true, json: async () => ({ choices: [{ message: next }] }), text: async () => '' };
+  return { ok: true, json: async () => ({ choices: [{ message: next }], usage: USAGE }), text: async () => '' };
 };
 fakeFetch.calls = []; fakeFetch.modelCalls = 0;
 

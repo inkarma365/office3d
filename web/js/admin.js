@@ -117,6 +117,7 @@
   }
   function showApp() {
     $('a-boot').hidden = true; $('a-login').hidden = true; $('a-app').hidden = false;
+    loadPower();
     openTab(state.tab);
   }
   $('a-login-form').addEventListener('submit', async e => {
@@ -147,7 +148,35 @@
     if (name === 'agents' && !state.agentsLoaded) loadAgents();
     if (name === 'settings' && !state.settingsLoaded) loadSettings();
   }
-  for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => openTab(b.dataset.tab));
+  for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { openTab(b.dataset.tab); loadPower(); });
+
+  // ---------- «Ferma tutti»: at the top, on every tab ----------
+  function showPower(paused) {
+    const btn = $('a-power-btn'), pill = $('a-power-state');
+    state.paused = paused;
+    pill.textContent = paused ? 'Agenti fermi' : 'Agenti attivi'; pill.className = 'pill ' + (paused ? 'a-stopped' : 's-done');
+    btn.textContent = paused ? 'Riaccendi' : 'Ferma tutti'; btn.className = 'btn ' + (paused ? 'primary' : 'a-stop');
+    $('a-power').hidden = false;
+  }
+  let powerAsk = 0;                                                // a slow, older answer must never repaint a newer state
+  async function loadPower() {
+    const turn = ++powerAsk;
+    try {
+      const paused = !!((await api('GET', '/settings')).settings || {}).agents_paused;
+      if (turn === powerAsk) showPower(paused);
+    } catch (err) { fail(err); }
+  }
+  // Stopping never asks: it must work at once. Restarting asks, because the work that waited starts again and costs.
+  $('a-power-btn').addEventListener('click', e => run(e.currentTarget, async () => {
+    const stop = !state.paused;
+    if (!stop && !await ask('Riaccendere gli agenti?', 'Nina torna a rispondere e il lavoro rimasto in pausa riparte da solo, un ufficio dopo l’altro. Usa i modelli: ha un costo.', 'Riaccendi')) return;
+    powerAsk++;
+    const saved = (await api('PUT', '/settings', { agents_paused: stop })).settings;
+    powerAsk++;
+    showPower(!!saved.agents_paused);
+    say(stop ? 'Agenti fermi: da ora nessuna richiesta parte per i modelli. Chi scrive a Nina legge l’invito a mandare una mail.' : 'Agenti attivi: quello che era in pausa riparte da solo.');
+    if (state.office) loadOffice(state.office, { quiet: true });
+  }));
 
   // =====================================================================================================
   // UFFICI
@@ -289,10 +318,12 @@
 
   function meetingBlock(v) {
     const m = v.meeting, work = v.work, id = sessionOf(v).id;
+    const held = 'In pausa: gli agenti sono fermi';                 // stopped by «Ferma tutti», it goes on by itself
+    const meetingHeld = v.agents_paused && m && ['pending', 'running'].includes(m.status), workHeld = v.agents_paused && work && work.status === 'running';
     const card = el('section', { class: 'a-card' }, el('h3', { text: 'La riunione' }));
     if (!m) card.append(el('div', { class: 'a-row' }, el('p', { class: 'a-muted', text: 'La riunione non è ancora partita.' }), btn('Avvia la riunione', e => run(e.currentTarget, () => startMeeting(id)), 'sm primary')));
     else {
-      card.append(el('div', { class: 'a-row' }, el('span', { class: 'pill ' + (m.status === 'done' ? 's-done' : m.status === 'error' ? 's-idle' : 's-working'), text: MEETING[m.status] || m.status }),
+      card.append(el('div', { class: 'a-row' }, el('span', { class: 'pill ' + (m.status === 'done' ? 's-done' : m.status === 'error' || meetingHeld ? 's-idle' : 's-working'), text: meetingHeld ? held : MEETING[m.status] || m.status }),
         m.status === 'error' || m.status === 'waiting' ? btn('Riprova', e => run(e.currentTarget, () => retry(id)), 'sm primary') : null));
       if (m.error) card.append(el('p', { class: 'a-err', text: m.error }));
       if ((m.attendees || []).length) card.append(el('p', { class: 'a-sub', text: 'Partecipano: ' + m.attendees.map(a => `${a.name} (${a.role})`).join(', ') }));
@@ -301,12 +332,19 @@
       if (m.procedure) card.append(procedureNode(m.procedure));
     }
     if (work && work.status && work.status !== 'idle') {
-      card.append(el('div', { class: 'a-sub a-row' }, el('b', { text: 'Lavoro dopo l’acconto:' }), el('span', { text: WORK[work.status] || work.status }),
+      card.append(el('div', { class: 'a-sub a-row' }, el('b', { text: 'Lavoro dopo l’acconto:' }), el('span', { text: workHeld ? held : WORK[work.status] || work.status }),
         work.status === 'error' ? btn('Riprova', e => run(e.currentTarget, () => retry(id)), 'sm primary') : null),
       work.error ? el('p', { class: 'a-err', text: work.error }) : null);
     }
-    if (v.cost && v.cost.calls) card.append(el('p', { class: 'a-note', id: 'a-cost', text: `Costo dei modelli per questo ufficio: ${costText(v.cost)}` }));
+    const cost = v.cost && v.cost.calls ? `Costo dei modelli per questo ufficio: ${costText(v.cost)}.` : '';
+    if (cost || v.budget) card.append(el('p', { class: 'a-note', id: 'a-cost', text: [cost, v.budget && budgetText(v.budget)].filter(Boolean).join(' ') }));
     return card;
+  }
+  const usdText = usd => (Number(usd) || 0).toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' $';
+  /** Spent / cap, for example «Spesi 0,42 $ su 0,50 $ (tetto prima dell’acconto).» Answers without a price are estimated. */
+  function budgetText(b) {
+    return `Spesi ${usdText(b.spent)} su ${usdText(b.cap_cents / 100)} (tetto ${b.which === 'total' ? 'totale per ufficio' : 'prima dell’acconto'}).`
+      + (b.estimated > 0 ? ` Di questi, ${usdText(b.estimated)} sono una stima: per alcune risposte il prezzo non è arrivato.` : '');
   }
   /** What the model cost, for example «0,42 $ in 8 risposte». Some answers can come without a price: then it is "at least". */
   function costText(c) {
@@ -443,7 +481,7 @@
         el('div', { class: 'a-row' }, el('b', { text: 'Domanda' }), el('small', { class: 'a-muted', text: `${when(q.at)} · preventivo v${q.quote_version ?? '?'}` }),
           q.wants_change ? el('span', { class: 'pill s-waiting', text: 'Chiede una modifica' }) : null),
         el('p', { class: 'a-text', text: q.question }),
-        q.answer ? el('p', { class: 'a-text a-muted', text: 'Risposta: ' + q.answer }) : el('p', { class: 'a-muted', text: 'Senza risposta.' })))
+        q.answer ? el('p', { class: 'a-text a-muted', text: 'Risposta: ' + q.answer }) : el('p', { class: 'a-warn', text: 'Giulio non ha potuto rispondere. Il cliente aspetta una tua risposta via email.' })))
         : el('p', { class: 'a-muted', text: 'Nessuna domanda.' }));
   }
 
@@ -629,6 +667,8 @@
     const price = el('textarea', { class: 'a-ta big', id: 'st-price', placeholder: PRICE_EXAMPLE }); price.value = s.price_list || '';
     const vat = el('input', { class: 'a-in num', id: 'st-vat', type: 'number', min: 0, max: 100, step: 1, value: String(s.vat_percent ?? 22) });
     const per = el('input', { class: 'a-in num', id: 'st-per', type: 'number', min: 0, max: 1000, step: 1, value: String(s.meetings_per_day ?? 30) });
+    const first = el('input', { class: 'a-in num', id: 'st-cap-first', inputmode: 'decimal', value: eurText(s.cap_before_deposit_cents ?? 50) });
+    const total = el('input', { class: 'a-in num', id: 'st-cap-total', inputmode: 'decimal', value: eurText(s.cap_total_cents ?? 300) });
     const mail = el('input', { class: 'a-in', id: 'st-mail', type: 'email', placeholder: 'Lascia vuoto per usare la mail dell’amministratore' });
     if (!root.dataset.dirtyWatch) { root.dataset.dirtyWatch = '1'; root.addEventListener('input', () => { state.settingsDirty = true; }); }   // once: the same root is drawn again after a save
     const yes = ok => el('span', { class: 'pill ' + (ok ? 's-done' : 's-idle'), text: ok ? 'Configurato' : 'Non configurato' });
@@ -637,9 +677,12 @@
       const v = Number(vat.value), m = Number(per.value);
       if (!Number.isInteger(v) || v < 0 || v > 100) return say('L’IVA è un numero intero tra 0 e 100.', 'bad');
       if (!Number.isInteger(m) || m < 0 || m > 1000) return say('Le riunioni al giorno sono un numero intero tra 0 e 1000.', 'bad');
+      const capFirst = parseEuro(first.value), capTotal = parseEuro(total.value);   // same writing as euro: 0,50
+      if (![capFirst, capTotal].every(Number.isInteger)) return say('Scrivi i tetti di spesa in dollari, per esempio 0,50.', 'bad');
       if (auto.checked && !s.quote_auto_send && !await ask('Accendere l’invio automatico?',
         'I preventivi scritti dal modello vanno al cliente senza che tu li legga. Nessuno controlla prezzi e testi prima dell’invio.', 'Accendi')) return;
-      const r = await api('PUT', '/settings', { quote_auto_send: auto.checked, price_list: price.value, vat_percent: v, meetings_per_day: m });
+      const r = await api('PUT', '/settings', { quote_auto_send: auto.checked, price_list: price.value, vat_percent: v, meetings_per_day: m,
+        cap_before_deposit_cents: capFirst, cap_total_cents: capTotal });
       state.settingsDirty = false;
       renderSettings(clear(root), r.settings || {}, status, cost);
       say('Impostazioni salvate.');
@@ -661,7 +704,11 @@
         el('div', { class: 'a-grid a-sub' },
           el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-vat', text: 'IVA (%)' }), vat),
           el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-per', text: 'Riunioni automatiche al giorno' }), per,
-            el('span', { class: 'a-note', text: 'Oltre il limite la riunione aspetta il tuo via.' }))),
+            el('span', { class: 'a-note', text: 'Oltre il limite la riunione aspetta il tuo via.' })),
+          el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-cap-first', text: 'Tetto prima dell’acconto ($)' }), first,
+            el('span', { class: 'a-note', text: 'Quanto possono costare i modelli per un ufficio finché il cliente non paga l’acconto. In dollari, come i prezzi dei modelli.' })),
+          el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'st-cap-total', text: 'Tetto totale per ufficio ($)' }), total,
+            el('span', { class: 'a-note', text: 'Vale dopo l’acconto e conta tutto, anche la riunione. Al tetto la squadra si ferma e ricevi una mail: alzalo e premi Riprova.' }))),
         el('div', { class: 'a-row a-sub' }, btn('Salva', save, 'primary'))),
       el('div', { class: 'a-card' }, el('h2', { text: 'Servizi collegati' }),
         el('dl', { class: 'a-kv' },

@@ -10,6 +10,7 @@ export class SettingsError extends Error {
 
 const MODEL = /^[\w.:/-]{3,100}$/;
 const MAX_PROMPT = 12000;
+const MIN_CAP = 10, MAX_CAP = 100_00;                             // US cents
 const FIELDS = ['model', 'system_prompt', 'temperature', 'max_tokens', 'prompts'];
 
 const fail = msg => { throw new SettingsError(400, msg); };
@@ -21,6 +22,11 @@ const SETTINGS = {
   price_list: { value: '', check: v => (typeof v === 'string' && v.length <= 20000) || fail('Il listino è un testo di al massimo 20000 caratteri.') },
   vat_percent: { value: 22, check: v => wholeIn(v, 0, 100) || fail('L’IVA è un numero intero tra 0 e 100.') },
   meetings_per_day: { value: 30, check: v => wholeIn(v, 0, 1000) || fail('Le riunioni al giorno sono un numero intero tra 0 e 1000.') },
+  // What the agents may spend on one office, in whole US cents: OpenRouter bills in dollars (server/budget.js).
+  cap_before_deposit_cents: { value: 50, check: v => wholeIn(v, MIN_CAP, MAX_CAP) || fail('Il tetto di spesa prima dell’acconto va da 0,10 a 100 dollari, in centesimi interi.') },
+  cap_total_cents: { value: 300, check: v => wholeIn(v, MIN_CAP, MAX_CAP) || fail('Il tetto di spesa totale per ufficio va da 0,10 a 100 dollari, in centesimi interi.') },
+  // «Ferma tutti»: while true, server/llm.js sends nothing to the model.
+  agents_paused: { value: false, check: v => typeof v === 'boolean' || fail('Gli agenti sono fermi (true) o attivi (false).') },
 };
 
 /**
@@ -161,6 +167,10 @@ export function createSettings(db, { team, defaults = {} } = {}) {
     for (const [k, v] of Object.entries(values)) {
       if (!SETTINGS[k]) fail(`Impostazione sconosciuta: ${k.slice(0, 40)}.`);
       SETTINGS[k].check(v);
+    }
+    if ('cap_before_deposit_cents' in values || 'cap_total_cents' in values) {
+      const first = values.cap_before_deposit_cents ?? get('cap_before_deposit_cents'), total = values.cap_total_cents ?? get('cap_total_cents');
+      if (total < first) fail('Il tetto di spesa totale non può essere più basso di quello prima dell’acconto.');
     }
     tx(() => { for (const [k, v] of Object.entries(values)) q.saveSetting.run(k, JSON.stringify(v), Date.now()); });
     return all();

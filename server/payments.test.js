@@ -36,7 +36,7 @@ const fakeFetch = async (url, init = {}) => {
     return { ok: true, status: 200, json: async () => ({ id, url: `https://checkout.stripe.com/c/pay/${id}` }) };
   }
   const body = JSON.parse(init.body);
-  return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify(stepAnswer(body)) } }] }), text: async () => '' };
+  return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify(stepAnswer(body)) } }], usage: { prompt_tokens: 1000, completion_tokens: 300, cost: 0.005 } }), text: async () => '' };
 };
 
 async function start(env) {

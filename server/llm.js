@@ -3,10 +3,17 @@
 // Only the text the step needs goes out: the server decides what is in `vars` and `messages`.
 import { fillTemplate } from './prompts.js';
 import { isObject } from './lib.js';
+import { priceOf } from './usage.js';
 
 export class LlmError extends Error {
-  constructor(message, { status = 0, retryable = false } = {}) { super(message); this.name = 'LlmError'; this.status = status; this.retryable = retryable; }
+  /** `maybePaid`: the request may have reached the model, so it may be on the bill. `code` says why nothing was sent: 'paused' («Ferma tutti») or 'cap' (the office's spending cap). null for the rest. */
+  constructor(message, { status = 0, retryable = false, code = null, usage = null, maybePaid = false } = {}) {
+    super(message); this.name = 'LlmError'; this.status = status; this.retryable = retryable; this.code = code; this.usage = usage; this.maybePaid = maybePaid;
+  }
 }
+
+// Codes of a connection that broke after the request left. One that never opened (refused, unknown name) cost nothing.
+const LOST_AFTER_SENDING = new Set(['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']);
 
 /** The JSON object in a model's answer: the whole text, or the text inside a ``` block, or from the first { to the last }. */
 export function readJsonAnswer(text) {
@@ -22,9 +29,10 @@ export function readJsonAnswer(text) {
 /**
  * `cfg` is the server config (cfg.openrouter: key, url). `sleep` and `retryDelays` are there so tests do not wait.
  * Each attempt may take `timeoutMs`; network errors, timeouts, 429 and 5xx get two more attempts.
- * `usage` (server/usage.js) gets the cost of each answer.
+ * `usage` (server/usage.js) gets the cost of each answer; `budget` (server/budget.js) holds the spending cap of each
+ * office. Both «Ferma tutti» and the cap are checked here, before every attempt, so no caller can forget them.
  */
-export function createLlm({ cfg, settings, usage = null, fetchImpl = fetch, sleep = ms => new Promise(r => setTimeout(r, ms)), retryDelays = [1000, 3000], timeoutMs = 60_000 }) {
+export function createLlm({ cfg, settings, usage = null, budget = null, fetchImpl = fetch, sleep = ms => new Promise(r => setTimeout(r, ms)), retryDelays = [1000, 3000], timeoutMs = 60_000 }) {
   const or = cfg.openrouter;
 
   async function once(body) {
@@ -35,15 +43,16 @@ export function createLlm({ cfg, settings, usage = null, fetchImpl = fetch, slee
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${or.key}`, 'X-Title': 'Office3D' },
         body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
       });
-    } catch (err) { throw new LlmError(`OpenRouter non raggiungibile: ${err.message}`, { retryable: true }); }
+    } catch (err) { throw new LlmError(`OpenRouter non raggiungibile: ${err.message}`, { retryable: true, maybePaid: err.name === 'TimeoutError' || LOST_AFTER_SENDING.has(err.cause?.code) }); }
     if (!r.ok) {
       const text = await r.text().catch(() => '');
       throw new LlmError(`OpenRouter ${r.status}: ${text.slice(0, 200)}`, { status: r.status, retryable: r.status === 429 || r.status >= 500 });
     }
-    const data = await r.json().catch(() => null);
+    let maybePaid = false;                                         // the answer began, then the line or the time ran out
+    const data = await r.json().catch(() => { maybePaid = true; return null; });
     const msg = data?.choices?.[0]?.message;
     // OpenRouter can answer 200 with an error from the provider behind it: that is worth another try.
-    if (!isObject(msg)) throw new LlmError(`OpenRouter: risposta vuota${data?.error?.message ? ` (${String(data.error.message).slice(0, 200)})` : ''}`, { retryable: true });
+    if (!isObject(msg)) throw new LlmError(`OpenRouter: risposta vuota${data?.error?.message ? ` (${String(data.error.message).slice(0, 200)})` : ''}`, { retryable: true, usage: data?.usage, maybePaid });
     return { msg, usage: data.usage };
   }
 
@@ -69,17 +78,27 @@ export function createLlm({ cfg, settings, usage = null, fetchImpl = fetch, slee
       if (Array.isArray(tools) && tools.length) { body.tools = tools; body.tool_choice = 'auto'; }
       if (json) body.response_format = { type: 'json_object' };
 
+      const save = (used, assumed) => usage?.record({ office, agentId, step, model: agent.model, usage: used, assumed });
       let answer;
-      for (let attempt = 0; ; attempt++) {
-        try { answer = await once(body); break; }
-        catch (err) {
+      for (let attempt = 0; !answer; attempt++) {
+        if (settings.get('agents_paused')) throw new LlmError('Gli agenti sono fermi: li ha fermati l’amministratore con «Ferma tutti».', { code: 'paused' });
+        // The likely highest cost of this attempt is set aside until its real cost is saved. Throws at the cap.
+        const hold = office === null ? null : budget?.reserve(office, body);
+        try {
+          answer = await once(body);
+          // Before the answer is read: an answer that is not usable was paid for too. A cost that could not be saved
+          // stays set aside, so the cap still counts it.
+          if (save(answer.usage, hold?.assumed) !== false) hold?.release();
+        } catch (err) {
+          // A failed attempt costs nothing, with two exceptions: OpenRouter says that the empty answer was paid, or the
+          // answer got lost on its way. Then the model may have written all of it: it counts for its likely highest cost.
+          const billed = priceOf(err.usage) > 0 || err.maybePaid;
+          if (!billed || save(err.usage, hold?.assumed) !== false) hold?.release();
           if (!err.retryable || attempt >= retryDelays.length) throw err;
-          await sleep(retryDelays[attempt]);
-        }
+        } finally { if (office !== null) budget?.look(office); }
+        if (!answer) await sleep(retryDelays[attempt]);
       }
       const { msg } = answer;
-      // Before the answer is read: an answer that is not usable was paid for too.
-      usage?.record({ office, agentId, step, model: agent.model, usage: answer.usage });
       const out = { content: typeof msg.content === 'string' ? msg.content : '' };
       if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) out.tool_calls = msg.tool_calls;
       if (json) out.data = readJsonAnswer(out.content);
