@@ -298,10 +298,43 @@ test('«Oggi» opens first: what waits, what is stopped, money, costs and agents
   await expect(page.locator('#a-today-stopped')).toContainText('Un lavoro riparte');
   await expect(page.locator('#a-today-money')).toContainText('732,00');
   await expect(page.locator('#a-today-cost')).toContainText('Spesi 0,45 $ su 0,50 $');
+  await expect(page.locator('#a-today-reload')).toBeFocused();         // the page is new, the keyboard stays
   await page.locator('[data-todo="contact"] .btn').click();
   await expect(page.getByRole('heading', { name: 'Richieste di contatto' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Richieste' })).toBeFocused();
   await page.getByRole('tab', { name: 'Oggi' }).click();
   await page.locator('[data-todo="quote"] .btn').click();
   await expect(page.locator('#a-offices')).toBeVisible();
   await expect(page.locator(`.a-item[data-id="${o.id}"]`)).toHaveAttribute('aria-current', 'true');
+});
+
+test('an office leaves «Oggi» from its page: a change is closed with «Fatto», the rest is put aside, a paid deposit starts the work', async ({ page, office }) => {
+  const o = await office.newOffice(), asked = [];
+  let view = detail(o.id, { quotes: [2, 1].map(version => ({ ...detail(o.id).quotes[0], id: version, version, status: version === 2 ? 'sent' : 'superseded', deposit_cents: version === 2 ? 73200 : 61000 })),
+    questions: [{ id: 7, quote_version: 2, question: 'Meno pagine?', answer: 'Chiedo.', wants_change: true, handled: false, at: 1796000000000 }],
+    payments: [{ kind: 'deposit', status: 'paid', method: 'stripe', amount_cents: 61000, paid_at: 1796000000000 }] });
+  await page.route(new RegExp(`/api/admin/sessions/${o.id}(/.*)?$`), async r => {
+    const what = r.request().url().split(o.id)[1], body = r.request().postDataJSON();
+    if (what) asked.push([what, body]);
+    if (what === '/questions/7') view = { ...view, questions: [{ ...view.questions[0], handled: body.done }] };
+    if (what === '/aside') view = { ...view, session: { ...view.session, set_aside_at: body.aside ? 1796000000000 : null } };
+    if (what === '/retry') { view = { ...view, work: { status: 'running', error: null } }; return r.fulfill({ json: { ok: true } }); }
+    return r.fulfill({ json: view });
+  });
+  await login(page, office);
+  await page.locator(`.a-item[data-id="${o.id}"]`).click();
+  await page.locator('[data-change="7"]').click();
+  await expect(page.locator('[data-change="7"]')).toHaveText('Riapri');
+  await expect(page.locator('[data-change="7"]')).toBeFocused();
+  await page.getByRole('button', { name: 'Metti da parte' }).click();
+  await page.locator('#a-dlg-yes').click();
+  await expect(page.locator('#a-detail')).toContainText('Messo da parte il');
+  await page.getByRole('button', { name: 'Rimetti in Oggi' }).click();
+  await expect(page.locator('#a-detail')).not.toContainText('Messo da parte il');
+  await page.getByRole('button', { name: 'Avvia il lavoro' }).click();
+  await expect(page.locator('#a-dlg-text')).toContainText('ha pagato 610,00');
+  await expect(page.locator('#a-dlg-text')).toContainText('versione 2 è 732,00');
+  await page.locator('#a-dlg-yes').click();
+  await expect(page.getByRole('button', { name: 'Avvia il lavoro' })).toHaveCount(0);
+  expect(asked).toEqual([['/questions/7', { done: true }], ['/aside', { aside: true }], ['/aside', { aside: false }], ['/retry', {}]]);
 });

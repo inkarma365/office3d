@@ -451,7 +451,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   }
 
   // /api/admin/sessions/<id>, .../retry, .../quote/approve, .../quote/revise, .../documents/<n>, .../documents/<n>/save,
-  // .../documents/<n>/approve.
+  // .../documents/<n>/approve, .../questions/<id> { done }, .../aside { aside }.
   async function adminPipeline(req, res, id, what, n) {
     const admin = adminOk(req);
     if (!admin.ok) { req.resume(); return json(res, admin.status, { error: admin.error }); }
@@ -471,6 +471,12 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       if (what === 'payments') {
         for (const k of Object.keys(body || {})) if (k !== 'kind') throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
         return json(res, 200, payments.markManual(id, body?.kind));
+      }
+      if (what === 'question' || what === 'aside') {
+        const key = what === 'aside' ? 'aside' : 'done';
+        if (typeof body?.[key] !== 'boolean' || Object.keys(body).length !== 1) throw new PipelineError(400, `Manda solo { ${key} }: vero o falso.`);
+        if (what === 'aside') db.setAside(id, body.aside ? now() : null); else pipeline.changeHandled(id, n, body.done);
+        return json(res, 200, pipeline.view(id));
       }
       if (what === 'document/save') {
         if (body === undefined) throw new PipelineError(400, 'Manda il documento corretto: { title, body }.');
@@ -646,8 +652,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (ac) return adminContacts(req, res, ac[1] === undefined ? undefined : Number(ac[1]));
 
     // Admin: one office from the brief to the paid work (package B): the whole view, retry, quote and documents.
-    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|payments|documents\/(\d{1,4})(\/save|\/approve)?))?$/.exec(p);
-    if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'document' + (ap[4] || '') : ap[2], ap[3] && Number(ap[3]));
+    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|payments|aside|questions\/(\d{1,9})|documents\/(\d{1,4})(\/save|\/approve)?))?$/.exec(p);
+    if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'question' : ap[4] ? 'document' + (ap[5] || '') : ap[2], Number(ap[3] || ap[4]));
 
     // Admin: list and open offices, hand out a new orchestrator token or client link, change the stage.
     if (p.startsWith('/api/admin/')) {
@@ -714,7 +720,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   // Keep connections alive through nginx and Cloudflare, and drop the dead ones.
   const ping = setInterval(() => {
     for (const ws of wss.clients) { if (!ws.isAlive) { ws.terminate(); continue; } ws.isAlive = false; try { ws.ping(); } catch (_) {} }
-    tenants.sweep();
+    tenants.sweep(undefined, pipeline.busy);
   }, 30_000);
   ping.unref();
   renewLeases();

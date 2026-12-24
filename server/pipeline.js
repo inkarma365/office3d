@@ -144,6 +144,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     supersede: raw.prepare("UPDATE quotes SET status = 'superseded' WHERE session_id = ? AND status IN ('draft', 'sent')"),
     accept: raw.prepare("UPDATE quotes SET status = 'accepted' WHERE session_id = ? AND status = 'sent'"),
     questions: raw.prepare('SELECT qq.*, qu.version AS quote_version FROM quote_questions qq JOIN quotes qu ON qu.id = qq.quote_id WHERE qq.session_id = ? ORDER BY qq.id'),
+    handled: raw.prepare('UPDATE quote_questions SET handled_at = ? WHERE id = ? AND session_id = ? AND wants_change = 1'),
     questionsOf: raw.prepare('SELECT question, answer FROM quote_questions WHERE quote_id = ? ORDER BY id'),
     addQuestion: raw.prepare('INSERT INTO quote_questions (session_id, quote_id, question, answer, wants_change, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
     payments: raw.prepare('SELECT id, kind, amount_cents, method, status, created_at, paid_at FROM payments WHERE session_id = ? ORDER BY id'),
@@ -437,7 +438,9 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     ]).then(() => false);
   }
 
-  /** From the admin: continues the stopped meeting (or starts one that waits), or the stopped work. Throws when there is nothing to do. */
+  const depositIn = id => q.payments.all(id).some(p => p.kind === 'deposit' && p.status === 'paid');
+
+  /** From the admin: continues the stopped meeting (or starts one that waits), or the stopped work, or starts the work of a paid deposit. Throws when there is nothing to do. */
   function retry(id) {
     session(id);
     if (runs.has(id)) throw new PipelineError(409, 'La squadra sta già lavorando a questo ufficio: aspetta che finisca.');
@@ -446,6 +449,8 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     if (!m) { const t = now(); q.newMeeting.run(id, 'pending', t, t); return launch(id, meeting); }
     if (m.status !== 'done') return launch(id, meeting);
     if (m.work_status === 'error' || m.work_status === 'running') return launch(id, work);
+    // The deposit is in but nothing started: it was paid on a replaced quote, or the server stopped at that moment.
+    if (m.work_status === 'idle' && depositIn(id)) return depositPaid(id);
     throw new PipelineError(409, 'Non c’è niente da riprovare: la riunione è finita e il lavoro non è fermo.');
   }
 
@@ -551,6 +556,11 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     return view(id);
   }
 
+  /** «Fatto» on a change the client asked for: it leaves «Oggi» without a new version of the quote. */
+  function changeHandled(id, questionId, done) {
+    if (!q.handled.run(done ? now() : null, questionId, id).changes) throw new PipelineError(404, 'Richiesta di modifica non trovata.');
+  }
+
   const asking = new Set();
   /**
    * The client's question on the quote: Giulio answers; a request for changes goes to the admin. When the agents are
@@ -598,6 +608,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       if (wants) await notice(`il cliente chiede modifiche al preventivo di «${row.project}»`, [
         `Domanda del cliente (ufficio ${id}, preventivo n. ${live.version}):`, text, '', 'Risposta di Giulio:', answer, '',
         `Se serve, manda una nuova versione dalla pagina di amministrazione: ${adminUrl}`,
+        'Se non serve, rispondi al cliente e premi «Fatto» accanto alla sua domanda.',
       ]);
       return { question: text, answer, at, questionsLeft: MAX_QUESTIONS - before.length - 1 };
     } finally { asking.delete(id); }
@@ -649,7 +660,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     const row = db.getSession(id); if (!row) return null;
     const m = meetingOf(id);
     return {
-      session: { id: row.id, created_at: row.created_at, client_name: row.client_name, company: row.company, email: row.email, project: row.project, stage: row.stage, brief: row.brief },
+      session: { id: row.id, created_at: row.created_at, client_name: row.client_name, company: row.company, email: row.email, project: row.project, stage: row.stage, brief: row.brief, set_aside_at: row.set_aside_at },
       meeting: m && { status: m.status, error: m.error, attendees: m.attendees.map(a => ({ ...who(a), role: members.get(a)?.role || '' })), agenda: m.agenda,
         contributions: m.contributions.map(contributionOut),
         procedure: m.procedure && { fasi: m.procedure.fasi.map(f => ({ ...f, responsabile: who(f.responsabile) })), tempi: m.procedure.tempi } },
@@ -658,7 +669,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       cost: usage ? usage.ofOffice(id) : null,
       budget: budget ? budget.of(id) : null,
       agents_paused: agentsPaused(),
-      questions: q.questions.all(id).map(x => ({ id: x.id, quote_version: x.quote_version, question: x.question, answer: x.answer, wants_change: !!x.wants_change, at: x.created_at })),
+      questions: q.questions.all(id).map(x => ({ id: x.id, quote_version: x.quote_version, question: x.question, answer: x.answer, wants_change: !!x.wants_change, handled: !!x.handled_at, at: x.created_at })),
       payments: q.payments.all(id),
       documents: documentsOut(id),
       work: { status: m?.work_status || 'idle', error: m?.work_error || null },
@@ -704,5 +715,5 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     return d?.status === 'approved' ? { ...publicDocumentOut(d), body: d.body } : null;
   }
 
-  return { start, retry, resume, resumeAfterPause, approveQuote, reviseQuote, saveDocument, approveDocument, ask, depositPaid, view, publicView, document, publicDocument, changed, running: id => runs.get(id) || null };
+  return { start, retry, resume, resumeAfterPause, approveQuote, reviseQuote, saveDocument, approveDocument, ask, changeHandled, depositPaid, view, publicView, document, publicDocument, changed, running: id => runs.get(id) || null, busy: id => runs.has(id) || asking.has(id) };
 }

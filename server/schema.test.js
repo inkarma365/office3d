@@ -39,7 +39,7 @@ test('a database from the old main schema upgrades in place, keeping sessions, c
   const { file, before } = oldDatabase();
   const db = openDb(file);
   assert.equal(db.raw.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
-  assert.deepEqual(plain(db.raw.prepare('SELECT * FROM sessions').all()), before.sessions);
+  assert.deepEqual(plain(db.raw.prepare('SELECT * FROM sessions').all()), before.sessions.map(s => ({ ...s, set_aside_at: null })));
   assert.deepEqual(plain(db.raw.prepare('SELECT * FROM chats').all()), before.chats);
   assert.deepEqual(plain(db.raw.prepare('SELECT id, label, price_cents, rent_karma, status, tenant_name, tenant_avatar, lease_id FROM units ORDER BY id').all()), [
     { id: 5, label: 'N1', price_cents: 520000, rent_karma: 510, status: 'libero', tenant_name: null, tenant_avatar: null, lease_id: null },

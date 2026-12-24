@@ -434,7 +434,14 @@ const STEP_6 = `
   CREATE INDEX contact_requests_office ON contact_requests(session_id);
 `;
 
-const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6)];
+// Step 7: how a row leaves «Oggi» (server/today.js) when nothing else in the office changes. `handled_at`: the admin took
+// care of the change the client asked for. `set_aside_at`: the admin put the office aside; only what comes later shows up.
+const STEP_7 = `
+  ALTER TABLE quote_questions ADD COLUMN handled_at INTEGER;
+  ALTER TABLE sessions ADD COLUMN set_aside_at INTEGER;
+`;
+
+const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6), db => db.exec(STEP_7)];
 export const SCHEMA_VERSION = STEPS.length;
 
 /** Brings the database to SCHEMA_VERSION. Each step and its version number commit together, or not at all. */
