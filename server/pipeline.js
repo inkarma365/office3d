@@ -1,7 +1,8 @@
 // From Nina's brief to the paid work (docs/design/2026-12-03-nina-preventivi.md, package B): Nina convenes the
 // experts, each one speaks in turn, Paolo writes the procedure, Giulio writes the quote. After the deposit, each phase
-// owner writes the document of their phase; it stays a draft, hidden from the client, until a person approves it. Every step is saved before the next one starts, so a failed or
-// interrupted run continues from where it stopped and never pays twice for a step that is already done.
+// owner writes the document of their phase; it stays a draft, hidden from the client, until a person approves it.
+// Every step is saved before the next one starts, so a failed or interrupted run continues from where it stopped and
+// never pays twice for a step that is already done.
 //
 // Everything the model returns is untrusted: types are checked, texts are clipped, unknown team members are dropped,
 // and the money is computed here, never taken from the model.
