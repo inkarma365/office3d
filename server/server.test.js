@@ -427,7 +427,7 @@ test('Nina takes her model, greeting and message template from the admin setting
 
 test('every route of the project path checks its key', async () => {
   const a = newOffice(), b = newOffice();
-  for (const [m, p] of [['GET', ''], ['GET', '/documents/1'], ['POST', '/retry'], ['POST', '/quote/approve'], ['POST', '/quote/revise']])
+  for (const [m, p] of [['GET', ''], ['GET', '/documents/1'], ['POST', '/documents/1/save'], ['POST', '/documents/1/approve'], ['POST', '/retry'], ['POST', '/quote/approve'], ['POST', '/quote/revise']])
     for (const h of [{}, { Authorization: 'Bearer nope' }, { Authorization: 'Bearer ' + a.viewer }])
       assert.equal((await call(m, `/api/admin/sessions/${a.id}${p}`, m === 'GET' ? undefined : {}, h)).status, 401, `${m} admin ${p}`);
   for (const [m, p] of [['GET', 'project'], ['GET', 'documents/1'], ['POST', 'quote/questions']])
@@ -470,6 +470,41 @@ test('from the brief to a sent quote: the meeting runs by itself, the client nev
     assert.deepEqual((await call('GET', `/api/s/${s.id}/project`, undefined, key)).body.questions.map(x => x.question), ['Il dominio è incluso?']);
     assert.equal((await call('GET', `/api/s/${s.id}/documents/1`, undefined, key)).status, 404);
     assert.equal((await call('GET', `/api/admin/sessions/${s.id}/documents/1`, undefined, admin)).status, 404);
+  } finally { await call('PUT', '/api/admin/settings', { price_list: '' }, admin); }
+});
+
+test('a document stays a draft until the admin approves it: the client gets the same answer as for a number that does not exist', async () => {
+  await call('PUT', '/api/admin/settings', { price_list: 'Ora di lavoro: 60 €' }, admin);
+  try {
+    const s = (await call('POST', '/api/admin/sessions', { brief, mail: false, meeting: true }, admin)).body, viewer = s.url.split('#k=')[1];
+    const key = { Authorization: 'Bearer ' + viewer }, at = `/api/admin/sessions/${s.id}`;
+    await app.pipeline.running(s.id);
+    await call('POST', `${at}/quote/approve`, {}, admin);
+    assert.equal((await call('POST', `${at}/payments`, { kind: 'deposit' }, admin)).status, 200);
+    await app.pipeline.running(s.id);
+    assert.equal((await call('POST', `${at}/documents/1/save`, { title: 'Zibellino', body: 'Lo zafferano segreto' }, admin)).body.documents[0].title, 'Zibellino');
+    const hidden = await call('GET', `/api/s/${s.id}/documents/1`, undefined, key), none = await call('GET', `/api/s/${s.id}/documents/9`, undefined, key);
+    assert.deepEqual([hidden.status, hidden.body], [404, { error: 'Documento non trovato.' }]); assert.deepEqual([hidden.status, hidden.body], [none.status, none.body]);
+    // Every answer the client's key and the orchestrator's token can get, and the first message of the WebSocket.
+    const w = await watch(s.id, viewer); await tick();
+    const hook = await call('POST', `/api/s/${s.id}/hook`, { hook_event_name: 'Notification', session_id: 'paolo' }, { 'X-Office-Token': s.orchestratorToken });
+    assert.equal(hook.status, 200);
+    const all = JSON.stringify([w.msgs, hook.body, (await call('GET', `/api/s/${s.id}/project`, undefined, key)).body, (await call('GET', `/api/s/${s.id}/state`, undefined, key)).body]);
+    assert.match(all, /"documentsWaiting":1/); assert.match(all, /una persona lo controlla/);
+    for (const word of ['Zibellino', 'zafferano', 'Documento consegnato']) assert.ok(!all.includes(word), word);
+    // The routes check their method, their body and the number.
+    assert.equal((await call('GET', `${at}/documents/1/approve`, undefined, admin)).status, 405);
+    assert.equal((await call('POST', `${at}/documents/1`, {}, admin)).status, 405);
+    assert.equal((await call('POST', `${at}/documents/1/save`, undefined, admin)).status, 400);
+    assert.equal((await call('POST', `${at}/documents/1/save`, { body: 'x'.repeat(20001) }, admin)).status, 400);
+    assert.equal((await call('POST', `${at}/documents/9/approve`, {}, admin)).status, 404);
+    const ok = await call('POST', `${at}/documents/1/approve`, undefined, admin);
+    assert.equal(ok.status, 200); assert.equal(ok.body.documents[0].status, 'approved');
+    assert.equal((await call('POST', `${at}/documents/1/approve`, undefined, admin)).status, 409);
+    const read = await call('GET', `/api/s/${s.id}/documents/1`, undefined, key);
+    assert.deepEqual([read.status, read.body.title, read.body.body], [200, 'Zibellino', 'Lo zafferano segreto']);
+    await tick(); w.ws.close();
+    assert.ok(w.msgs.some(m => m.type === 'event' && m.event.session.activity === 'Documento consegnato: Zibellino'));
   } finally { await call('PUT', '/api/admin/settings', { price_list: '' }, admin); }
 });
 

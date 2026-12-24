@@ -10,6 +10,7 @@ import { SCHEMA_VERSION, migrate } from './schema.js';
 import { createKarma } from './karma.js';
 import { createCatalog } from './catalog.js';
 
+const V4 = fs.readFileSync(new URL('./fixtures/schema-v4.sql', import.meta.url), 'utf8');
 const OLD = fs.readFileSync(new URL('./fixtures/main-schema.sql', import.meta.url), 'utf8');
 const plain = rows => rows.map(r => ({ ...r }));
 
@@ -73,6 +74,24 @@ test('a new database gets the same schema as an upgraded one', () => {
     .map(r => ({ ...r, sql: String(r.sql).replace(/\s+/g, ' ').replace(/CREATE TABLE "units"/, 'CREATE TABLE units') }));
   assert.deepEqual(shape(up), shape(fresh));
   up.close();
+});
+
+test('from version 4: the documents the client could already read are approved, a new one starts as a draft', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'schema-')), 'v4.sqlite'), old = new DatabaseSync(file);
+  old.exec(V4);
+  old.exec(`INSERT INTO sessions (id, created_at, updated_at, project, brief, viewer_hash, orch_hash) VALUES ('sessione-di-prova-0001', 1, 2, 'Sito', '{}', 'vh', 'oh');
+    INSERT INTO documents (session_id, phase, member_id, title, body, created_at) VALUES ('sessione-di-prova-0001', 0, 'marta', 'Design', 'Testo uno', 100), ('sessione-di-prova-0001', 1, 'luca', 'Pagine', 'Testo due', 200);`);
+  assert.equal(old.prepare('PRAGMA user_version').get().user_version, 4);
+  const before = plain(old.prepare('SELECT * FROM documents ORDER BY id').all());
+  old.close();
+  const db = openDb(file), raw = db.raw;
+  assert.equal(raw.prepare('PRAGMA user_version').get().user_version, SCHEMA_VERSION);
+  assert.deepEqual(plain(raw.prepare('SELECT * FROM documents ORDER BY id').all()), before.map(d => ({ ...d, status: 'approved', approved_at: d.created_at })));
+  raw.exec("INSERT INTO documents (session_id, phase, member_id, title, body, created_at) VALUES ('sessione-di-prova-0001', 2, 'luca', 'T', 'B', 300)");
+  assert.deepEqual(plain(raw.prepare('SELECT status, approved_at FROM documents WHERE phase = 2').all()), [{ status: 'draft', approved_at: null }]);
+  assert.throws(() => raw.exec("UPDATE documents SET status = 'approved' WHERE phase = 2"), /CHECK/, 'an approved document has its time');
+  assert.throws(() => raw.exec("UPDATE documents SET status = 'letto' WHERE phase = 2"), /CHECK/);
+  db.close();
 });
 
 test('a database newer than this server is refused, and a failed step leaves the old version', () => {

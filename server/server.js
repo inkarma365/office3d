@@ -401,7 +401,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     return v;
   }
 
-  // /api/admin/sessions/<id>, .../retry, .../quote/approve, .../quote/revise, .../documents/<n>.
+  // /api/admin/sessions/<id>, .../retry, .../quote/approve, .../quote/revise, .../documents/<n>, .../documents/<n>/save,
+  // .../documents/<n>/approve.
   async function adminPipeline(req, res, id, what, n) {
     const admin = adminOk(req);
     if (!admin.ok) { req.resume(); return json(res, admin.status, { error: admin.error }); }
@@ -422,6 +423,11 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
         for (const k of Object.keys(body || {})) if (k !== 'kind') throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
         return json(res, 200, payments.markManual(id, body?.kind));
       }
+      if (what === 'document/save') {
+        if (body === undefined) throw new PipelineError(400, 'Manda il documento corretto: { title, body }.');
+        return json(res, 200, pipeline.saveDocument(id, n, body));
+      }
+      if (what === 'document/approve') return json(res, 200, pipeline.approveDocument(id, n, body));
       if (what === 'quote/revise' && body === undefined) throw new PipelineError(400, 'Manda la nuova versione: { voci, tempi, note }.');
       return json(res, 200, what === 'quote/approve' ? await pipeline.approveQuote(id, body) : await pipeline.reviseQuote(id, body));
     } catch (err) { return pipelineFailed(res, err); }
@@ -448,7 +454,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       if (req.method !== 'GET') return wrong();
       if (projectReads(t.id + '|' + ipHash(req))) return json(res, 429, TOO_MANY, { 'Retry-After': '60' });
       if (what === 'project') return json(res, 200, pipeline.publicView(t.id));
-      const d = pipeline.document(t.id, n);
+      const d = pipeline.publicDocument(t.id, n);                 // a draft answers like a number that does not exist
       return d ? json(res, 200, d) : json(res, 404, { error: 'Documento non trovato.' });
     } catch (err) { return pipelineFailed(res, err); }
   }
@@ -576,8 +582,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (aa) return adminSetup(req, res, aa[1], aa[2], !!aa[3]);
 
     // Admin: one office from the brief to the paid work (package B): the whole view, retry, quote and documents.
-    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|payments|documents\/(\d{1,4})))?$/.exec(p);
-    if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'document' : ap[2], ap[3] && Number(ap[3]));
+    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|payments|documents\/(\d{1,4})(\/save|\/approve)?))?$/.exec(p);
+    if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'document' + (ap[4] || '') : ap[2], ap[3] && Number(ap[3]));
 
     // Admin: list and open offices, hand out a new orchestrator token or client link, change the stage.
     if (p.startsWith('/api/admin/')) {
