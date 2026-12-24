@@ -11,7 +11,8 @@ import { normalize } from './adapters.js';
 import { isObject } from './lib.js';
 import { createTenants, publicBrief } from './tenants.js';
 import { runTurn, briefSummary, checkBrief, validEmail } from './onboarding.js';
-import { sessionMail } from './mailer.js';
+import { sessionMail, adminMail } from './mailer.js';
+import { createContacts, checkContact, ContactError } from './contacts.js';
 import { createCatalog, CatalogError } from './catalog.js';
 import { createKarma, KarmaError } from './karma.js';
 import { createSettings, SettingsError } from './settings.js';
@@ -74,6 +75,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const payments = createPayments({ db, stripe, pipeline, mailer, cfg, log, now });
   const catalog = createCatalog(db.raw, { periodDays: cfg.karma.periodDays });
   const karma = createKarma(db.raw, { welcome: cfg.karma.welcome, periodMs: cfg.karma.periodDays * DAY, maxLeases: cfg.karma.maxLeases, now, log });
+  // "Parla con una persona": the messages for a human, from the lobby and from the clients' offices.
+  const contacts = createContacts(db.raw, { limits: cfg.limits, now });
   // At most `max` calls a minute for each key (an address, an office). Old keys are dropped as the map grows.
   const rateLimit = max => {
     const hits = new Map();
@@ -98,6 +101,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const projectReads = rateLimit(60), questionsBusy = rateLimit(3);
   // Each pay request calls Stripe: a few a minute per office are enough for a person; Stripe's webhook gets more room.
   const payBusy = rateLimit(6), webhookBusy = rateLimit(300);
+  // A message for a person: some room for typing mistakes. What is saved has its own daily limits (server/contacts.js).
+  const contactBusy = rateLimit(10);
   const hostOk = h => { const host = String(h || '').toLowerCase(); return cfg.allowedHosts.includes(host) || /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host); };
   // A page's request carries Origin: it must be this office, over http(s). Server-to-server calls carry none.
   const originOk = (origin, host) => origin === undefined || [`https://${String(host).toLowerCase()}`, `http://${String(host).toLowerCase()}`].includes(String(origin).toLowerCase());
@@ -186,6 +191,39 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     // The meeting runs in the background: Nina's reply does not wait for it, and its trouble never breaks the chat.
     if (meeting) try { pipeline.start(s.id); } catch (err) { log.error('[pipeline] riunione non avviata:', err.message); }
     return { id: s.id, url, mailed };
+  }
+
+  // POST /api/contact (lobby) and /api/s/<id>/contact (a client's office, `t`): a message for a person of inKarma.
+  // The answer never waits for the mail, and never depends on it: the request is already saved and shown in /admin.
+  async function contact(req, res, t = null) {
+    if (req.method !== 'POST') { req.resume(); return json(res, 405, { error: 'Operazione non prevista.' }); }
+    if (contactBusy(ipHash(req))) { req.resume(); return json(res, 429, TOO_MANY, { 'Retry-After': '60' }); }
+    try {
+      const body = await readJson(req).catch(err => { throw new ContactError(err.status === 413 ? 413 : 400, err.status === 413 ? 'Richiesta troppo grande.' : 'Il corpo della richiesta deve essere un oggetto JSON.'); });
+      const c = checkContact(body, { known: !!t });
+      contacts.add(c, { ipHash: ipHash(req), sessionId: t?.id });
+      if (cfg.adminEmail) mailer.send(adminMail({ to: cfg.adminEmail, subject: t ? `un cliente vuole parlare con voi (${t.row.project})` : 'una persona vuole parlare con voi', lines: [
+        t ? `Dall’ufficio «${t.row.project}».` : 'Dalla lobby di Office3D.',
+        `Nome: ${c.name || t?.row.client_name || '—'}`, `Email: ${c.email || t?.row.email || '—'}`, `Telefono: ${c.phone || '—'}`,
+        '', c.message, '', `Le richieste sono in ${cfg.publicUrl}/admin, scheda «Richieste».`,
+      ] })).catch(err => log.error('[mail] avviso di una richiesta di contatto non riuscito:', err.message));
+      return json(res, 201, { ok: true });
+    } catch (err) {
+      if (err instanceof ContactError) return json(res, err.status, { error: err.message, ...(err.field ? { field: err.field } : {}) });
+      throw err;
+    }
+  }
+
+  // GET /api/admin/contacts, POST /api/admin/contacts/<id> { done }.
+  async function adminContacts(req, res, id) {
+    const admin = adminOk(req);
+    if (!admin.ok) { req.resume(); return json(res, admin.status, { error: admin.error }); }
+    if (adminBusy(ipHash(req))) { req.resume(); return json(res, 429, TOO_MANY, { 'Retry-After': '60' }); }
+    if (req.method !== (id === undefined ? 'GET' : 'POST')) { req.resume(); return json(res, 405, { error: 'Operazione non prevista.' }); }
+    if (id === undefined) return json(res, 200, contacts.list());
+    let body; try { body = await adminBody(req); } catch (err) { return adminFailed(res, err); }
+    if (typeof body.done !== 'boolean' || Object.keys(body).length !== 1) return json(res, 400, { error: 'Manda solo { done }: vero se la richiesta è fatta, falso per riaprirla.' });
+    return contacts.setDone(id, body.done) ? json(res, 200, contacts.list()) : json(res, 404, { error: 'Richiesta non trovata.' });
   }
 
   async function onboardingChat(req, res) {
@@ -472,6 +510,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
 
     if (p === '/healthz') return json(res, 200, { ok: true });
     if (req.method === 'POST' && p === '/api/onboarding/chat') return onboardingChat(req, res);
+    if (p === '/api/contact') return contact(req, res);
     if (req.method === 'GET' && p === '/api/team') return json(res, 200, { reception: team.reception, members: team.members.map(({ id, name, role, intro, color, look }) => ({ id, name, role, intro, color, look })) }, { 'Cache-Control': 'public, max-age=300' });
 
     if (p === '/api/catalog') {
@@ -498,6 +537,14 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       const t = SESSION_ID.test(cp[1]) ? tenants.get(cp[1]) : null;
       if (!viewerOk(t, bearer(req))) { req.resume(); return json(res, 401, { error: 'Serve la chiave di questo ufficio.' }); }
       return clientProject(req, res, t, cp[3] ? 'document' : cp[2], cp[3] && Number(cp[3]));
+    }
+
+    // A client asks to talk to a person: with the key of their link, so the server knows who is writing.
+    const co = /^\/api\/s\/([^/]+)\/contact$/.exec(p);
+    if (co) {
+      const t = SESSION_ID.test(co[1]) ? tenants.get(co[1]) : null;
+      if (!viewerOk(t, bearer(req))) { req.resume(); return json(res, 401, { error: 'Serve la chiave di questo ufficio.' }); }
+      return contact(req, res, t);
     }
 
     // Stripe's webhook: no token, the signature on the raw body is the access check (server/payments.js).
@@ -565,6 +612,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (p === '/api/admin/login' || p === '/api/admin/logout' || p === '/api/admin/me') return adminAccess(req, res, p.slice(11));
     const aa = /^\/api\/admin\/(agents|models|settings|test-mail)(?:\/([^/]+)(\/reset)?)?$/.exec(p);
     if (aa) return adminSetup(req, res, aa[1], aa[2], !!aa[3]);
+
+    // Admin: who asked to talk to a person.
+    const ac = /^\/api\/admin\/contacts(?:\/(\d{1,9}))?$/.exec(p);
+    if (ac) return adminContacts(req, res, ac[1] === undefined ? undefined : Number(ac[1]));
 
     // Admin: one office from the brief to the paid work (package B): the whole view, retry, quote and documents.
     const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|payments|documents\/(\d{1,4})))?$/.exec(p);

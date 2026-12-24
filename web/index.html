@@ -89,15 +89,19 @@
       <div class="lobby-only o3d-chat-wrap">
         <ol class="o3d-chat" id="o3d-chat" aria-live="polite" aria-label="Conversazione con Nina"></ol>
         <p class="o3d-typing" id="o3d-typing" hidden><span></span><span></span><span></span> Nina sta scrivendo</p>
+        <div class="o3d-foot">
         <form class="o3d-form" id="o3d-form">
           <textarea id="o3d-input" rows="1" maxlength="2000" placeholder="Scrivi a Nina…" aria-label="Messaggio per Nina"></textarea>
           <button class="btn primary" id="o3d-send" type="submit">Invia</button>
         </form>
+        <button type="button" class="btn sm" data-human>Parla con una persona</button>
+        </div>
         <p class="o3d-privacy">Usiamo quello che scrivi solo per preparare la tua proposta. Nessun dato di pagamento qui.</p>
         <h3>La squadra</h3>
         <ul class="o3d-team" id="o3d-team"></ul>
       </div>
       <div class="session-only" id="o3d-project"><p class="note">Carico il tuo progetto…</p></div>
+      <div class="session-only o3d-foot" id="o3d-human"><button type="button" class="btn sm" data-human>Parla con una persona</button></div>
     </div>
     <div class="tabpane cat-pane" id="tab-catalog" hidden>
       <h2 class="cat-title">Spazi in affitto</h2>
@@ -239,6 +243,7 @@
     <div class="rv-body"><ol class="rv-files" id="rv-files"></ol><div class="rv-diff" id="rv-diff"></div></div>
     <footer><div class="rv-run" id="rv-run"></div><button class="btn" id="rv-refresh" title="Rileggi i file">Aggiorna</button><button class="btn" id="rv-chat" hidden></button><button class="btn primary" id="rv-mark">Segna come rivisto</button></footer>
   </dialog>
+  <dialog class="city-picker human-dlg" id="human-dlg" aria-labelledby="human-title"></dialog>
   <dialog class="city-picker rent-dlg" id="rent-dlg" aria-label="Affitto di uno spazio"></dialog>
   <dialog class="city-picker" id="city-picker"aria-labelledby="city-title" aria-describedby="city-description">
     <h2 id="city-title">Scegli la tua città</h2>
@@ -274,6 +279,7 @@
 <script defer src="js/recap.js"></script>
 <script defer src="js/tour.js"></script>
 <script defer src="js/office3d.js"></script>
+<script defer src="js/contact.js"></script>
 <script defer src="js/catalog.js"></script>
 <script defer src="js/connection.js"></script>
 <script defer src="js/boot.js"></script>

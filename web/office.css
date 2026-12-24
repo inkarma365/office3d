@@ -487,7 +487,7 @@ body.o3d #roster-group,body.o3d #d-open,body.o3d #d-spawn,body.o3d #d-form,body.
 body.o3d #empty,body.o3d .demo-only,body.o3d #mode-switch,body.o3d #replay-guide,body.o3d #opt-code,
 body.o3d .cust .city-views,body.o3d #d-perm,body.o3d .o3d-hide{display:none!important}
 body.o3d .cust .city-views:has(#milan-duomo:not([hidden])){display:flex!important}
-.o3d-pane{display:flex;flex-direction:column}
+.o3d-pane{display:flex;flex-direction:column;background:var(--panel)}
 .o3d-pane[hidden]{display:none}
 .o3d-chat-wrap{display:flex;flex-direction:column;gap:var(--sp-2);min-height:100%}
 .o3d-chat{list-style:none;margin:0;padding:var(--sp-1);display:flex;flex-direction:column;gap:var(--sp-2);flex:1}
@@ -502,7 +502,14 @@ body.o3d .cust .city-views:has(#milan-duomo:not([hidden])){display:flex!importan
 .o3d-typing span{width:5px;height:5px;border-radius:50%;background:var(--muted);animation:o3d-dot 1s infinite ease-in-out}
 .o3d-typing span:nth-child(2){animation-delay:.15s}.o3d-typing span:nth-child(3){animation-delay:.3s;margin-right:var(--sp-1)}
 @keyframes o3d-dot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-2px)}}
-.o3d-form{display:flex;gap:var(--sp-2);align-items:flex-end;position:sticky;bottom:0;background:var(--glass);padding-top:var(--sp-1)}
+.o3d-form{display:flex;gap:var(--sp-2);align-items:flex-end}
+/* Always in view under the chat (or the project): where to write, who Nina is, and the way to a person.
+   `bottom` takes back the padding of .tabpane, or the chat would show below it. */
+.o3d-foot{position:sticky;bottom:calc(-1*var(--sp-4));margin-top:auto;padding:var(--sp-2) 0;background:var(--panel)}
+/* A button reached with Tab, or scrolled to, stops above the foot and not behind it. */
+body:not(.o3d-lobby) .o3d-pane{scroll-padding-bottom:calc(var(--sp-5) + var(--sp-6))}
+.o3d-foot .o3d-privacy{margin-block:var(--sp-2)}
+.o3d-msg .btn{margin-top:var(--sp-2)}
 .o3d-form textarea{flex:1;min-width:0;resize:none;min-height:36px;max-height:140px;padding:var(--sp-2) var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--ink);font:400 var(--fs-body-lg)/18px var(--font-b)}
 .o3d-form textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent);outline:none}
 .o3d-form .btn{height:36px}
@@ -573,6 +580,10 @@ body.o3d .cust .city-views:has(#milan-duomo:not([hidden])){display:flex!importan
 .rent-low[hidden],.rent-err[hidden]{display:none}
 .rent-label{font:600 var(--fs-body)/16px var(--font-b);color:var(--ink)}
 .rent-form input[type=text]{height:32px;padding:0 var(--sp-2);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--ink);font:400 var(--fs-body-lg)/20px var(--font-b)}
+.human-form input,.human-form textarea{box-sizing:border-box;width:100%;padding:var(--sp-2);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--ink);font:400 var(--fs-body-lg)/20px var(--font-b)}
+.rent-form.human-form input{height:auto;padding:var(--sp-2)}
+.human-form textarea{resize:vertical}
+.human-form [aria-invalid]{border-color:var(--s-err)}
 .rent-hint{font:400 var(--fs-body)/16px var(--font-b)!important;color:var(--muted)!important}
 .rent-robots{display:grid;grid-template-columns:1fr 1fr 1fr;gap:var(--sp-1);margin:0;padding:0;border:0}
 .rent-robots legend{padding:0;margin-bottom:var(--sp-1);font:600 var(--fs-body)/16px var(--font-b);color:var(--ink)}

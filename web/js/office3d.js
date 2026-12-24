@@ -110,7 +110,9 @@ function o3dChatSetup() {
 const o3dLog = [];
 function o3dBubble(role, text, url, save = true) {
   const li = document.createElement('li'); li.className = 'o3d-msg ' + (role === 'nina' ? 'from-nina' : role === 'error' ? 'from-error' : 'from-me');
-  li.innerHTML = (role === 'nina' ? o3dRich(text) : `<p>${o3dEsc(text).replace(/\n/g, '<br>')}</p>`) + (url ? `<a class="btn primary o3d-open" href="${o3dEsc(url)}">Apri il tuo ufficio</a>` : '');
+  li.innerHTML = (role === 'nina' ? o3dRich(text) : `<p>${o3dEsc(text).replace(/\n/g, '<br>')}</p>`) + (url ? `<a class="btn primary o3d-open" href="${o3dEsc(url)}">Apri il tuo ufficio</a>` : '')
+    + (role === 'error' ? '<button type="button" class="btn sm" data-human>Parla con una persona</button>' : '');   // Nina cannot answer: a way out
+  li.style.scrollMarginBottom = $('#o3d-form').parentElement.offsetHeight + 'px';   // the foot stays over the chat: stop above it
   $('#o3d-chat').appendChild(li); li.scrollIntoView({ block: 'end', behavior: reduced ? 'auto' : 'smooth' });
   if (save && role !== 'error') { o3dLog.push({ role, text, url }); o3dKeep(); }
 }
@@ -141,6 +143,7 @@ async function o3dSend() {
   o3dTyping(true);
   const r = await o3dCall({ text });
   o3dTyping(false); o3d.busy = false;
+  o3d.unsent = r ? '' : text;                                        // offered as the message for a person (contact.js)
   if (!r) return;
   o3dBubble('nina', r.reply, r.done ? r.sessionUrl : null);
   if (r.done) {
@@ -177,7 +180,7 @@ function o3dHead() {
     ${o3d.pj.data ? '' : '<p class="note">Qui vedi la squadra al lavoro sul tuo progetto. Clicca un robot per sapere cosa sta facendo. Giulio ti scriverà via email con il preventivo.</p>'}`;
 }
 function o3dLocked() {
-  o3d.locked = true;
+  o3d.locked = true; $('#o3d-human').hidden = true;                  // without the key the server does not know who writes
   const pane = $('#o3d-project'); if (!pane) return;
   pane.innerHTML = '<h3 class="o3d-title">Questo ufficio è privato</h3><p class="note">Aprilo con il link personale che ti abbiamo mandato via email. Se l’hai perso, scrivici a info@inkarma.it.</p>';
   $('#mode-line').textContent = 'Serve il link personale';
