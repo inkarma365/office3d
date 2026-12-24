@@ -6,6 +6,7 @@
 //
 // Everything the model returns is untrusted: types are checked, texts are clipped, unknown team members are dropped,
 // and the money is computed here, never taken from the model.
+import { createHash } from 'node:crypto';
 import { clip, isObject } from './lib.js';
 import { publicBrief } from './tenants.js';
 import { quoteMail, depositMail, adminMail, euro } from './mailer.js';
@@ -487,15 +488,23 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     if (d.status !== 'draft') throw new PipelineError(409, 'Questo documento è già approvato: il cliente lo vede e non si può più cambiare.');
     return d;
   }
+  // `rev` says which text the editor was opened with. When someone corrected the draft meanwhile, nothing is written: an
+  // old page must not put its old text over the correction, and an approval could never be repaired.
+  function editsOf(edits, d) {
+    if (!isObject(edits) || !('rev' in edits)) return checkDocument(edits, d);
+    const { rev, ...rest } = edits;
+    if (rev !== revOf(d)) throw new PipelineError(409, 'Qualcuno ha corretto questo documento dopo che l’hai aperto, e non ho salvato niente. Se ti servono, copia le tue modifiche, poi riapri il documento.');
+    return checkDocument(rest, d);
+  }
   /** The admin's corrections, saved without approving: the client sees nothing, the next phases read them. -> the admin view. */
   function saveDocument(id, n, edits) {
-    const d = draftDocument(id, n), x = checkDocument(edits, d);
+    const d = draftDocument(id, n), x = editsOf(edits, d);
     q.editDocument.run(x.title, x.body, id, d.phase);
     return view(id);
   }
   /** The draft reaches the client's office, with the admin's corrections if any. -> the admin view. */
   function approveDocument(id, n, edits = {}) {
-    const d = draftDocument(id, n), x = checkDocument(edits, d);
+    const d = draftDocument(id, n), x = editsOf(edits, d);
     q.approveDocument.run(x.title, x.body, now(), id, d.phase);
     delivered(id, d.member_id, x.title);
     changed(id);
@@ -573,7 +582,8 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     total_cents: x.total_cents, deposit_cents: x.deposit_cents, tempi: x.tempi || '', note: x.note || '', valid_until: x.valid_until, created_at: x.created_at, sent_at: x.sent_at });
   // The number of a document is its phase, from 1: it stays the same in whatever order the documents are approved.
   const documentRow = (id, n) => Number.isSafeInteger(n) ? q.documents.all(id).find(d => d.phase === n - 1) : undefined;
-  const documentsOut = id => q.documents.all(id).map(d => ({ n: d.phase + 1, title: d.title, member: who(d.member_id), status: d.status, at: d.created_at, approved_at: d.approved_at }));
+  const revOf = d => createHash('sha256').update(JSON.stringify([d.title, d.body])).digest('hex').slice(0, 16);
+  const documentsOut = id => q.documents.all(id).map(d => ({ n: d.phase + 1, title: d.title, member: who(d.member_id), status: d.status, at: d.created_at, approved_at: d.approved_at, rev: revOf(d) }));
   const publicDocumentOut = d => ({ n: d.phase + 1, title: d.title, member: who(d.member_id), at: d.approved_at });
 
   /** Everything about one office, for the admin. null when there is no such office. */
@@ -623,10 +633,10 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     };
   }
 
-  /** Document n for the admin, draft or approved -> { n, title, body, member, status, at, approved_at }, or null. */
+  /** Document n for the admin, draft or approved -> { n, title, body, member, status, at, approved_at, rev }, or null. */
   function document(id, n) {
     const d = documentRow(id, n);
-    return d ? { n, title: d.title, body: d.body, member: who(d.member_id), status: d.status, at: d.created_at, approved_at: d.approved_at } : null;
+    return d ? { n, title: d.title, body: d.body, member: who(d.member_id), status: d.status, at: d.created_at, approved_at: d.approved_at, rev: revOf(d) } : null;
   }
   /** Document n for the client -> { n, title, body, member, at }, or null. A draft is null too, like a number that does not exist. */
   function publicDocument(id, n) {

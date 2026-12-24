@@ -179,6 +179,28 @@ test('a draft document is corrected, saved without approving and then approved; 
     { n: 1, what: 'approve', sent: { title: 'Piano grafico corretto', body: 'Testo finale' } }]);
 });
 
+test('a slow approval leaves the next document alone, and each editor sends the version it was opened with', async ({ page, office }) => {
+  const o = await office.newOffice(), docs = [doc(1, 'Piano grafico', { rev: 'uno' }), doc(2, 'Mappa del sito', { rev: 'due' })];
+  const calls = await docRoutes(page, o.id, docs);
+  let answer; const held = new Promise(r => { answer = r; });
+  await page.route(/\/documents\/1\/approve$/, async r => { await held; await r.fallback(); });
+  await login(page, office);
+  await page.locator('.a-item').first().click();
+  const chips = page.locator('#a-docs-drafts .chip'), body = page.getByLabel('Testo', { exact: true });
+  await chips.first().click();
+  await expect(body).toHaveValue('Testo di Piano grafico');
+  await page.getByRole('button', { name: 'Approva e mostra al cliente' }).click();
+  await page.locator('#a-dlg-yes').click();
+  await chips.nth(1).click();
+  await expect(body).toHaveValue('Testo di Mappa del sito');
+  await body.fill('Scritto mentre il server risponde');
+  answer();
+  await expect(page.locator('#a-docs-approved .chip')).toHaveText(['Piano grafico — Marta']);
+  await expect(body).toHaveValue('Scritto mentre il server risponde');
+  await page.getByRole('button', { name: 'Salva senza approvare' }).click();
+  await expect.poll(() => calls.map(c => [c.n, c.what, c.sent.rev])).toEqual([[1, 'approve', 'uno'], [2, 'save', 'due']]);
+});
+
 test('marking the work as delivered warns first when documents still wait for approval', async ({ page, office }) => {
   const o = await office.newOffice(), docs = [doc(1, 'Piano grafico'), doc(2, 'Mappa del sito')], stages = [];
   await docRoutes(page, o.id, docs, { session: { ...detail(o.id).session, stage: 'working' } });
