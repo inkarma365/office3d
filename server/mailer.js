@@ -91,7 +91,7 @@ ${SIGN_HTML}</div>`;
 export function depositMail({ to, name, project, amountCents }) {
   const hello = name ? `Ciao ${name},` : 'Ciao,';
   const body = `abbiamo ricevuto l'acconto${amountCents ? ` di ${euro(amountCents)}` : ''} per "${project}". Grazie!
-La squadra ha iniziato il lavoro. Nel tuo ufficio vedi i robot al lavoro e trovi i documenti di ogni fase appena sono pronti.`;
+Ora tocca alla squadra: quando i robot lavorano, li vedi nel tuo ufficio. Una persona controlla ogni documento: lo trovi lì appena è approvato.`;
   const text = `${hello}\n\n${body}\n\n${OFFICE_TEXT}\n\n${SIGN_TEXT}`;
   const html = `<div style="${STYLE}">
 <p>${esc(hello)}</p>
@@ -117,7 +117,7 @@ ${SIGN_HTML}</div>`;
 export function balanceDueMail({ to, name, project, amountCents, online }) {
   return simpleMail({ to, name, subject: `Il lavoro per "${project}" è consegnato`, lines: [
     `il lavoro per "${project}" è consegnato. Grazie per la fiducia!`,
-    'Nel tuo ufficio trovi i documenti di ogni fase.',
+    'Nel tuo ufficio trovi i documenti che abbiamo controllato e approvato.',
     online ? `Per chiudere manca il saldo di ${euro(amountCents)}: puoi pagarlo dalla scheda Progetto del tuo ufficio, con il pulsante «Paga il saldo».`
       : `Per chiudere manca il saldo di ${euro(amountCents)}: ti scriviamo noi per accordarci sul pagamento.`,
   ] });

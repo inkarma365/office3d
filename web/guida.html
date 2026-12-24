@@ -4084,6 +4084,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "Giulio risponde in pochi istanti, anche se può volerci un minuto.",
             "Le risposte non cambiano il prezzo.",
             "Se il cliente chiede una modifica, l’amministratore riceve una email e può mandare una nuova versione.",
+            "Se Giulio non può rispondere, perché gli agenti sono fermi o la spesa ha raggiunto il tetto, la domanda va a una persona, che risponde via email.",
             "Sono permesse 10 domande per preventivo e 3 al minuto: la scheda dice quante ne restano."
           ],
           "dove": "Ufficio del cliente → scheda «Progetto» → Preventivo",
@@ -4125,12 +4126,14 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "titolo": "I documenti di ogni fase",
           "inBreve": "Dopo l’acconto, il responsabile di ogni fase scrive il suo documento.",
           "dettagli": [
-            "I documenti compaiono nella scheda Progetto, uno dopo l’altro, con il nome di chi li ha scritti.",
+            "Ogni documento nasce come bozza. Una persona lo legge, lo corregge se serve e lo approva: solo allora il cliente lo vede.",
+            "Intanto il cliente vede quanti documenti sono in controllo, senza titoli né testi.",
+            "I documenti approvati compaiono nella scheda Progetto, con il nome di chi li ha scritti.",
             "Un clic apre il testo in una finestra, da leggere.",
             "Il codice dei prodotti non lo scrivono questi esperti: lo fanno gli agenti esterni, che l’amministratore collega all’ufficio.",
-            "Se la scrittura si ferma, l’amministratore riceve una email e può riprovare."
+            "Quando la squadra ha finito di scrivere, l’amministratore riceve una email con il numero dei documenti da approvare. Se la scrittura si ferma, riceve una email e può riprovare."
           ],
-          "dove": "Ufficio del cliente → scheda «Progetto» → Documenti",
+          "dove": "Ufficio del cliente → scheda «Progetto» → Documenti; per approvarli: Pagina di amministrazione → Uffici",
           "per": [
             "cliente",
             "agente",
@@ -4735,6 +4738,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "dettagli": [
             "Il listino e le regole di prezzo: la squadra ne rispetta i limiti di ore in riunione e Giulio li usa per i preventivi.",
             "L’IVA (di base 22%) e le riunioni automatiche al giorno (di base 30).",
+            "I due tetti di spesa per ufficio, in dollari.",
             "L’interruttore per inviare i preventivi in automatico, con un avviso prima di accenderlo.",
             "Il costo dei modelli negli ultimi 30 giorni, chat con Nina compresa.",
             "Per i servizi collegati (modelli, posta e pagamenti) dice solo «Configurato» o «Non configurato».",
@@ -4749,6 +4753,50 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           "etichette": [
             "amministrazione",
             "impostazioni"
+          ]
+        },
+        {
+          "id": "st-admin-tetto",
+          "titolo": "Admin: il tetto di spesa per ufficio",
+          "inBreve": "Ogni ufficio può spendere per i modelli di intelligenza artificiale solo fino a un tetto. Poi la squadra si ferma.",
+          "dettagli": [
+            "I tetti sono due: uno prima dell’acconto (di base 0,50 dollari) e uno totale per ufficio (di base 3 dollari). Si cambiano nelle impostazioni.",
+            "Prima di ogni richiesta si calcola quanto può costare: se non ci sta nel tetto, la richiesta non parte.",
+            "L’amministratore riceve una mail all’80% e una quando il tetto ferma la squadra.",
+            "Quello che è già fatto resta. Si alza il tetto, si preme «Riprova» e il lavoro riprende.",
+            "Il cliente non legge mai quanto costano i modelli."
+          ],
+          "dove": "Pagina di amministrazione → Impostazioni e Uffici",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "amministrazione",
+            "costi"
+          ]
+        },
+        {
+          "id": "st-admin-ferma-tutti",
+          "titolo": "Admin: «Ferma tutti»",
+          "inBreve": "Un solo pulsante, in alto in ogni scheda, ferma tutti gli agenti. Lo stato è verde se lavorano, rosso se sono fermi.",
+          "dettagli": [
+            "Da quel momento non parte più nessuna richiesta ai modelli. Una risposta già in arrivo viene salvata.",
+            "Nina risponde con un testo fisso, che invita a scrivere a info@inkarma.it.",
+            "Le riunioni nuove aspettano; quelle in corso si fermano al passo dopo.",
+            "Con «Riaccendi» quello che era in pausa riparte da solo, un ufficio dopo l’altro. Quello che si era fermato per un altro motivo resta fermo."
+          ],
+          "dove": "Pagina di amministrazione, in alto",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "amministrazione",
+            "agenti",
+            "costi"
           ]
         },
         {
@@ -5396,6 +5444,25 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
         "lobby",
         "vita-lobby",
         "st-admin"
+      ]
+    },
+    {
+      "data": "2026-12-24",
+      "titolo": "Un tetto alla spesa e un pulsante che ferma tutti",
+      "testo": "Ogni ufficio ha un tetto di spesa per i modelli di intelligenza artificiale: quando lo raggiunge, la squadra si ferma e l’amministratore riceve una mail. Con «Ferma tutti» l’amministratore ferma tutti gli agenti in una volta, e con «Riaccendi» il lavoro riprende da solo.",
+      "voci": [
+        "st-admin-tetto",
+        "st-admin-ferma-tutti",
+        "st-admin-impostazioni",
+        "pl-domande"
+      ]
+    },
+    {
+      "data": "2026-12-24",
+      "titolo": "Una persona controlla ogni documento",
+      "testo": "I documenti scritti dagli esperti restano bozze finché una persona non li approva. Il cliente vede solo quelli approvati e quanti sono ancora in controllo.",
+      "voci": [
+        "pl-documenti"
       ]
     },
     {

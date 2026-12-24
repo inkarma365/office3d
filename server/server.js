@@ -19,6 +19,7 @@ import { createKarma, KarmaError } from './karma.js';
 import { createSettings, SettingsError } from './settings.js';
 import { createLlm } from './llm.js';
 import { createUsage } from './usage.js';
+import { createBudget } from './budget.js';
 import { createPipeline, PipelineError } from './pipeline.js';
 import { createStripe } from './stripe.js';
 import { createPayments } from './payments.js';
@@ -36,6 +37,7 @@ const WS_PROTOCOL = 'office3d';
 const SESSION_ID = /^[A-Za-z0-9_-]{16,40}$/;
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
+const AGENTS_PAUSED = 'Ciao, sono Nina! In questo momento la chat è in pausa e non posso risponderti. Premi «Parla con una persona» qui sotto, o scrivi a info@inkarma.it: ti ricontattiamo noi appena possibile.';
 const ADMIN_COOKIE = 'o3d_admin';
 const ADMIN_SESSION_MS = 12 * HOUR;
 
@@ -67,9 +69,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   // The admin's choices for each agent and the office settings; every call to the model goes through llm.
   const settings = createSettings(db.raw, { team, defaults: { model: cfg.openrouter.model, max_tokens: cfg.openrouter.maxTokens } });
   const usage = createUsage(db.raw, { now, log });                   // what the model costs, for the admin
-  const llm = createLlm({ cfg, settings, usage, fetchImpl });
+  const budget = createBudget({ db, settings, mailer, cfg, log, now });   // the spending cap of each office
+  const llm = createLlm({ cfg, settings, usage, budget, fetchImpl });
   // From the brief to the paid work: meeting, procedure, quote, questions, documents (server/pipeline.js).
-  const pipeline = createPipeline({ db, llm, usage, settings, team, tenants, mailer, cfg, log, now });
+  const pipeline = createPipeline({ db, llm, usage, budget, settings, team, tenants, mailer, cfg, log, now });
   // Deposit and balance: Stripe Checkout, its signed webhook, and the admin's "received by hand" (server/payments.js).
   // fetchImpl is shared with OpenRouter, so a test's fake fetch can answer both by URL.
   const stripe = createStripe({ secretKey: cfg.stripe?.secretKey, webhookSecret: cfg.stripe?.webhookSecret, fetchImpl, now });
@@ -234,6 +237,9 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     const body = await readJson(req);
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     let chat = typeof body.chatId === 'string' ? db.getChat(body.chatId) : null;
+    // «Ferma tutti» is on: nothing goes to the model. The message is not saved, so the chat goes on later as it was.
+    const closed = () => json(res, 200, { chatId: chat?.id ?? null, reply: AGENTS_PAUSED, done: false });
+    if (settings.get('agents_paused') && !chat?.session_id) return closed();
     if (!chat) {                                                   // a new conversation starts with Nina's greeting
       const ip = ipHash(req);
       if (db.chatsSince(ip, Date.now() - DAY) >= cfg.limits.chatsPerIpPerDay) return json(res, 429, { error: 'Oggi abbiamo già parlato parecchio! Riprova domani o scrivici a info@inkarma.it.' });
@@ -250,7 +256,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (!cfg.openrouter.key) return json(res, 503, { error: 'La chat non è ancora configurata.' });
     let out;
     try { out = await runTurn({ llm, messages: chat.messages, text, openSession, personChecks: personChecks() }); }
-    catch (err) { log.error('[onboarding]', err.message); return json(res, 502, { error: 'Nina ha avuto un intoppo di connessione. Riprova tra un attimo.' }); }
+    catch (err) { if (err.code === 'paused') return closed(); log.error('[onboarding]', err.message); return json(res, 502, { error: 'Nina ha avuto un intoppo di connessione. Riprova tra un attimo.' }); }
     db.saveChat(chat.id, chat.messages, chat.turns + 1, out.session?.id || null);
     return json(res, 200, { chatId: chat.id, reply: out.reply, done: !!out.session, ...(out.session ? { sessionUrl: out.session.url, mailed: out.session.mailed } : {}) });
   }
@@ -404,7 +410,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
           const status = { openrouter: !!cfg.openrouter.key, smtp: !!mailer.configured, stripe: !!cfg.stripe?.secretKey, stripeWebhook: !!cfg.stripe?.webhookSecret };
           return json(res, 200, { settings: settings.all(), status, cost: usage.lastDays(30) });
         }
-        return m === 'PUT' ? json(res, 200, { settings: settings.setMany(await adminBody(req)) }) : wrong();
+        if (m !== 'PUT') return wrong();
+        const wanted = await adminBody(req), before = settings.get('agents_paused'), saved = settings.setMany(wanted);
+        if (before && !saved.agents_paused) pipeline.resumeAfterPause();   // in the background, one office after the other
+        return json(res, 200, { settings: saved });
       }
       if (m !== 'POST') return wrong();
       const body = await adminBody(req);
@@ -434,7 +443,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     return v;
   }
 
-  // /api/admin/sessions/<id>, .../retry, .../quote/approve, .../quote/revise, .../documents/<n>.
+  // /api/admin/sessions/<id>, .../retry, .../quote/approve, .../quote/revise, .../documents/<n>, .../documents/<n>/save,
+  // .../documents/<n>/approve.
   async function adminPipeline(req, res, id, what, n) {
     const admin = adminOk(req);
     if (!admin.ok) { req.resume(); return json(res, admin.status, { error: admin.error }); }
@@ -455,6 +465,11 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
         for (const k of Object.keys(body || {})) if (k !== 'kind') throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
         return json(res, 200, payments.markManual(id, body?.kind));
       }
+      if (what === 'document/save') {
+        if (body === undefined) throw new PipelineError(400, 'Manda il documento corretto: { title, body }.');
+        return json(res, 200, pipeline.saveDocument(id, n, body));
+      }
+      if (what === 'document/approve') return json(res, 200, pipeline.approveDocument(id, n, body));
       if (what === 'quote/revise' && body === undefined) throw new PipelineError(400, 'Manda la nuova versione: { voci, tempi, note }.');
       return json(res, 200, what === 'quote/approve' ? await pipeline.approveQuote(id, body) : await pipeline.reviseQuote(id, body));
     } catch (err) { return pipelineFailed(res, err); }
@@ -481,7 +496,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       if (req.method !== 'GET') return wrong();
       if (projectReads(t.id + '|' + ipHash(req))) return json(res, 429, TOO_MANY, { 'Retry-After': '60' });
       if (what === 'project') return json(res, 200, pipeline.publicView(t.id));
-      const d = pipeline.document(t.id, n);
+      const d = pipeline.publicDocument(t.id, n);                 // a draft answers like a number that does not exist
       return d ? json(res, 200, d) : json(res, 404, { error: 'Documento non trovato.' });
     } catch (err) { return pipelineFailed(res, err); }
   }
@@ -624,8 +639,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (ac) return adminContacts(req, res, ac[1] === undefined ? undefined : Number(ac[1]));
 
     // Admin: one office from the brief to the paid work (package B): the whole view, retry, quote and documents.
-    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|payments|documents\/(\d{1,4})))?$/.exec(p);
-    if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'document' : ap[2], ap[3] && Number(ap[3]));
+    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|payments|documents\/(\d{1,4})(\/save|\/approve)?))?$/.exec(p);
+    if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'document' + (ap[4] || '') : ap[2], ap[3] && Number(ap[3]));
 
     // Admin: list and open offices, hand out a new orchestrator token or client link, change the stage.
     if (p.startsWith('/api/admin/')) {

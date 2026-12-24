@@ -292,8 +292,10 @@ test('a document opens as plain text with its line breaks and closes with Esc', 
   const o = await office.newOffice('Sito Blu'), id = o.url.match(/\/s\/([\w-]+)/)[1];
   const s = { project: pjData({ stage: 'working', payments: { deposit: 'paid', balance: 'none' }, documents: [{ n: 1, title: 'Piano grafico', member: { id: 'marta', name: 'Marta' }, at: 1 }] }),
     doc: n => n === '1' ? [200, { n: 1, title: 'Piano grafico', body: 'Prima riga\nSeconda <b>riga</b>', member: { id: 'marta', name: 'Marta' }, at: 1 }] : [404, { error: 'Documento non trovato.' }] };
+  s.project.documentsWaiting = 2;
   await pjRoutes(page, id, s);
   await page.goto(o.url);
+  await expect(page.locator('#o3d-project')).toContainText('2 documenti sono scritti: una persona li controlla prima di mostrarteli.', PJ_WAIT);
   await page.getByRole('button', { name: /Piano grafico/ }).click({ timeout: 60_000 });
   const body = page.locator('#o3d-doc .o3d-doc-body');
   await expect(body).toHaveText('Prima riga\nSeconda <b>riga</b>');
@@ -301,6 +303,11 @@ test('a document opens as plain text with its line breaks and closes with Esc', 
   expect(await page.locator('#o3d-doc b').count()).toBe(0);
   await page.keyboard.press('Escape');
   await expect(page.locator('#o3d-doc')).toBeHidden();
+  // Only drafts so far: the count alone, with nothing to open.
+  s.project = { ...s.project, documents: [], documentsWaiting: 1 };
+  await pjReload(page);
+  await expect(page.locator('#o3d-project')).toContainText('Un documento è scritto: una persona lo controlla prima di mostrartelo.');
+  await expect(page.locator('#o3d-project .o3d-docbtn')).toHaveCount(0);
 });
 
 test('text written by a model is shown as text, never as markup', async ({ page, office }) => {

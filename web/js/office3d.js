@@ -269,7 +269,7 @@ function o3dMeetingHtml(m) {
       ${acts.length ? `<span>${acts.map(o3dEsc).join(' · ')}</span>` : ''}${f.consegna ? `<span>Tu ricevi: ${o3dEsc(o3dTxt(f.consegna))}</span>` : ''}</li>`;
   }).join('') : '';
   return `<section class="o3d-block"><h3 class="o3d-sec">Riunione</h3>
-    ${m.status === 'running' ? '<p class="o3d-calm">La squadra è in riunione: sta preparando il tuo preventivo. Non devi fare nulla.</p>' : m.status === 'pending' ? '<p class="o3d-calm">La riunione sta per cominciare.</p>' : ''}
+    ${m.status === 'running' ? '<p class="o3d-calm">La squadra è in riunione: sta preparando il tuo preventivo. Non devi fare nulla.</p>' : m.status === 'pending' ? `<p class="o3d-calm">${names ? 'La riunione è cominciata e non è ancora finita. Ti scriviamo quando il preventivo è pronto: non devi fare nulla.' : 'La riunione sta per cominciare.'}</p>` : ''}
     ${names ? `<p class="o3d-sub">Chi partecipa</p><ul class="o3d-people">${names}</ul>` : ''}
     ${agenda ? `<p class="o3d-sub">Di cosa si parla</p><ul class="o3d-list">${agenda}</ul>` : ''}
     ${fasi ? `<p class="o3d-sub">Come lavoreremo</p><ol class="o3d-phases">${fasi}</ol>${pr.tempi ? `<p class="o3d-calm">Tempi: ${o3dEsc(o3dTxt(pr.tempi))}</p>` : ''}` : ''}</section>`;
@@ -284,7 +284,7 @@ function o3dQuoteHtml(d) {
   else if (open && c.deposit && c.online) pay = `<button type="button" class="btn primary o3d-pay" data-pay="deposit"${pj.pay.busy ? ' disabled' : ''}>${pj.pay.busy === 'deposit' ? 'Ti porto al pagamento…' : `Accetta e paga l'acconto (${o3dEsc(o3dEur(q.deposit_cents))})`}</button>`;
   else if (open && !c.online && paid.deposit !== 'paid') pay = '<p class="o3d-calm">Per il pagamento dell’acconto ti scriviamo noi, per metterci d’accordo.</p>';
   else if (q.status === 'accepted' || paid.deposit === 'paid') pay = '<p class="o3d-calm">Hai accettato il preventivo e l’acconto è stato ricevuto. Grazie!</p>';
-  const qs = (d.questions || []).map(x => `<li><p class="o3d-q">${o3dEsc(x.question)}</p>${x.answer ? `<p class="o3d-a"><b>Giulio:</b> ${o3dEsc(x.answer)}</p>` : ''}</li>`).join('');
+  const qs = (d.questions || []).map(x => `<li><p class="o3d-q">${o3dEsc(x.question)}</p>${x.answer ? `<p class="o3d-a"><b>Giulio:</b> ${o3dEsc(x.answer)}</p>` : '<p class="o3d-a">Ti risponde una persona della squadra, via email.</p>'}</li>`).join('');
   const waiting = pj.q.busy ? `<li><p class="o3d-q">${o3dEsc(pj.q.asked)}</p><p class="o3d-a o3d-wait" role="status">Giulio sta scrivendo la risposta. Può volerci anche un minuto.</p></li>` : '';
   const left = typeof d.questionsLeft === 'number' ? d.questionsLeft : null;
   const ask = open ? (left === 0 ? '<p class="o3d-calm">Hai usato tutte le domande. Per altro scrivici via email.</p>'
@@ -303,11 +303,14 @@ function o3dQuoteHtml(d) {
 function o3dRestHtml(d) {
   const c = d.canPay || {}, pj = o3d.pj;
   const docs = (d.documents || []).map(x => `<li><button type="button" class="o3d-docbtn" data-doc="${o3dEsc(x.n)}"><b>${o3dEsc(x.title)}</b><span>${o3dEsc(x.member && x.member.name)}</span></button></li>`).join('');
+  // Documents that a person still has to read before the client: only how many, never which.
+  const n = Number(d.documentsWaiting) || 0;
+  const checking = !n ? '' : `<p class="o3d-calm">${n === 1 ? 'Un documento è scritto: una persona lo controlla prima di mostrartelo.' : `${o3dEsc(n)} documenti sono scritti: una persona li controlla prima di mostrarteli.`}</p>`;
   let end = '';
   if (d.stage === 'done' && c.balance) end = c.online ? `<button type="button" class="btn primary o3d-pay" data-pay="balance"${pj.pay.busy ? ' disabled' : ''}>${pj.pay.busy === 'balance' ? 'Ti porto al pagamento…' : 'Paga il saldo'}</button>`
     : '<p class="o3d-calm">Per il saldo ti scriviamo noi, per metterci d’accordo.</p>';
   else if (d.stage === 'settled') end = '<p class="o3d-thanks">Grazie! Il progetto è saldato.</p>';
-  return `${docs ? `<section class="o3d-block"><h3 class="o3d-sec">Documenti</h3><ul class="o3d-docs">${docs}</ul></section>` : ''}
+  return `${docs || checking ? `<section class="o3d-block"><h3 class="o3d-sec">Documenti</h3>${docs ? `<ul class="o3d-docs">${docs}</ul>` : ''}${checking}</section>` : ''}
     ${end ? `<section class="o3d-block">${end}${d.stage === 'done' && pj.pay.error ? `<p class="o3d-err" role="alert">${o3dEsc(pj.pay.error)}</p>` : ''}</section>` : ''}`;
 }
 // Built only when the data or a local state changes. The question being typed survives it.

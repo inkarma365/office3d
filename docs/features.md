@@ -186,9 +186,14 @@ Altre regole:
 - Se un passo non riesce, la riunione si ferma, l'amministratore riceve una mail e nella pagina di amministrazione c'è «Riprova». La riunione riprende dal passo fermo: quello che è già fatto resta.
 - Dopo un riavvio del server, le riunioni rimaste a metà ripartono da sole.
 - Al massimo N riunioni automatiche al giorno (impostazione «riunioni al giorno», di base 30). Oltre, la riunione aspetta il via dell'amministratore.
+- Ogni ufficio ha un tetto di spesa per i modelli: 0,50 dollari prima dell'acconto, 3 dollari in tutto (impostazioni). Prima di ogni richiesta il server calcola quanto può costare al massimo. Se non ci sta, la squadra si ferma: l'amministratore alza il tetto e preme «Riprova». Riceve una mail all'80% e una al tetto. Il cliente non vede i costi.
+- «Ferma tutti», in alto nella pagina di amministrazione, ferma ogni richiesta ai modelli. Nina invita a scrivere a info@inkarma.it e le riunioni aspettano, anche dopo un riavvio. Con «Riaccendi» quello che era in pausa riparte da solo, un ufficio dopo l'altro.
 - Mentre lavorano, i robot si vedono nell'ufficio del cliente. Le pagine aperte si aggiornano da sole.
-- Il cliente fa domande sul preventivo dalla scheda **Progetto**: al massimo 10 per preventivo e 3 al minuto. Giulio risponde ma non cambia il prezzo. Se il cliente chiede modifiche, l'amministratore riceve una mail.
-- Quando l'acconto è pagato, il cliente riceve una conferma e l'amministratore riceve i compiti per gli agenti esterni (mai un token). Poi ogni responsabile scrive il documento della sua fase. Il cliente lo legge nel suo ufficio.
+- Il cliente fa domande sul preventivo dalla scheda **Progetto**: al massimo 10 per preventivo e 3 al minuto. Giulio risponde ma non cambia il prezzo. Se gli agenti sono fermi o l'ufficio è al tetto di spesa, la domanda resta salvata, l'amministratore la riceve per mail e il cliente legge che gli risponde una persona via email. Se il cliente chiede modifiche, l'amministratore riceve una mail.
+- Quando l'acconto è pagato, il cliente riceve una conferma e l'amministratore riceve i compiti per gli agenti esterni (mai un token). Poi ogni responsabile scrive il documento della sua fase.
+- Ogni documento nasce come **bozza**. Il cliente vede solo quante bozze sono in controllo: mai titoli o testi. Vede però quale robot sta scrivendo e per quale fase, come nella procedura. Se due persone correggono la stessa bozza, la seconda viene avvisata e non cancella il lavoro della prima. Alla fine l'amministratore riceve una mail con il numero dei documenti da approvare. Nella pagina di amministrazione apre la bozza, corregge titolo e testo, la salva o la approva. Dopo l'approvazione il cliente legge il documento nel suo ufficio, e il documento non si può più cambiare.
+- Le fasi dopo leggono i documenti già scritti, con le correzioni salvate. Il lavoro non aspetta l'approvazione.
+- Se l'amministratore segna il lavoro come consegnato mentre ci sono bozze, la pagina lo avvisa prima.
 
 ### Pagare
 

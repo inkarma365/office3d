@@ -7,7 +7,8 @@
 // Step 2 adds Karma: wallets, the ledger, leases, and the rent price of each unit.
 // Step 3 adds the agents' settings and the path from Nina's brief to the paid work.
 // Step 4 adds what each call to the model costs, and the mails a client must get only once.
-// Step 5 adds the requests to talk to a person ("Parla con una persona").
+// Step 5 makes each document a draft until a person approves it.
+// Step 6 adds the requests to talk to a person ("Parla con una persona").
 import { ROBOT_MODELS, KINDS, STATUSES, rentKarmaFor } from './catalog.js';
 import { LEASE_STATES, END_REASONS, ACTORS, MAX_AMOUNT, MINT, TREASURY } from './karma.js';
 
@@ -405,10 +406,18 @@ const STEP_4 = `
   );
 `;
 
-// Who asked to talk to a person: a visitor of the lobby (they leave a name and an email or a phone number), or a
+// Step 5: a new document is a draft; the client sees it only once a person has approved it. The documents written before
+// this step were on the client's page from the moment they were written, so they count as approved from that moment.
+const STEP_5 = `
+  ALTER TABLE documents ADD COLUMN status TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft', 'approved'));
+  ALTER TABLE documents ADD COLUMN approved_at INTEGER CHECK ((status = 'approved') = (approved_at IS NOT NULL));
+  UPDATE documents SET status = 'approved', approved_at = created_at;
+`;
+
+// Step 6: who asked to talk to a person: a visitor of the lobby (they leave a name and an email or a phone number), or a
 // client from their office (the server knows them, so name and contact may be missing). `done_at` is the admin's
 // "Fatto"; NULL means that somebody still has to answer.
-const STEP_5 = `
+const STEP_6 = `
   CREATE TABLE contact_requests (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     session_id TEXT REFERENCES sessions(id),        -- NULL: from the lobby
@@ -425,7 +434,7 @@ const STEP_5 = `
   CREATE INDEX contact_requests_office ON contact_requests(session_id);
 `;
 
-const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5)];
+const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4), db => db.exec(STEP_5), db => db.exec(STEP_6)];
 export const SCHEMA_VERSION = STEPS.length;
 
 /** Brings the database to SCHEMA_VERSION. Each step and its version number commit together, or not at all. */

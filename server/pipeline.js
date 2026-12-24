@@ -1,10 +1,12 @@
 // From Nina's brief to the paid work (docs/design/2026-12-03-nina-preventivi.md, package B): Nina convenes the
 // experts, each one speaks in turn, Paolo writes the procedure, Giulio writes the quote. After the deposit, each phase
-// owner writes the document of their phase. Every step is saved before the next one starts, so a failed or
-// interrupted run continues from where it stopped and never pays twice for a step that is already done.
+// owner writes the document of their phase; it stays a draft, hidden from the client, until a person approves it.
+// Every step is saved before the next one starts, so a failed or interrupted run continues from where it stopped and
+// never pays twice for a step that is already done.
 //
 // Everything the model returns is untrusted: types are checked, texts are clipped, unknown team members are dropped,
 // and the money is computed here, never taken from the model.
+import { createHash } from 'node:crypto';
 import { clip, isObject } from './lib.js';
 import { publicBrief } from './tenants.js';
 import { quoteMail, depositMail, adminMail, euro } from './mailer.js';
@@ -16,6 +18,7 @@ export class PipelineError extends Error {
 const DAY = 24 * 60 * 60 * 1000;
 const QUOTE_VALID_MS = 30 * DAY;
 export const MAX_QUESTIONS = 10, QUESTION_CHARS = 1000;
+const DOC_TITLE_CHARS = 200, DOC_BODY_CHARS = 20000;          // the same limits as the documents table
 const MIN_TOTAL = 100_00, MAX_TOTAL = 200_000_00;            // euro cents
 const MAX_ITEMS = 30, MAX_SPEAKERS = 5;
 // Stages only move forward on their own; the admin can still set any stage by hand.
@@ -83,6 +86,20 @@ export function checkQuote(d, vatPercent) {
     tempi: str(d.tempi, 300), note: long(d.note, 4000) };
 }
 
+/** The admin's corrections to a draft document: { title?, body? }; what is left out stays. Too long is refused, never cut. */
+export function checkDocument(d, base) {
+  if (!isObject(d)) bad('Il corpo deve essere un oggetto con titolo e testo.');
+  for (const k of Object.keys(d)) if (!['title', 'body'].includes(k)) bad(`Campo non previsto: ${k.slice(0, 30)}.`);
+  const { title: rawTitle = base.title, body: rawBody = base.body } = d;
+  if (typeof rawTitle !== 'string' || typeof rawBody !== 'string') bad('Il titolo e il testo del documento sono testi.');
+  const title = rawTitle.replace(/\s+/g, ' ').trim(), body = rawBody.trim();
+  if (!title) bad('Scrivi un titolo per il documento.');
+  if (!body) bad('Il testo del documento è vuoto.');
+  if (title.length > DOC_TITLE_CHARS) bad(`Il titolo è troppo lungo (massimo ${DOC_TITLE_CHARS} caratteri).`);
+  if (body.length > DOC_BODY_CHARS) bad(`Il testo è troppo lungo (massimo ${DOC_BODY_CHARS} caratteri).`);
+  return { title, body };
+}
+
 /** The text the experts read about the request: what the client asked for, never their name or email. */
 export function requestText(row) {
   const b = row.brief || {};
@@ -101,9 +118,9 @@ export function requestText(row) {
 /**
  * `db` is openDb's object, `tenants` the open offices (their stores and pages), `mailer` sends mail, `cfg` the server
  * config (publicUrl, adminEmail, stripe), `now` the clock. All model calls go through `llm` (server/llm.js);
- * `usage` (server/usage.js) knows what they cost.
+ * `usage` (server/usage.js) knows what they cost and `budget` (server/budget.js) how much an office may still spend.
  */
-export function createPipeline({ db, llm, usage = null, settings, team, tenants, mailer, cfg, log = console, now = () => Date.now() }) {
+export function createPipeline({ db, llm, usage = null, budget = null, settings, team, tenants, mailer, cfg, log = console, now = () => Date.now() }) {
   const raw = db.raw, members = team.byId;
   const nameOf = id => members.get(id)?.name || id;
   const who = id => ({ id, name: nameOf(id) });
@@ -129,8 +146,10 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     questionsOf: raw.prepare('SELECT question, answer FROM quote_questions WHERE quote_id = ? ORDER BY id'),
     addQuestion: raw.prepare('INSERT INTO quote_questions (session_id, quote_id, question, answer, wants_change, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
     payments: raw.prepare('SELECT id, kind, amount_cents, method, status, created_at, paid_at FROM payments WHERE session_id = ? ORDER BY id'),
-    documents: raw.prepare('SELECT phase, member_id, title, body, created_at FROM documents WHERE session_id = ? ORDER BY phase'),
-    addDocument: raw.prepare('INSERT INTO documents (session_id, phase, member_id, title, body, created_at) VALUES (?, ?, ?, ?, ?, ?)'),
+    documents: raw.prepare('SELECT phase, member_id, title, body, status, created_at, approved_at FROM documents WHERE session_id = ? ORDER BY phase'),
+    addDocument: raw.prepare("INSERT INTO documents (session_id, phase, member_id, title, body, status, created_at) VALUES (?, ?, ?, ?, ?, 'draft', ?)"),
+    editDocument: raw.prepare("UPDATE documents SET title = ?, body = ? WHERE session_id = ? AND phase = ? AND status = 'draft'"),
+    approveDocument: raw.prepare("UPDATE documents SET title = ?, body = ?, status = 'approved', approved_at = ? WHERE session_id = ? AND phase = ? AND status = 'draft'"),
   };
   const tx = fn => {
     if (raw.isTransaction) return fn();
@@ -162,6 +181,14 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
   const finished = (id, member, activity) => emit(id, { hook_event_name: 'Stop', session_id: member, office_activity: activity });
   const paused = (id, member) => emit(id, { hook_event_name: 'Notification', session_id: member, notification_type: 'idle_prompt', office_activity: 'In pausa: aspetta la squadra' });
   const mailTo = (id, from, to, subject) => from !== to && emit(id, { hook_event_name: 'CoordinationMail', session_id: from, to_session: to, subject });
+
+  /** An approved document reaches the client. Its author may be writing another one: then they go on working, without a "finished". */
+  function delivered(id, member, title) {
+    const activity = `Documento consegnato: ${clip(title, 60)}`;
+    const status = tenants.get(id)?.store.sessions.get(member)?.status;
+    if (status === 'working' || status === 'thinking') emit(id, { hook_event_name: 'CoordinationMail', session_id: member, office_activity: activity });
+    else finished(id, member, activity);
+  }
 
   /** The pages of an open office reload the project (`{ type: 'office' }`, as for a change of stage). */
   function changed(id) {
@@ -205,13 +232,17 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
   const quoteText = x => [...x.voci.map(v => `- ${v.descrizione}: ${euro(v.importo_cents)}`),
     `Imponibile: ${euro(x.net_cents)}`, `IVA ${x.vat_percent}%: ${euro(x.vat_cents)}`, `Totale: ${euro(x.total_cents)}`, `Acconto (50%): ${euro(x.deposit_cents)}`,
     `Tempi: ${x.tempi || 'da definire'}`, x.note ? `Note: ${x.note}` : ''].filter(Boolean).join('\n');
-  const questionsText = list => list.length ? list.map(x => `Domanda: ${x.question}\nRisposta: ${x.answer}`).join('\n\n') : 'Nessuna domanda finora.';
+  const questionsText = list => list.length ? list.map(x => `Domanda: ${x.question}\nRisposta: ${x.answer ?? 'risponde una persona, via email'}`).join('\n\n') : 'Nessuna domanda finora.';
   // Earlier documents can be long: each one goes in cut short, so the prompt stays a sane size.
   const documentsText = docs => docs.length ? docs.map(d => `«${d.title}» di ${nameOf(d.member_id)}:\n${d.body.slice(0, 1500)}${d.body.length > 1500 ? '…' : ''}`).join('\n\n')
     : 'Nessun documento finora: sei il primo.';
 
   /** What went wrong, in Italian for the admin. Messages of our own checks and of llm.js are already Italian. */
   const reason = err => err instanceof PipelineError || err?.name === 'LlmError' ? err.message : 'errore interno del server';
+
+  // llm.js sent nothing: the admin stopped all agents, or the office reached its spending cap.
+  const stoppedByPause = err => err?.code === 'paused', stoppedByCap = err => err?.code === 'cap';
+  const agentsPaused = () => settings.get('agents_paused') === true;
 
   // ---- The runs: one per office at a time ----
 
@@ -229,7 +260,10 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
   async function convene(id, row, richiesta) {
     let data = null;
     try { data = (await llm.chat({ agentId: 'nina', step: 'convocazione', office: id, vars: { richiesta, squadra: teamText() }, json: true })).data; }
-    catch (err) { log.error(`[pipeline] ${id}: convocazione di Nina non usabile, uso la tabella dei servizi:`, err.message); }
+    catch (err) {
+      if (stoppedByPause(err) || stoppedByCap(err)) throw err;      // not Nina's fault: the meeting must stop here
+      log.error(`[pipeline] ${id}: convocazione di Nina non usabile, uso la tabella dei servizi:`, err.message);
+    }
     const ids = list => [...new Set(list.filter(x => typeof x === 'string').map(x => x.trim().toLowerCase()))].filter(x => members.has(x));
     let picked = ids(Array.isArray(data?.esperti) ? data.esperti : []);
     if (!picked.length) picked = ids((row.brief?.servizi || []).flatMap(s => BY_SERVICE[s] || []));
@@ -312,8 +346,13 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
       }
       changed(id);
     } catch (err) {
+      if (stoppedByPause(err)) {                                   // no error: it goes on when the admin restarts the agents
+        q.status.run('pending', null, now(), id);
+        paused(id, speaker); changed(id);
+        return log.log(`[pipeline] ${id}: riunione in pausa, gli agenti sono fermi`);
+      }
       const why = reason(err);
-      const text = clip({
+      const text = stoppedByCap(err) ? why : clip({
         convocazione: `La riunione non è partita: ${why}`,
         riunione: `L’intervento di ${nameOf(speaker)} in riunione non è riuscito: ${why}`,
         procedura: `Paolo non è riuscito a scrivere la procedura: ${why}`,
@@ -323,9 +362,13 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
       log.error(`[pipeline] ${id}: ${text}`);
       try { q.status.run('error', text, now(), id); } catch (e) { log.error(`[pipeline] ${id}: stato non salvato:`, e.message); }
       paused(id, speaker); changed(id);
+      if (stoppedByCap(err)) return;                               // server/budget.js writes to the admin, once per cap
       await notice(`la riunione per «${project || id}» si è fermata`, [text, '', `Quando hai sistemato, apri ${adminUrl}, scegli l’ufficio e premi «Riprova».`]);
     }
   }
+
+  const draftsOf = id => q.documents.all(id).filter(d => d.status === 'draft').length;
+  const waitingText = n => n === 1 ? 'Un documento aspetta la tua approvazione: il cliente non lo vede ancora.' : `${n} documenti aspettano la tua approvazione: il cliente non li vede ancora.`;
 
   async function work(id) {
     let owner = 'paolo', phase = null, project = '';
@@ -343,23 +386,35 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
         working(id, owner, `fase-${i + 1}.md`, `Scrive il documento della fase «${clip(f.titolo, 60)}»`);
         const out = await llm.chat({ agentId: owner, step: 'lavoro', office: id, json: true,
           vars: { richiesta, procedura: procedureText(procedure), fase: phaseText(f, i), documenti_precedenti: documentsText(q.documents.all(id)) } });
-        const body = long(out.data.testo, 20000);
+        const body = long(out.data.testo, DOC_BODY_CHARS);
         if (!body) bad('il documento è vuoto');
-        const title = str(out.data.titolo, 200) || f.titolo;
+        const title = str(out.data.titolo, DOC_TITLE_CHARS) || f.titolo;
         q.addDocument.run(id, i, owner, title, body, now());
-        finished(id, owner, `Documento consegnato: ${clip(title, 60)}`);
+        // The client sees this event: it says nothing about what the draft holds.
+        finished(id, owner, 'Ha scritto un documento: una persona lo controlla');
         changed(id);
       }
       q.work.run('done', null, now(), id);
       changed(id);
+      const waiting = draftsOf(id);
+      if (waiting) await notice(`${waiting === 1 ? '1 documento' : `${waiting} documenti`} da approvare per «${project}»`, [
+        `Gli esperti hanno finito di scrivere per «${project}» (ufficio ${id}). ${waitingText(waiting)}`, '',
+        `Leggi, correggi se serve e approva dalla pagina di amministrazione: ${adminUrl}`,
+      ]);
     } catch (err) {
+      if (stoppedByPause(err)) {                                   // the work stays `running`: the same row that a restart resumes
+        paused(id, owner); changed(id);
+        return log.log(`[pipeline] ${id}: lavoro in pausa, gli agenti sono fermi`);
+      }
       const why = reason(err);
-      const text = clip(phase ? `${nameOf(owner)} non è riuscito a scrivere il documento della fase «${phase.titolo}»: ${why}` : `Il lavoro non è partito: ${why}`, 2000);
+      const text = stoppedByCap(err) ? why : clip(phase ? `${nameOf(owner)} non è riuscito a scrivere il documento della fase «${phase.titolo}»: ${why}` : `Il lavoro non è partito: ${why}`, 2000);
       if (why === 'errore interno del server') log.error(`[pipeline] ${id}:`, err);
       log.error(`[pipeline] ${id}: ${text}`);
-      try { q.work.run('error', text, now(), id); } catch (e) { log.error(`[pipeline] ${id}: stato non salvato:`, e.message); }
+      let waiting = 0;
+      try { q.work.run('error', text, now(), id); waiting = draftsOf(id); } catch (e) { log.error(`[pipeline] ${id}: stato non salvato:`, e.message); }
       paused(id, owner); changed(id);
-      await notice(`il lavoro per «${project || id}» si è fermato`, [text, '', `I documenti già scritti restano. Quando hai sistemato, apri ${adminUrl}, scegli l’ufficio e premi «Riprova».`]);
+      if (stoppedByCap(err)) return;
+      await notice(`il lavoro per «${project || id}» si è fermato`, [text, '', ...(waiting ? [waitingText(waiting), ''] : []), `I documenti già scritti restano. Quando hai sistemato, apri ${adminUrl}, scegli l’ufficio e premi «Riprova».`]);
     }
   }
 
@@ -372,6 +427,7 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     const t = now(), cap = settings.get('meetings_per_day');
     const waiting = q.meetingsSince.get(t - DAY).n >= cap;
     q.newMeeting.run(id, waiting ? 'waiting' : 'pending', t, t);
+    if (!waiting && agentsPaused()) return Promise.resolve(false);  // saved as pending: it starts with resumeAfterPause
     if (!waiting) return launch(id, meeting);
     log.log(`[pipeline] ${id}: limite di ${cap} riunioni al giorno raggiunto, la riunione aspetta`);
     return notice(`riunione in attesa per «${row.project}»`, [
@@ -384,6 +440,7 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
   function retry(id) {
     session(id);
     if (runs.has(id)) throw new PipelineError(409, 'La squadra sta già lavorando a questo ufficio: aspetta che finisca.');
+    if (agentsPaused()) throw new PipelineError(409, 'Gli agenti sono fermi: premi «Riaccendi» in alto, poi riprova.');
     const m = q.meeting.get(id);
     if (!m) { const t = now(); q.newMeeting.run(id, 'pending', t, t); return launch(id, meeting); }
     if (m.status !== 'done') return launch(id, meeting);
@@ -391,12 +448,31 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     throw new PipelineError(409, 'Non c’è niente da riprovare: la riunione è finita e il lavoro non è fermo.');
   }
 
-  /** At start: the runs a restart cut short continue from their last saved step. -> how many. */
+  /** At start: the runs a restart cut short continue from their last saved step, one office after the other. -> how many. */
   function resume() {
-    let n = 0;
-    for (const r of q.unfinished.all()) if (launch(r.session_id, r.status === 'done' ? work : meeting)) n++;
-    if (n) log.log(`[pipeline] riprendo ${n} lavori rimasti a metà`);
+    if (agentsPaused()) { log.log('[pipeline] gli agenti sono fermi: niente riparte finché l’amministratore non li riaccende'); return 0; }
+    const n = q.unfinished.all().filter(r => !runs.has(r.session_id)).length;
+    if (n) { log.log(`[pipeline] riprendo ${n} lavori rimasti a metà`); resumeAfterPause(); }
     return n;
+  }
+
+  let resuming = null, resumed = new Set();
+  /**
+   * The admin restarts the agents, or the server starts: what was held back goes on, one office after the other. Those are the rows
+   * still pending or running; a meeting or a work that stopped with an error, or that waits for the admin, stays so.
+   * -> a promise for the end of the queue; it never rejects.
+   */
+  function resumeAfterPause() {
+    resumed = new Set();                                           // after a second pause every office gets its turn again
+    resuming ??= (async () => {
+      while (!agentsPaused()) {
+        const next = q.unfinished.all().find(r => !runs.has(r.session_id) && !resumed.has(r.session_id));
+        if (!next) break;
+        resumed.add(next.session_id);
+        await launch(next.session_id, next.status === 'done' ? work : meeting);
+      }
+    })().catch(err => log.error('[pipeline] ripresa dopo la pausa non riuscita:', err.message)).finally(() => { resuming = null; });
+    return resuming;
   }
 
   // The admin's edits: { voci?, tempi?, note? }; what is left out stays as in `base`.
@@ -443,8 +519,43 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     return quoteSent(id, quotesOf(id)[0], true);
   }
 
+  /** Document n of the office while it is still a draft; throws when it does not exist or is already approved. */
+  function draftDocument(id, n) {
+    session(id);
+    const d = documentRow(id, n);
+    if (!d) throw new PipelineError(404, 'Documento non trovato.');
+    if (d.status !== 'draft') throw new PipelineError(409, 'Questo documento è già approvato: il cliente lo vede e non si può più cambiare.');
+    return d;
+  }
+  // `rev` says which text the editor was opened with. When someone corrected the draft meanwhile, nothing is written: an
+  // old page must not put its old text over the correction, and an approval could never be repaired.
+  function editsOf(edits, d) {
+    if (!isObject(edits) || !('rev' in edits)) return checkDocument(edits, d);
+    const { rev, ...rest } = edits;
+    if (rev !== revOf(d)) throw new PipelineError(409, 'Qualcuno ha corretto questo documento dopo che l’hai aperto, e non ho salvato niente. Se ti servono, copia le tue modifiche, poi riapri il documento.');
+    return checkDocument(rest, d);
+  }
+  /** The admin's corrections, saved without approving: the client sees nothing, the next phases read them. -> the admin view. */
+  function saveDocument(id, n, edits) {
+    const d = draftDocument(id, n), x = editsOf(edits, d);
+    q.editDocument.run(x.title, x.body, id, d.phase);
+    return view(id);
+  }
+  /** The draft reaches the client's office, with the admin's corrections if any. -> the admin view. */
+  function approveDocument(id, n, edits = {}) {
+    const d = draftDocument(id, n), x = editsOf(edits, d);
+    q.approveDocument.run(x.title, x.body, now(), id, d.phase);
+    delivered(id, d.member_id, x.title);
+    changed(id);
+    return view(id);
+  }
+
   const asking = new Set();
-  /** The client's question on the quote: Giulio answers; a request for changes goes to the admin. */
+  /**
+   * The client's question on the quote: Giulio answers; a request for changes goes to the admin. When the agents are
+   * stopped or the office is at its spending cap, waiting would not help: the question is saved with no answer, and a
+   * person answers it by mail.
+   */
   async function ask(id, question) {
     const row = session(id);
     const text = typeof question === 'string' ? question.trim() : '';
@@ -458,14 +569,25 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     asking.add(id);
     try {
       emit(id, { hook_event_name: 'UserPromptSubmit', session_id: 'giulio', prompt: 'Una domanda del cliente sul preventivo', office_activity: 'Legge la domanda del cliente' });
-      let answer = '', wants = false;
+      let answer = '', wants = false, toPerson = false;
       try {
         const { procedure } = meetingOf(id) || {};
         const out = await llm.chat({ agentId: 'giulio', step: 'risposta', office: id, json: true, vars: { richiesta: requestText(row), procedura: procedure ? procedureText(procedure) : 'non disponibile',
           preventivo: quoteText(live), domande_precedenti: questionsText(before), domanda: text } });
         answer = long(out.data.risposta, 3000);
         wants = out.data.chiede_modifiche === true || out.data.chiede_modifiche === 'true';
-      } catch (err) { log.error(`[pipeline] ${id}: risposta di Giulio non riuscita:`, err.message); }
+      } catch (err) { toPerson = stoppedByPause(err) || stoppedByCap(err); log.error(`[pipeline] ${id}: risposta di Giulio non riuscita:`, err.message); }
+      if (toPerson) {
+        const at = now();
+        q.addQuestion.run(id, live.id, text, null, 0, at);
+        finished(id, 'giulio', 'Ha passato la domanda a una persona');
+        changed(id);
+        await notice(`rispondi a una domanda del cliente su «${row.project}»`, [
+          `Il cliente ha fatto una domanda sul preventivo n. ${live.version} (ufficio ${id}). Giulio non può rispondere: ${agentsPaused() ? 'gli agenti sono fermi' : 'l’ufficio è al tetto di spesa'}.`, '',
+          text, '', `Il cliente legge che gli risponde una persona, via email: ${row.email}`,
+        ]);
+        return { question: text, answer: null, at, questionsLeft: MAX_QUESTIONS - before.length - 1 };
+      }
       if (!answer) { paused(id, 'giulio'); throw new PipelineError(502, 'Giulio non riesce a rispondere in questo momento: riprova tra qualche minuto.'); }
       const at = now();
       q.addQuestion.run(id, live.id, text, answer, wants ? 1 : 0, at);
@@ -498,13 +620,15 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
       send(depositMail({ to: row.email, name: row.client_name, project: row.project, amountCents: amount }), 'conferma dell’acconto'),
       notice(`acconto ricevuto per «${row.project}»: compiti per gli agenti esterni`, [
         `Il cliente ha pagato l’acconto${amount ? ` di ${euro(amount)}` : ''} per «${row.project}» (ufficio ${id}).`,
-        'Ora gli esperti scrivono il documento di ogni fase nell’ufficio del cliente. Il codice lo fanno gli agenti esterni:', '',
+        'Ora gli esperti scrivono il documento di ogni fase. Il cliente li vede solo dopo che li hai approvati. Il codice lo fanno gli agenti esterni:', '',
         ...m.procedure.fasi.map(phaseText), '',
         `Per collegare un agente esterno, crea un token dell’orchestratore per questo ufficio dalla pagina ${adminUrl}`,
         `e usalo con l’indirizzo ${cfg.publicUrl}/api/s/${id}/hook. Per sicurezza il token non è in questa mail.`,
       ]),
     ]);
-    return launch(id, async () => { await mails(); await work(id); }) || mails().then(() => false);
+    // The deposit can arrive while the last run still sends its mail: the work then starts right after that run.
+    const go = () => launch(id, async () => { await mails(); await work(id); }) || runs.get(id).then(go);
+    return go();
   }
 
   // ---- What the admin and the client read ----
@@ -512,7 +636,11 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
   const contributionOut = c => ({ member: who(c.member), attivita: c.attivita, rischi: c.rischi, domande: c.domande });
   const quoteOut = x => ({ id: x.id, version: x.version, status: x.status, voci: x.voci, net_cents: x.net_cents, vat_percent: x.vat_percent, vat_cents: x.vat_cents,
     total_cents: x.total_cents, deposit_cents: x.deposit_cents, tempi: x.tempi || '', note: x.note || '', valid_until: x.valid_until, created_at: x.created_at, sent_at: x.sent_at });
-  const documentsOut = id => q.documents.all(id).map((d, i) => ({ n: i + 1, title: d.title, member: who(d.member_id), at: d.created_at }));
+  // The number of a document is its phase, from 1: it stays the same in whatever order the documents are approved.
+  const documentRow = (id, n) => Number.isSafeInteger(n) ? q.documents.all(id).find(d => d.phase === n - 1) : undefined;
+  const revOf = d => createHash('sha256').update(JSON.stringify([d.title, d.body])).digest('hex').slice(0, 16);
+  const documentsOut = id => q.documents.all(id).map(d => ({ n: d.phase + 1, title: d.title, member: who(d.member_id), status: d.status, at: d.created_at, approved_at: d.approved_at, rev: revOf(d) }));
+  const publicDocumentOut = d => ({ n: d.phase + 1, title: d.title, member: who(d.member_id), at: d.approved_at });
 
   /** Everything about one office, for the admin. null when there is no such office. */
   function view(id) {
@@ -526,6 +654,8 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
       quotes: quotesOf(id).map(quoteOut),
       hours: hoursCheck(m?.procedure, quotesOf(id)[0]),
       cost: usage ? usage.ofOffice(id) : null,
+      budget: budget ? budget.of(id) : null,
+      agents_paused: agentsPaused(),
       questions: q.questions.all(id).map(x => ({ id: x.id, quote_version: x.quote_version, question: x.question, answer: x.answer, wants_change: !!x.wants_change, at: x.created_at })),
       payments: q.payments.all(id),
       documents: documentsOut(id),
@@ -533,10 +663,10 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     };
   }
 
-  /** What the client's page shows: no email, no errors, no hours, never a draft. */
+  /** What the client's page shows: no email, no errors, no hours, never a draft (of the documents, only how many a person is checking). */
   function publicView(id) {
     const row = db.getSession(id); if (!row) return null;
-    const m = meetingOf(id), live = liveQuote(id), payments = q.payments.all(id);
+    const m = meetingOf(id), live = liveQuote(id), payments = q.payments.all(id), documents = q.documents.all(id);
     const paid = kind => payments.some(p => p.kind === kind && p.status === 'paid') ? 'paid' : 'none';
     const pay = { deposit: paid('deposit'), balance: paid('balance') };
     // canPay says exactly what POST /pay accepts (server/payments.js): an expired quote cannot be paid online.
@@ -551,7 +681,8 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
         balance_cents: live.total_cents - live.deposit_cents, tempi: live.tempi || '', note: live.note || '', valid_until: live.valid_until, expired },
       questions: q.questions.all(id).map(x => ({ question: x.question, answer: x.answer, at: x.created_at })),
       questionsLeft: live ? Math.max(0, MAX_QUESTIONS - q.questionsOf.all(live.id).length) : 0,
-      documents: documentsOut(id),
+      documents: documents.filter(d => d.status === 'approved').map(publicDocumentOut),
+      documentsWaiting: documents.filter(d => d.status !== 'approved').length,
       payments: pay,
       canPay: { deposit: live?.status === 'sent' && row.stage === 'quote' && pay.deposit === 'none' && !expired,
         balance: row.stage === 'done' && live?.status === 'accepted' && pay.deposit === 'paid' && pay.balance === 'none',
@@ -560,11 +691,16 @@ export function createPipeline({ db, llm, usage = null, settings, team, tenants,
     };
   }
 
-  /** Document n (from 1, in the order of the procedure) -> { n, title, body, member, at }, or null. */
+  /** Document n for the admin, draft or approved -> { n, title, body, member, status, at, approved_at, rev }, or null. */
   function document(id, n) {
-    const d = Number.isSafeInteger(n) && n >= 1 ? q.documents.all(id)[n - 1] : null;
-    return d ? { n, title: d.title, body: d.body, member: who(d.member_id), at: d.created_at } : null;
+    const d = documentRow(id, n);
+    return d ? { n, title: d.title, body: d.body, member: who(d.member_id), status: d.status, at: d.created_at, approved_at: d.approved_at, rev: revOf(d) } : null;
+  }
+  /** Document n for the client -> { n, title, body, member, at }, or null. A draft is null too, like a number that does not exist. */
+  function publicDocument(id, n) {
+    const d = documentRow(id, n);
+    return d?.status === 'approved' ? { ...publicDocumentOut(d), body: d.body } : null;
   }
 
-  return { start, retry, resume, approveQuote, reviseQuote, ask, depositPaid, view, publicView, document, changed, running: id => runs.get(id) || null };
+  return { start, retry, resume, resumeAfterPause, approveQuote, reviseQuote, saveDocument, approveDocument, ask, depositPaid, view, publicView, document, publicDocument, changed, running: id => runs.get(id) || null };
 }
