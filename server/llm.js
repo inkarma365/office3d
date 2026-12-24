@@ -6,11 +6,14 @@ import { isObject } from './lib.js';
 import { priceOf } from './usage.js';
 
 export class LlmError extends Error {
-  /** `code` says why nothing was sent: 'paused' («Ferma tutti») or 'cap' (the office's spending cap). null for the rest. */
-  constructor(message, { status = 0, retryable = false, code = null, usage = null, timedOut = false } = {}) {
-    super(message); this.name = 'LlmError'; this.status = status; this.retryable = retryable; this.code = code; this.usage = usage; this.timedOut = timedOut;
+  /** `maybePaid`: the request may have reached the model, so it may be on the bill. `code` says why nothing was sent: 'paused' («Ferma tutti») or 'cap' (the office's spending cap). null for the rest. */
+  constructor(message, { status = 0, retryable = false, code = null, usage = null, maybePaid = false } = {}) {
+    super(message); this.name = 'LlmError'; this.status = status; this.retryable = retryable; this.code = code; this.usage = usage; this.maybePaid = maybePaid;
   }
 }
+
+// Codes of a connection that broke after the request left. One that never opened (refused, unknown name) cost nothing.
+const LOST_AFTER_SENDING = new Set(['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']);
 
 /** The JSON object in a model's answer: the whole text, or the text inside a ``` block, or from the first { to the last }. */
 export function readJsonAnswer(text) {
@@ -40,16 +43,16 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${or.key}`, 'X-Title': 'Office3D' },
         body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
       });
-    } catch (err) { throw new LlmError(`OpenRouter non raggiungibile: ${err.message}`, { retryable: true, timedOut: err.name === 'TimeoutError' }); }
+    } catch (err) { throw new LlmError(`OpenRouter non raggiungibile: ${err.message}`, { retryable: true, maybePaid: err.name === 'TimeoutError' || LOST_AFTER_SENDING.has(err.cause?.code) }); }
     if (!r.ok) {
       const text = await r.text().catch(() => '');
       throw new LlmError(`OpenRouter ${r.status}: ${text.slice(0, 200)}`, { status: r.status, retryable: r.status === 429 || r.status >= 500 });
     }
-    let timedOut = false;                                          // the time can also run out while the answer arrives
-    const data = await r.json().catch(err => { timedOut = err?.name === 'TimeoutError'; return null; });
+    let maybePaid = false;                                         // the answer began, then the line or the time ran out
+    const data = await r.json().catch(() => { maybePaid = true; return null; });
     const msg = data?.choices?.[0]?.message;
     // OpenRouter can answer 200 with an error from the provider behind it: that is worth another try.
-    if (!isObject(msg)) throw new LlmError(`OpenRouter: risposta vuota${data?.error?.message ? ` (${String(data.error.message).slice(0, 200)})` : ''}`, { retryable: true, usage: data?.usage, timedOut });
+    if (!isObject(msg)) throw new LlmError(`OpenRouter: risposta vuota${data?.error?.message ? ` (${String(data.error.message).slice(0, 200)})` : ''}`, { retryable: true, usage: data?.usage, maybePaid });
     return { msg, usage: data.usage };
   }
 
@@ -87,9 +90,9 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
           // stays set aside, so the cap still counts it.
           if (save(answer.usage, hold?.assumed) !== false) hold?.release();
         } catch (err) {
-          // A failed attempt costs nothing, with two exceptions: OpenRouter says that the empty answer was paid, or we
-          // stopped waiting. Then the model may have written the whole answer: it counts for its likely highest cost.
-          const billed = priceOf(err.usage) > 0 || err.timedOut;
+          // A failed attempt costs nothing, with two exceptions: OpenRouter says that the empty answer was paid, or the
+          // answer got lost on its way. Then the model may have written all of it: it counts for its likely highest cost.
+          const billed = priceOf(err.usage) > 0 || err.maybePaid;
           if (!billed || save(err.usage, hold?.assumed) !== false) hold?.release();
           if (!err.retryable || attempt >= retryDelays.length) throw err;
         } finally { if (office !== null) budget?.look(office); }

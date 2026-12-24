@@ -47,12 +47,14 @@ function setup({ db = openDb(':memory:'), values = {}, times = 1 } = {}) {
     o.calls.push(step);
     const refused = await o.before?.(step);
     if (refused?.status) return { ok: false, status: refused.status, text: async () => 'no', json: async () => ({}) };
+    if (refused?.cut) return { ok: true, status: 200, text: async () => '', json: async () => { throw new TypeError('terminated'); } };
     const content = JSON.stringify((ANSWERS[step] || (() => ({ ok: true })))());
     const prompt = tokens(JSON.stringify(body.messages)), completion = tokens(content);
     const usage = o.usage ? o.usage(body, content) : { prompt_tokens: prompt, completion_tokens: completion, cost: (prompt * IN + completion * OUT) * times };
     return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content } }], usage }), text: async () => '' };
   };
   const mailer = { configured: true, send: async m => { if (o.mailDown) return { sent: false }; o.sent.push(m); return { sent: true }; } };
+  o.mailer = mailer;
   o.usageOf = createUsage(db.raw, { log });
   o.budget = createBudget({ db, settings, mailer, cfg, log });
   o.llm = createLlm({ cfg, settings, usage: o.usageOf, budget: o.budget, fetchImpl, sleep: async () => { await o.sleeping?.(); } });
@@ -144,7 +146,7 @@ test('the real cost replaces the reservation, and a failed request frees it', as
   assert.ok(Math.abs(o.budget.of(id).spent - 0.4412) < 1e-9);
 });
 
-test('a request that runs out of time counts for its likely highest cost, a refused one for nothing', async () => {
+test('a request whose answer got lost counts for its likely highest cost, a refused one for nothing', async () => {
   const o = setup(), id = o.office();
   o.before = async () => { throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }); };
   await assert.rejects(o.ask(id), /non raggiungibile/);
@@ -152,8 +154,16 @@ test('a request that runs out of time counts for its likely highest cost, a refu
   const late = o.budget.of(id);
   assert.ok(late.spent > 0 && late.spent === late.estimated, 'three attempts, all estimated');
   assert.equal(o.usageOf.ofOffice(id).unpriced, 3);
+  const cut = o.office();
+  o.before = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_SOCKET' } }); };
+  await assert.rejects(o.ask(cut), /non raggiungibile/);
+  assert.ok(o.budget.of(cut).spent > 0, 'the connection broke after the request left');
+  const half = o.office();
+  o.before = async () => ({ cut: true });
+  await assert.rejects(o.ask(half), /risposta vuota/);
+  assert.ok(o.budget.of(half).spent > 0, 'the answer broke off half way');
   const other = o.office();
-  o.before = async () => { throw new Error('connection refused'); };
+  o.before = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }); };
   await assert.rejects(o.ask(other), /non raggiungibile/);
   assert.equal(o.budget.of(other).spent, 0);
 });
@@ -286,17 +296,37 @@ test('the paid deposit moves the office from the first cap to the total one, whi
   const v = o.pipeline.view(id);
   assert.equal(v.work.status, 'error'); assert.match(v.work.error, /^Tetto di spesa raggiunto: .*il tetto totale per ufficio/);
   assert.ok(v.documents.length >= 1 && v.documents.length < 5, `${v.documents.length} documents are kept`);
+  await until(() => o.sent.some(m => /tetto di spesa raggiunto/.test(m.subject) && /approvazione/.test(m.text)), 'the cap mail that names the drafts');
   o.settings.set('cap_total_cents', 500);
   await o.pipeline.retry(id);
   assert.equal(o.pipeline.view(id).work.status, 'done');
   assert.equal(o.calls.filter(s => s === 'lavoro').length, 5);
 });
 
+test('at the cap, or while the agents are stopped, a question of the client goes to a person instead of asking to retry', async () => {
+  const o = setup(), id = o.office();
+  await o.pipeline.start(id); await o.pipeline.approveQuote(id);
+  o.spend(id, 0.5); o.sent.length = 0;
+  const calls = o.calls.length, r = await o.pipeline.ask(id, 'Quanto dura il progetto?');
+  assert.deepEqual([r.answer, r.questionsLeft], [null, 9]);
+  o.settings.set('agents_paused', true);
+  await o.pipeline.ask(id, 'E la grafica?');
+  await until(() => o.capMails().length === 1, 'the mail about the cap');
+  const mails = o.sent.filter(m => /rispondi a una domanda/.test(m.subject));
+  assert.equal(mails.length, 2);
+  assert.match(mails[0].text, /tetto di spesa/); assert.match(mails[0].text, /Quanto dura il progetto\?/);
+  assert.match(mails[1].text, /agenti sono fermi/);
+  assert.equal(o.calls.length, calls, 'nothing went to the model');
+  assert.deepEqual(o.pipeline.publicView(id).questions.map(x => x.answer), [null, null]);
+  const cap = o.sent.find(m => /tetto di spesa raggiunto/.test(m.subject));
+  assert.match(cap.text, /Se la riunione o il lavoro si è fermato/); assert.match(cap.text, /vale per tutti gli uffici/);
+});
+
 test('the client never reads about the money spent on the model', async () => {
   const o = setup(), id = o.office();
   await o.pipeline.start(id); await o.pipeline.approveQuote(id);
   o.spend(id, 0.5);
-  await assert.rejects(o.pipeline.ask(id, 'Quanto dura?'), e => e instanceof PipelineError && e.status === 502 && e.message === 'Giulio non riesce a rispondere in questo momento: riprova tra qualche minuto.');
+  assert.equal((await o.pipeline.ask(id, 'Quanto dura?')).answer, null);
   const seen = JSON.stringify(o.pipeline.publicView(id));
   assert.doesNotMatch(seen, /budget|cost|tetto|spes[ao]|\$|paused/i);
   const stopped = o.office();
@@ -336,7 +366,7 @@ test('while the agents are stopped new meetings and paid work wait; afterwards o
   o.settings.set('agents_paused', true);
   const a = o.office(), b = o.office();
   await o.pipeline.start(a); await o.pipeline.start(b); await o.pipeline.depositPaid(paid);
-  await assert.rejects(o.pipeline.ask(paid, 'Ci siete?'), e => e.status === 502);
+  assert.equal((await o.pipeline.ask(paid, 'Ci siete?')).answer, null);
   assert.equal(o.calls.length, before, 'no request leaves');
   assert.equal(o.pipeline.view(a).meeting.status, 'pending');
   assert.equal(o.pipeline.view(paid).work.status, 'running'); assert.equal(o.pipeline.view(paid).work.error, null);
@@ -362,6 +392,30 @@ test('stopped again while the queue runs, then restarted: every office still get
   o.before = null; o.settings.set('agents_paused', false);
   await o.pipeline.resumeAfterPause();
   for (const id of [a, b]) assert.equal(o.pipeline.view(id).meeting.status, 'done');
+});
+
+test('a start of the server resumes one office after the other too', async () => {
+  const o = setup(), ids = [o.office(), o.office(), o.office()];
+  o.settings.set('agents_paused', true);
+  for (const id of ids) await o.pipeline.start(id);
+  o.settings.set('agents_paused', false);
+  let most = 0;
+  o.before = () => { most = Math.max(most, ids.filter(id => o.pipeline.running(id)).length); };
+  assert.equal(o.pipeline.resume(), 3);
+  await until(() => ids.every(id => o.pipeline.view(id).meeting.status === 'done'), 'the three meetings');
+  assert.equal(most, 1);
+});
+
+test('the deposit arrives while the meeting still sends its mail: the work starts right after', async () => {
+  const o = setup({ values: { quote_auto_send: true, cap_total_cents: 1000 } }), id = o.office();
+  let paid = null;
+  const send = o.mailer.send;
+  o.mailer.send = async m => { if (!paid && /preventivo/i.test(m.subject)) paid = o.pipeline.depositPaid(id); return send(m); };
+  await o.pipeline.start(id);
+  assert.ok(paid, 'the deposit came during the run');
+  await paid;
+  const v = o.pipeline.view(id);
+  assert.equal(v.work.status, 'done'); assert.equal(v.documents.length, 5);
 });
 
 test('a restart of the server while the agents are stopped loses nothing and asks nothing', async () => {

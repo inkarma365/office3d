@@ -232,7 +232,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
   const quoteText = x => [...x.voci.map(v => `- ${v.descrizione}: ${euro(v.importo_cents)}`),
     `Imponibile: ${euro(x.net_cents)}`, `IVA ${x.vat_percent}%: ${euro(x.vat_cents)}`, `Totale: ${euro(x.total_cents)}`, `Acconto (50%): ${euro(x.deposit_cents)}`,
     `Tempi: ${x.tempi || 'da definire'}`, x.note ? `Note: ${x.note}` : ''].filter(Boolean).join('\n');
-  const questionsText = list => list.length ? list.map(x => `Domanda: ${x.question}\nRisposta: ${x.answer}`).join('\n\n') : 'Nessuna domanda finora.';
+  const questionsText = list => list.length ? list.map(x => `Domanda: ${x.question}\nRisposta: ${x.answer ?? 'risponde una persona, via email'}`).join('\n\n') : 'Nessuna domanda finora.';
   // Earlier documents can be long: each one goes in cut short, so the prompt stays a sane size.
   const documentsText = docs => docs.length ? docs.map(d => `«${d.title}» di ${nameOf(d.member_id)}:\n${d.body.slice(0, 1500)}${d.body.length > 1500 ? '…' : ''}`).join('\n\n')
     : 'Nessun documento finora: sei il primo.';
@@ -448,18 +448,17 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     throw new PipelineError(409, 'Non c’è niente da riprovare: la riunione è finita e il lavoro non è fermo.');
   }
 
-  /** At start: the runs a restart cut short continue from their last saved step. -> how many. */
+  /** At start: the runs a restart cut short continue from their last saved step, one office after the other. -> how many. */
   function resume() {
     if (agentsPaused()) { log.log('[pipeline] gli agenti sono fermi: niente riparte finché l’amministratore non li riaccende'); return 0; }
-    let n = 0;
-    for (const r of q.unfinished.all()) if (launch(r.session_id, r.status === 'done' ? work : meeting)) n++;
-    if (n) log.log(`[pipeline] riprendo ${n} lavori rimasti a metà`);
+    const n = q.unfinished.all().filter(r => !runs.has(r.session_id)).length;
+    if (n) { log.log(`[pipeline] riprendo ${n} lavori rimasti a metà`); resumeAfterPause(); }
     return n;
   }
 
   let resuming = null, resumed = new Set();
   /**
-   * The admin restarts the agents: what the pause held back goes on, one office after the other. Those are the rows
+   * The admin restarts the agents, or the server starts: what was held back goes on, one office after the other. Those are the rows
    * still pending or running; a meeting or a work that stopped with an error, or that waits for the admin, stays so.
    * -> a promise for the end of the queue; it never rejects.
    */
@@ -552,7 +551,11 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
   }
 
   const asking = new Set();
-  /** The client's question on the quote: Giulio answers; a request for changes goes to the admin. */
+  /**
+   * The client's question on the quote: Giulio answers; a request for changes goes to the admin. When the agents are
+   * stopped or the office is at its spending cap, waiting would not help: the question is saved with no answer, and a
+   * person answers it by mail.
+   */
   async function ask(id, question) {
     const row = session(id);
     const text = typeof question === 'string' ? question.trim() : '';
@@ -566,14 +569,25 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     asking.add(id);
     try {
       emit(id, { hook_event_name: 'UserPromptSubmit', session_id: 'giulio', prompt: 'Una domanda del cliente sul preventivo', office_activity: 'Legge la domanda del cliente' });
-      let answer = '', wants = false;
+      let answer = '', wants = false, toPerson = false;
       try {
         const { procedure } = meetingOf(id) || {};
         const out = await llm.chat({ agentId: 'giulio', step: 'risposta', office: id, json: true, vars: { richiesta: requestText(row), procedura: procedure ? procedureText(procedure) : 'non disponibile',
           preventivo: quoteText(live), domande_precedenti: questionsText(before), domanda: text } });
         answer = long(out.data.risposta, 3000);
         wants = out.data.chiede_modifiche === true || out.data.chiede_modifiche === 'true';
-      } catch (err) { log.error(`[pipeline] ${id}: risposta di Giulio non riuscita:`, err.message); }
+      } catch (err) { toPerson = stoppedByPause(err) || stoppedByCap(err); log.error(`[pipeline] ${id}: risposta di Giulio non riuscita:`, err.message); }
+      if (toPerson) {
+        const at = now();
+        q.addQuestion.run(id, live.id, text, null, 0, at);
+        finished(id, 'giulio', 'Ha passato la domanda a una persona');
+        changed(id);
+        await notice(`rispondi a una domanda del cliente su «${row.project}»`, [
+          `Il cliente ha fatto una domanda sul preventivo n. ${live.version} (ufficio ${id}). Giulio non può rispondere: ${agentsPaused() ? 'gli agenti sono fermi' : 'l’ufficio è al tetto di spesa'}.`, '',
+          text, '', `Il cliente legge che gli risponde una persona, via email: ${row.email}`,
+        ]);
+        return { question: text, answer: null, at, questionsLeft: MAX_QUESTIONS - before.length - 1 };
+      }
       if (!answer) { paused(id, 'giulio'); throw new PipelineError(502, 'Giulio non riesce a rispondere in questo momento: riprova tra qualche minuto.'); }
       const at = now();
       q.addQuestion.run(id, live.id, text, answer, wants ? 1 : 0, at);
@@ -612,7 +626,9 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
         `e usalo con l’indirizzo ${cfg.publicUrl}/api/s/${id}/hook. Per sicurezza il token non è in questa mail.`,
       ]),
     ]);
-    return launch(id, async () => { await mails(); await work(id); }) || mails().then(() => false);
+    // The deposit can arrive while the last run still sends its mail: the work then starts right after that run.
+    const go = () => launch(id, async () => { await mails(); await work(id); }) || runs.get(id).then(go);
+    return go();
   }
 
   // ---- What the admin and the client read ----

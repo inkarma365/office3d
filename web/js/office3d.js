@@ -254,7 +254,7 @@ function o3dMeetingHtml(m) {
       ${acts.length ? `<span>${acts.map(o3dEsc).join(' · ')}</span>` : ''}${f.consegna ? `<span>Tu ricevi: ${o3dEsc(o3dTxt(f.consegna))}</span>` : ''}</li>`;
   }).join('') : '';
   return `<section class="o3d-block"><h3 class="o3d-sec">Riunione</h3>
-    ${m.status === 'running' ? '<p class="o3d-calm">La squadra è in riunione: sta preparando il tuo preventivo. Non devi fare nulla.</p>' : m.status === 'pending' ? '<p class="o3d-calm">La riunione sta per cominciare.</p>' : ''}
+    ${m.status === 'running' ? '<p class="o3d-calm">La squadra è in riunione: sta preparando il tuo preventivo. Non devi fare nulla.</p>' : m.status === 'pending' ? `<p class="o3d-calm">${names ? 'La riunione è cominciata e non è ancora finita. Ti scriviamo quando il preventivo è pronto: non devi fare nulla.' : 'La riunione sta per cominciare.'}</p>` : ''}
     ${names ? `<p class="o3d-sub">Chi partecipa</p><ul class="o3d-people">${names}</ul>` : ''}
     ${agenda ? `<p class="o3d-sub">Di cosa si parla</p><ul class="o3d-list">${agenda}</ul>` : ''}
     ${fasi ? `<p class="o3d-sub">Come lavoreremo</p><ol class="o3d-phases">${fasi}</ol>${pr.tempi ? `<p class="o3d-calm">Tempi: ${o3dEsc(o3dTxt(pr.tempi))}</p>` : ''}` : ''}</section>`;
@@ -269,7 +269,7 @@ function o3dQuoteHtml(d) {
   else if (open && c.deposit && c.online) pay = `<button type="button" class="btn primary o3d-pay" data-pay="deposit"${pj.pay.busy ? ' disabled' : ''}>${pj.pay.busy === 'deposit' ? 'Ti porto al pagamento…' : `Accetta e paga l'acconto (${o3dEsc(o3dEur(q.deposit_cents))})`}</button>`;
   else if (open && !c.online && paid.deposit !== 'paid') pay = '<p class="o3d-calm">Per il pagamento dell’acconto ti scriviamo noi, per metterci d’accordo.</p>';
   else if (q.status === 'accepted' || paid.deposit === 'paid') pay = '<p class="o3d-calm">Hai accettato il preventivo e l’acconto è stato ricevuto. Grazie!</p>';
-  const qs = (d.questions || []).map(x => `<li><p class="o3d-q">${o3dEsc(x.question)}</p>${x.answer ? `<p class="o3d-a"><b>Giulio:</b> ${o3dEsc(x.answer)}</p>` : ''}</li>`).join('');
+  const qs = (d.questions || []).map(x => `<li><p class="o3d-q">${o3dEsc(x.question)}</p>${x.answer ? `<p class="o3d-a"><b>Giulio:</b> ${o3dEsc(x.answer)}</p>` : '<p class="o3d-a">Ti risponde una persona della squadra, via email.</p>'}</li>`).join('');
   const waiting = pj.q.busy ? `<li><p class="o3d-q">${o3dEsc(pj.q.asked)}</p><p class="o3d-a o3d-wait" role="status">Giulio sta scrivendo la risposta. Può volerci anche un minuto.</p></li>` : '';
   const left = typeof d.questionsLeft === 'number' ? d.questionsLeft : null;
   const ask = open ? (left === 0 ? '<p class="o3d-calm">Hai usato tutte le domande. Per altro scrivici via email.</p>'

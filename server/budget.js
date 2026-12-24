@@ -10,7 +10,7 @@
 // much; so a model's price is one number, dollars per "weighted token" (input + 5 × output): the highest one among
 // its last answers. It stays an estimate: when an answer costs more than expected, an office passes its cap by that
 // difference, and the next request is refused. A request that fails counts nothing, because OpenRouter does not
-// bill it; one that runs out of time counts in full, because the model may have answered after we stopped waiting.
+// bill it; one whose answer got lost (out of time, broken connection) counts in full, because it may be on the bill.
 import { LlmError } from './llm.js';
 import { adminMail } from './mailer.js';
 
@@ -41,6 +41,7 @@ export function createBudget({ db, settings, mailer, cfg, log = console, now = (
                          WHERE model = ? AND cost_usd IS NOT NULL AND prompt_tokens + ${OUTPUT_WEIGHT} * completion_tokens >= ${MIN_SIZE} ORDER BY id DESC LIMIT ${LAST_ANSWERS})`),
     deposit: raw.prepare("SELECT 1 FROM payments WHERE session_id = ? AND kind = 'deposit' AND status = 'paid'"),
     claimMail: raw.prepare('INSERT INTO mails_once (session_id, kind, created_at) VALUES (?, ?, ?) ON CONFLICT(session_id, kind) DO NOTHING'),
+    drafts: raw.prepare("SELECT COUNT(*) AS n FROM documents WHERE session_id = ? AND status = 'draft'"),
     releaseMail: raw.prepare('DELETE FROM mails_once WHERE session_id = ? AND kind = ?'),
   };
   const holds = new Map();                                         // office -> Set of { usd } set aside
@@ -56,6 +57,8 @@ export function createBudget({ db, settings, mailer, cfg, log = console, now = (
   }
 
   const capName = which => which === 'total' ? 'il tetto totale per ufficio' : 'il tetto prima dell’acconto';
+  // In the mail nothing may have stopped yet: a client's question can reach the cap too, and there «Riprova» does not exist.
+  const RAISE = 'Puoi alzare il tetto nelle impostazioni: vale per tutti gli uffici. Se la riunione o il lavoro si è fermato, apri poi l’ufficio e premi «Riprova».';
   const HOW = 'Per continuare alza il tetto nelle impostazioni, poi apri l’ufficio e premi «Riprova».';
 
   /**
@@ -95,10 +98,11 @@ export function createBudget({ db, settings, mailer, cfg, log = console, now = (
     try {
       if (!claim(full ? 'full' : 'warn')) return;
       const mine = [full ? 'full' : 'warn', ...(full && claim('warn') ? ['warn'] : [])].map(kind);
-      const row = db.getSession(id), project = row?.project || id, cap = dollars(at.cap_cents / 100);
+      const row = db.getSession(id), project = row?.project || id, cap = dollars(at.cap_cents / 100), drafts = q.drafts.get(id).n;
       const lines = [`Per «${project}» (ufficio ${id}) gli agenti hanno speso ${dollars(at.spent)}: ${capName(at.which)} è ${cap}.`, '',
-        full ? `Il tetto è raggiunto, o lo supererebbe la prossima risposta: per questo ufficio gli agenti si fermano. Quello che è già pronto resta. ${HOW}`
-          : 'Gli agenti continuano a lavorare, ma si fermano quando il tetto è raggiunto. Se il progetto lo merita, puoi alzarlo nelle impostazioni.',
+        full ? `Il tetto è raggiunto, o lo supererebbe la prossima risposta: per questo ufficio gli agenti si fermano. Quello che è già pronto resta. ${RAISE}`
+          : 'Gli agenti continuano a lavorare, ma si fermano quando il tetto è raggiunto. Puoi alzarlo nelle impostazioni: vale per tutti gli uffici.',
+        ...(full && drafts ? ['', drafts === 1 ? 'Un documento aspetta la tua approvazione: il cliente non lo vede ancora.' : `${drafts} documenti aspettano la tua approvazione: il cliente non li vede ancora.`] : []),
         '', `Pagina di amministrazione: ${cfg.publicUrl}/admin`];
       const message = adminMail({ to: cfg.adminEmail, subject: full ? `tetto di spesa raggiunto per «${project}»` : `spesa all’80% del tetto per «${project}»`, lines });
       Promise.resolve().then(() => mailer.send(message)).then(r => !!r?.sent, err => { log.error('[mail] avviso sul tetto di spesa non riuscito:', err.message); return false; })

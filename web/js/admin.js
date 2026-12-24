@@ -481,7 +481,7 @@
         el('div', { class: 'a-row' }, el('b', { text: 'Domanda' }), el('small', { class: 'a-muted', text: `${when(q.at)} · preventivo v${q.quote_version ?? '?'}` }),
           q.wants_change ? el('span', { class: 'pill s-waiting', text: 'Chiede una modifica' }) : null),
         el('p', { class: 'a-text', text: q.question }),
-        q.answer ? el('p', { class: 'a-text a-muted', text: 'Risposta: ' + q.answer }) : el('p', { class: 'a-muted', text: 'Senza risposta.' })))
+        q.answer ? el('p', { class: 'a-text a-muted', text: 'Risposta: ' + q.answer }) : el('p', { class: 'a-warn', text: 'Giulio non ha potuto rispondere. Il cliente aspetta una tua risposta via email.' })))
         : el('p', { class: 'a-muted', text: 'Nessuna domanda.' }));
   }
 
