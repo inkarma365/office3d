@@ -15,8 +15,8 @@ Elenco in ordine di importanza. Aggiornato il 2 dicembre 2026.
 
 1. **Provare sul sito.** Affittare, disdire e rinnovare dal proprio ufficio, con l'elenco di prova di Via Torino acceso.
 2. **Provare WebGPU su una scheda grafica vera.** Sulla macchina di prova non parte. Serve una prova dal sito, con `?gpu=webgpu`.
-3. **Via Torino di notte.** La strada si legge poco. Nella vista dall'alto la rotella dello zoom fa un salto al primo giro (lo fa anche "Guarda il Duomo"). Di giorno il segno verde è tenue sui tetti arancioni.
-4. **Telefono.** La scena 3D prende metà schermo: nella scheda "Spazi" si vede circa un edificio alla volta.
+3. **Via Torino di notte.** Fatto il 23 dicembre 2026: strada illuminata, segni verdi più netti di giorno, zoom senza salto.
+4. **Telefono.** Fatto il 23 dicembre 2026: nella scheda "Spazi" il foglio è più alto. Resta da provare su un telefono vero.
 5. **Ricaricare i Karma.** Oggi li aggiunge solo l'amministratore. Un ufficio nuovo riceve il regalo di benvenuto: creare tanti uffici dà tanti regali.
 6. **Prove che mancano nel browser.** Un avviso dal vivo che cambia i segni verdi, il cambio di città con la scheda aperta, il clic su un edificio dall'ufficio di un cliente.
 

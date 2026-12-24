@@ -105,3 +105,33 @@ test('with the tab open, buildings with a free unit are marked in the city, and 
   await page.evaluate(() => setPanelOpen(false));          // the panel closed: the tab cannot be seen
   await expect.poll(() => page.evaluate(() => [cityBuildings.marked(), cityBuildings.markedShown()])).toEqual([[], []]);
 });
+
+test('from the Via Torino view the wheel zooms without a jump, and the street and the marks suit day and night', async ({ page, office }) => {
+  test.setTimeout(240_000);
+  await page.goto(office.url + '/');
+  await page.waitForFunction(() => typeof cityKey !== 'undefined' && cityKey === 'milan' && !!cityBuildings.street('via-torino'), null, { timeout: 150_000, polling: 250 });
+  const r = await page.evaluate(() => {
+    const wheel = d => { canvas.dispatchEvent(new WheelEvent('wheel', { deltaY: d, cancelable: true })); return goal.radius; };
+    const look = key => { applyScene(key); return { glow: milanStreetMat.emissiveIntensity, mark: cityMarkMat.opacity }; };
+    viewMilanStreet(); const start = goal.radius, closer = wheel(-20), farther = wheel(500);
+    goal.radius = 140; const limit = wheel(500);
+    return { start, closer, farther, limit, day: look('loft'), night: look('night') };
+  });
+  expect(r.start).toBeGreaterThan(150);                    // the view stands farther than the usual limit
+  expect(r.closer).toBeCloseTo(r.start * .976, 3);
+  expect(r.farther).toBeCloseTo(r.closer, 3);              // out there it only goes closer
+  expect(r.limit).toBe(150);
+  expect(r.day.glow).toBe(0); expect(r.night.glow).toBeGreaterThan(.3);
+  expect(r.day.mark).toBeGreaterThan(r.night.mark);
+});
+
+test('on a phone the list of spaces gets a taller sheet than the other tabs, and the city stays in view', async ({ page, office }) => {
+  test.setTimeout(240_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(office.url + '/');
+  const share = () => page.evaluate(() => document.querySelector('#panel').getBoundingClientRect().height / document.querySelector('#stage').clientHeight);
+  await page.getByRole('tab', { name: 'Squadra' }).click();
+  await expect.poll(share).toBeCloseTo(.44, 2);
+  await page.getByRole('tab', { name: 'Spazi' }).click();
+  await expect.poll(share).toBeCloseTo(.58, 2);
+});

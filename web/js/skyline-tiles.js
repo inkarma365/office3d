@@ -7,9 +7,12 @@
 const TILE_RECHECK_M = 20;
 // occluders: landmark materials that may stand between the camera and a pilot building (see at()); boxes: where the
 // landmarks stand, as [centre, half size in metres, height], so a click far from them never raycasts their meshes.
-// street: the material of the streets in the manifest (Gangnam's middle street layer: vertex colours, a polygon
-// offset over the paving, and the same night tint in applyScene).
-const TILED_CITIES = { milan: { view: MILAN_VIEW_CENTER, materials: milanMats, street: () => gangnamStreetMats[1], near: milanFootprint, far: milanBlock, replaced: milanReplaced,
+// street: the material of the streets in the manifest (vertex colours, a polygon offset over the paving).
+// The streets have their own material: at night a warm glow, as from the street lamps, makes the strip stand out from
+// the dark paving. No light in the scene. The green marks are stronger by day, on the orange roofs (see tintSkyLife).
+const milanStreetMat = new THREE.MeshLambertMaterial({ color: '#FFFFFF', vertexColors: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8, emissive: '#C98A45', emissiveIntensity: 0 });
+const cityMarkMat = new THREE.MeshBasicMaterial({ color: '#3FD68F', transparent: true, opacity: .3, depthWrite: false, fog: false });
+const TILED_CITIES = { milan: { view: MILAN_VIEW_CENTER, materials: milanMats, street: () => milanStreetMat, near: milanFootprint, far: milanBlock, replaced: milanReplaced,
   occluders: () => [duomoMat, milanTowerMat, landmarkTrimMat],
   boxes: () => [...MILAN_LANDMARKS.map(l => [l.center, { duomo: 95, galleria: 115 }[l.kind] || 45, l.height]), ...MILAN_CONTEXT.map(t => [t.center, 35, t.height])] } };
 // Area centroid of a ring: the same function as ringCentroid in scripts/bake-city.mjs. A footprint belongs to the
@@ -225,7 +228,7 @@ const cityTiles = (() => {
     if (s.markMesh) { s.markMesh.geometry.dispose(); group.remove(s.markMesh); s.markMesh = null; }
     s.marked = markable(); if (!s.marked) return;
     const parts = s.marked.split(' ').flatMap(id => shellParts(s.byId.get(id), .3)), geo = parts.length > 1 ? concatPlain(parts) : parts[0];
-    s.markMesh = new THREE.Mesh(geo, markMat); s.markMesh.name = 'city-marks'; s.markMesh.renderOrder = 1; s.markMesh.matrixAutoUpdate = false; group.add(s.markMesh);
+    s.markMesh = new THREE.Mesh(geo, cityMarkMat); s.markMesh.name = 'city-marks'; s.markMesh.renderOrder = 1; s.markMesh.matrixAutoUpdate = false; group.add(s.markMesh);
   }
   function concatPlain(parts) {
     const out = new THREE.BufferGeometry();
@@ -238,7 +241,6 @@ const cityTiles = (() => {
     return out;
   }
   const highlightMat = new THREE.MeshBasicMaterial({ color: '#FFC21A', transparent: true, opacity: .55, depthWrite: false, fog: false });
-  const markMat = new THREE.MeshBasicMaterial({ color: '#3FD68F', transparent: true, opacity: .3, depthWrite: false, fog: false });
 
   // Ray against one footprint prism (walls and roof), in world metres; returns the distance or Infinity.
   function prismHit(ray, part) {
