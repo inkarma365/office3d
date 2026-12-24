@@ -13,6 +13,7 @@ import { createApp, inlineScriptHashes } from './server.js';
 import { config } from './config.js';
 import { checkBrief, validEmail } from './onboarding.js';
 import { Store } from './store.js';
+import { fakeModel, ANSWERS, stepOf, used, approveAll, quiet as settled } from './fake-model.js';
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -20,26 +21,20 @@ const quiet = { log() {}, error() {}, warn() {} };
 let app, base, host, db, sent = [], modelReplies = [];
 
 const SERVICES = [{ id: 'siti', nome: 'Siti', sommario: 'Siti chiari.', voci: [{ codice: 'design', nome: 'Design', prezzo_cents: 60000, unita: 'progetto', ore: 10, compreso: 'Bozze e mockup.' }] }];
-// The pipeline's steps (server/pipeline.js) ask for JSON: a fitting answer for each step, told apart by the template.
-function stepAnswer(body) {
-  const u = body.messages.at(-1).content;
-  if (u.includes('convocare la riunione')) return { esperti: ['marta', 'paolo', 'giulio'], ordine_del_giorno: ['Pagine'] };
-  if (u.includes('Sei in riunione')) return { attivita: [{ titolo: 'Analisi', ore: 4 }], rischi: [], domande: u.includes('Domanda segreta') ? ['Quante foto hai?'] : [] };
-  if (u.includes('tocca a te decidere')) return { decisioni: [], domande_cliente: ['Quante foto hai?', 'Quanti dolci?'] };
-  if (u.includes('Scrivi la procedura')) return { fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'Bozze', consegna: 'Mockup', ore: 10 }], tempi: '3 settimane' };
-  if (u.includes('Scrivi il preventivo')) return { voci: [{ codice: 'design', quantita: 1 }], tempi: '3 settimane', note: '' };
-  if (u.includes('domanda sul preventivo')) return { risposta: 'Certo, è incluso.', chiede_modifiche: false };
-  if (u.includes('controllare il documento')) return { esito: 'ok', problemi: [] };
-  if (u.includes('decidi quali testi legali servono')) return { testi: [] };
-  return { titolo: 'Documento', testo: 'Testo' };
-}
-// A fake OpenRouter: Nina's chat answers with whatever the test queued next; the pipeline's JSON steps get stepAnswer
+// The agents' steps: a fitting answer for each one.
+const STEPS = { ...ANSWERS,
+  riunione: call => used(call.body, 'convoca') && call.user.includes('Domanda segreta') ? { sintesi: 'Ci siamo quasi.', decisioni: [], domande_cliente: ['Quante foto hai?', 'Quanti dolci?'] } : ANSWERS.riunione(call),
+  piano: () => ({ fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'Bozze', consegna: 'Mockup', ore: 10, dopo: [] }], tempi: '3 settimane' }),
+  preventivo: () => ({ voci: [{ codice: 'design', quantita: 1 }], fuori_catalogo: [], tempi: '3 settimane', note: '' }),
+  risposta: () => ({ risposta: 'Certo, è incluso.', chiede_modifiche: false }) };
+const agents = fakeModel({ answers: STEPS, cost: 0.005 });
+// A fake OpenRouter: Nina's chat answers with whatever the test queued next; the agents' steps get STEPS
 // and stay out of Nina's queue and call list, since they run in the background. The list of models answers the picker.
 const USAGE = { prompt_tokens: 1000, completion_tokens: 300, cost: 0.005 };   // the price of a real mid-size model
 const fakeFetch = async (url, init = {}) => {
   if (String(url).endsWith('/models')) { fakeFetch.modelCalls++; return { ok: true, json: async () => ({ data: [{ id: 'acme/fast-1', name: 'Acme Fast' }, { id: 'bad id!' }, { id: 'acme/smart-2' }] }) }; }
   const body = JSON.parse(init.body);
-  if (body.response_format) return { ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(stepAnswer(body)) } }], usage: USAGE }), text: async () => '' };
+  if (stepOf(body)) return agents(url, init);
   fakeFetch.calls.push(body);
   const next = modelReplies.shift() || { content: 'Ok!' };
   return { ok: true, json: async () => ({ choices: [{ message: next }], usage: USAGE }), text: async () => '' };
@@ -380,8 +375,8 @@ test('the cookie opens every admin route, but a write needs this site as Origin'
 test('admin agents API: list, change, refuse in Italian, reset', async () => {
   const list = await call('GET', '/api/admin/agents', undefined, admin);
   assert.equal(list.body.agents.length, 10);
-  assert.deepEqual(list.body.agents[0].steps.map(s => s.step), ['saluto', 'accoglienza', 'convocazione']);
-  const put = await call('PUT', '/api/admin/agents/sara', { model: 'acme/fast-1', prompts: { riunione: 'Parla di {{richiesta}}' } }, admin);
+  assert.deepEqual(list.body.agents[0].steps.map(s => s.step), ['saluto', 'accoglienza', 'riunione', 'messaggio']);
+  const put = await call('PUT', '/api/admin/agents/sara', { model: 'acme/fast-1', prompts: { stima: 'Parla di {{richiesta}}' } }, admin);
   assert.equal(put.status, 200); assert.equal(put.body.agent.model, 'acme/fast-1'); assert.equal(put.body.agent.custom, true);
   const bad = await call('PUT', '/api/admin/agents/sara', { temperature: 9 }, admin);
   assert.equal(bad.status, 400); assert.match(bad.body.error, /temperatura/);
@@ -434,10 +429,10 @@ test('Nina takes her model, greeting and message template from the admin setting
 
 test('every route of the project path checks its key', async () => {
   const a = newOffice(), b = newOffice();
-  for (const [m, p] of [['GET', ''], ['GET', '/documents/1'], ['POST', '/documents/1/save'], ['POST', '/documents/1/approve'], ['POST', '/retry'], ['POST', '/quote/approve'], ['POST', '/quote/revise'], ['POST', '/quote/redo'], ['POST', '/team-questions']])
+  for (const [m, p] of [['GET', ''], ['GET', '/documents/1'], ['POST', '/documents/1/save'], ['POST', '/documents/1/approve'], ['POST', '/retry'], ['POST', '/quote/approve'], ['POST', '/quote/revise'], ['POST', '/quote/redo'], ['POST', '/team-questions'], ['GET', '/drafts/1'], ['POST', '/drafts/1/approve'], ['POST', '/drafts/1/changes']])
     for (const h of [{}, { Authorization: 'Bearer nope' }, { Authorization: 'Bearer ' + a.viewer }])
       assert.equal((await call(m, `/api/admin/sessions/${a.id}${p}`, m === 'GET' ? undefined : {}, h)).status, 401, `${m} admin ${p}`);
-  for (const [m, p] of [['GET', 'project'], ['GET', 'documents/1'], ['POST', 'quote/questions'], ['POST', 'answers']])
+  for (const [m, p] of [['GET', 'project'], ['GET', 'documents/1'], ['POST', 'quote/questions'], ['POST', 'answers'], ['GET', 'drafts/1'], ['POST', 'drafts/1/approve'], ['POST', 'drafts/1/changes'], ['POST', 'messages']])
     for (const h of [{}, { Authorization: 'Bearer ' + b.viewer }, { Authorization: 'Bearer ' + a.orch }, { 'X-Office-Token': a.orch }])
       assert.equal((await call(m, `/api/s/${a.id}/${p}`, m === 'GET' ? undefined : { text: 'Ciao?' }, h)).status, 401, `${m} client ${p}`);
   assert.equal((await call('GET', '/api/admin/sessions/abcdefghijklmnop1234', undefined, admin)).status, 404);
@@ -454,9 +449,9 @@ test('from the brief to a sent quote: the meeting runs by itself, the client nev
     await app.pipeline.running(s.id);
     let p = (await call('GET', `/api/s/${s.id}/project`, undefined, key)).body;
     assert.equal(p.stage, 'quote_draft'); assert.equal(p.quote, null, 'the draft is not shown'); assert.equal(p.meeting.status, 'done');
-    assert.deepEqual(p.meeting.attendees.map(x => x.id), ['marta', 'paolo', 'giulio']);
+    assert.deepEqual(p.meeting.attendees.map(x => x.id), ['marta', 'luca', 'paolo', 'giulio']);
     const v = (await call('GET', `/api/admin/sessions/${s.id}`, undefined, admin)).body;
-    assert.equal(v.session.email, 'mario@example.com'); assert.equal(v.quotes[0].status, 'draft'); assert.equal(v.meeting.contributions.length, 3);
+    assert.equal(v.session.email, 'mario@example.com'); assert.equal(v.quotes[0].status, 'draft'); assert.equal(v.meeting.contributions.length, 2);
     assert.equal((await call('POST', `/api/admin/sessions/${s.id}/quote/revise`, undefined, admin)).status, 400);
     const ok = await call('POST', `/api/admin/sessions/${s.id}/quote/approve`, {}, admin);
     assert.equal(ok.status, 200); assert.equal(ok.body.quotes[0].status, 'sent');
@@ -507,6 +502,62 @@ test('the team’s questions: a person sends them, the client answers with their
   } finally { await call('PUT', '/api/admin/settings', { services: DEFAULT_SERVICES }, admin); }
 });
 
+test('a draft reaches the client only when a person sends it; the client asks for changes, then approves, and writes to who made it', async () => {
+  await call('PUT', '/api/admin/settings', { services: SERVICES }, admin);
+  try {
+    const s = (await call('POST', '/api/admin/sessions', { brief, mail: false, meeting: true }, admin)).body;
+    const key = { Authorization: 'Bearer ' + s.url.split('#k=')[1] }, at = `/api/admin/sessions/${s.id}`, mine = `/api/s/${s.id}`;
+    await app.pipeline.running(s.id);
+    assert.equal((await call('POST', `${mine}/messages`, { to: 'marta', text: 'Ciao' }, key)).status, 409, 'before the work there is Giulio');
+    await call('POST', `${at}/quote/approve`, {}, admin);
+    await call('POST', `${at}/payments`, { kind: 'deposit' }, admin);
+    await settled(app.pipeline, s.id);
+    const [d] = (await call('GET', at, undefined, admin)).body.drafts;
+    assert.deepEqual([d.status, (await call('GET', `${at}/drafts/${d.id}`, undefined, admin)).body.body], ['admin', 'Testo della bozza']);
+    // Not sent yet: for the client it does not exist, and cannot be approved.
+    const none = await call('GET', `${mine}/drafts/999999`, undefined, key);
+    const hidden = await call('GET', `${mine}/drafts/${d.id}`, undefined, key);
+    assert.deepEqual([hidden.status, hidden.body], [404, none.body]);
+    assert.ok([404, 409].includes((await call('POST', `${mine}/drafts/${d.id}/approve`, {}, key)).status));
+    assert.ok(!JSON.stringify((await call('GET', `${mine}/project`, undefined, key)).body).includes('Testo della bozza'));
+    // The routes check the method, the fields and the number.
+    assert.equal((await call('GET', `${at}/drafts/${d.id}/approve`, undefined, admin)).status, 405);
+    assert.equal((await call('POST', `${at}/drafts/${d.id}`, {}, admin)).status, 405);
+    assert.equal((await call('POST', `${at}/drafts/${d.id}/changes`, { comments: [{ text: 'No' }], action: 'approve' }, admin)).status, 400);
+    assert.equal((await call('POST', `${at}/drafts/999999/approve`, {}, admin)).status, 404);
+    sent = [];
+    const ok = await call('POST', `${at}/drafts/${d.id}/approve`, { title: 'La tua home' }, admin);
+    assert.deepEqual([ok.status, ok.body.drafts[0].status, ok.body.drafts[0].title], [200, 'client', 'La tua home']);
+    assert.ok(sent.some(m => m.to === 'mario@example.com'), 'the client is told');
+    const read = await call('GET', `${mine}/drafts/${d.id}`, undefined, key);
+    assert.deepEqual([read.status, read.body.title, read.body.body, 'review' in read.body], [200, 'La tua home', 'Testo della bozza', false]);
+    // Another office, with its own good key, finds nothing.
+    const other = newOffice(), theirs = { Authorization: 'Bearer ' + other.viewer };
+    assert.equal((await call('GET', `/api/s/${other.id}/drafts/${d.id}`, undefined, theirs)).status, 404);
+    assert.ok([404, 409].includes((await call('POST', `/api/s/${other.id}/drafts/${d.id}/approve`, {}, theirs)).status));
+    // Changes: the author writes a new version, and that one waits for a person again.
+    assert.equal((await call('GET', `${mine}/drafts/${d.id}/changes`, undefined, key)).status, 405);
+    for (const body of [undefined, {}, { comments: [] }, { comments: [{ text: '' }] }, { comments: [{ text: 'x', x: 2, y: 0 }] }, { comments: [{ text: 'x' }], extra: 1 }])
+      assert.equal((await call('POST', `${mine}/drafts/${d.id}/changes`, body, key)).status, 400, JSON.stringify(body));
+    assert.equal((await call('POST', `${mine}/drafts/${d.id}/changes`, { comments: [{ text: 'Più grande', x: 0.5, y: 0.1 }] }, key)).status, 200);
+    await settled(app.pipeline, s.id);
+    assert.equal((await call('POST', `${mine}/drafts/${d.id}/approve`, {}, key)).status, 409, 'the old version can no longer be approved');
+    const second = (await call('GET', at, undefined, admin)).body.drafts.find(x => x.status === 'admin');
+    assert.equal(second.version, 2);
+    await call('POST', `${at}/drafts/${second.id}/approve`, undefined, admin);
+    // A message to Marta: 201 at once, the answer comes later on the page.
+    assert.equal((await call('GET', `${mine}/messages`, undefined, key)).status, 405);
+    assert.equal((await call('POST', `${mine}/messages`, { to: 'marta', text: 'Ciao', from: 'admin' }, key)).status, 400);
+    assert.equal((await call('POST', `${mine}/messages`, { to: 'nessuno', text: 'Ciao' }, key)).status, 404);
+    assert.equal((await call('POST', `${mine}/messages`, { to: 'marta', text: 'Si può fare blu?', draft: second.id }, key)).status, 201);
+    await settled(app.pipeline, s.id);
+    assert.deepEqual((await call('GET', `${mine}/project`, undefined, key)).body.chat.map(x => x.text), ['Si può fare blu?', 'Certo, lo facciamo così.']);
+    assert.equal((await call('POST', `${mine}/drafts/${second.id}/approve`, {}, key)).status, 200);
+    let last; for (let i = 0; i < 6; i++) last = await call('POST', `${mine}/messages`, { to: 'marta', text: '' }, key);
+    assert.deepEqual([last.status, last.headers.get('retry-after')], [429, '60']);
+  } finally { await call('PUT', '/api/admin/settings', { services: DEFAULT_SERVICES }, admin); }
+});
+
 test('a document stays a draft until the admin approves it: the client gets the same answer as for a number that does not exist', async () => {
   await call('PUT', '/api/admin/settings', { services: SERVICES }, admin);
   try {
@@ -515,27 +566,28 @@ test('a document stays a draft until the admin approves it: the client gets the 
     await app.pipeline.running(s.id);
     await call('POST', `${at}/quote/approve`, {}, admin);
     assert.equal((await call('POST', `${at}/payments`, { kind: 'deposit' }, admin)).status, 200);
-    await app.pipeline.running(s.id);
-    assert.equal((await call('POST', `${at}/documents/1/save`, { title: 'Zibellino', body: 'Lo zafferano segreto' }, admin)).body.documents[0].title, 'Zibellino');
-    const hidden = await call('GET', `/api/s/${s.id}/documents/1`, undefined, key), none = await call('GET', `/api/s/${s.id}/documents/9`, undefined, key);
+    await approveAll(app.pipeline, s.id);                          // the pieces are approved: Livia writes the last papers
+    const n = (await call('GET', at, undefined, admin)).body.documents.find(d => d.status === 'draft').n, one = v => v.body.documents.find(d => d.n === n);
+    assert.equal(one(await call('POST', `${at}/documents/${n}/save`, { title: 'Zibellino', body: 'Lo zafferano segreto' }, admin)).title, 'Zibellino');
+    const hidden = await call('GET', `/api/s/${s.id}/documents/${n}`, undefined, key), none = await call('GET', `/api/s/${s.id}/documents/99`, undefined, key);
     assert.deepEqual([hidden.status, hidden.body], [404, { error: 'Documento non trovato.' }]); assert.deepEqual([hidden.status, hidden.body], [none.status, none.body]);
     // Every answer the client's key and the orchestrator's token can get, and the first message of the WebSocket.
     const w = await watch(s.id, viewer); await tick();
     const hook = await call('POST', `/api/s/${s.id}/hook`, { hook_event_name: 'Notification', session_id: 'paolo' }, { 'X-Office-Token': s.orchestratorToken });
     assert.equal(hook.status, 200);
     const all = JSON.stringify([w.msgs, hook.body, (await call('GET', `/api/s/${s.id}/project`, undefined, key)).body, (await call('GET', `/api/s/${s.id}/state`, undefined, key)).body]);
-    assert.match(all, /"documentsWaiting":2/); assert.match(all, /una persona lo controlla/);
-    for (const word of ['Zibellino', 'zafferano', 'Documento consegnato']) assert.ok(!all.includes(word), word);
+    assert.match(all, /"documentsWaiting":1/); assert.match(all, /una persona lo controlla/);
+    for (const word of ['Zibellino', 'zafferano']) assert.ok(!all.includes(word), word);
     // The routes check their method, their body and the number.
-    assert.equal((await call('GET', `${at}/documents/1/approve`, undefined, admin)).status, 405);
-    assert.equal((await call('POST', `${at}/documents/1`, {}, admin)).status, 405);
-    assert.equal((await call('POST', `${at}/documents/1/save`, undefined, admin)).status, 400);
-    assert.equal((await call('POST', `${at}/documents/1/save`, { body: 'x'.repeat(20001) }, admin)).status, 400);
-    assert.equal((await call('POST', `${at}/documents/9/approve`, {}, admin)).status, 404);
-    const ok = await call('POST', `${at}/documents/1/approve`, undefined, admin);
-    assert.equal(ok.status, 200); assert.equal(ok.body.documents[0].status, 'approved');
-    assert.equal((await call('POST', `${at}/documents/1/approve`, undefined, admin)).status, 409);
-    const read = await call('GET', `/api/s/${s.id}/documents/1`, undefined, key);
+    assert.equal((await call('GET', `${at}/documents/${n}/approve`, undefined, admin)).status, 405);
+    assert.equal((await call('POST', `${at}/documents/${n}`, {}, admin)).status, 405);
+    assert.equal((await call('POST', `${at}/documents/${n}/save`, undefined, admin)).status, 400);
+    assert.equal((await call('POST', `${at}/documents/${n}/save`, { body: 'x'.repeat(20001) }, admin)).status, 400);
+    assert.equal((await call('POST', `${at}/documents/99/approve`, {}, admin)).status, 404);
+    const ok = await call('POST', `${at}/documents/${n}/approve`, undefined, admin);
+    assert.equal(ok.status, 200); assert.equal(one(ok).status, 'approved');
+    assert.equal((await call('POST', `${at}/documents/${n}/approve`, undefined, admin)).status, 409);
+    const read = await call('GET', `/api/s/${s.id}/documents/${n}`, undefined, key);
     assert.deepEqual([read.status, read.body.title, read.body.body], [200, 'Zibellino', 'Lo zafferano segreto']);
     await tick(); w.ws.close();
     assert.ok(w.msgs.some(m => m.type === 'event' && m.event.session.activity === 'Documento consegnato: Zibellino'));

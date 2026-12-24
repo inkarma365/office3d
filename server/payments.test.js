@@ -8,6 +8,7 @@ import { openDb } from './db.js';
 import { loadTeam } from './tenants.js';
 import { createApp } from './server.js';
 import { config } from './config.js';
+import { fakeModel, ANSWERS, quiet as settled } from './fake-model.js';
 
 const quiet = { log() {}, error() {}, warn() {} };
 const WHSEC = 'whsec_fake_for_tests', ADMIN = { Authorization: 'Bearer admin-secret' };
@@ -16,16 +17,11 @@ let app, base, db, sent = [], stripeCalls = [], plain;
 let mailDown = false;                       // true: the mail server refuses every mail
 
 const SERVICES = [{ id: 'siti', nome: 'Siti', sommario: 'Siti chiari.', voci: [{ codice: 'design', nome: 'Design', prezzo_cents: 60000, unita: 'progetto', ore: 10, compreso: 'Bozze e mockup.' }] }];
-// The pipeline's JSON steps, as in server.test.js: one phase, one item of 600 € (total 732 €, deposit 366 €).
-function stepAnswer(body) {
-  const u = body.messages.at(-1).content;
-  if (u.includes('convocare la riunione')) return { esperti: ['marta', 'paolo', 'giulio'], ordine_del_giorno: ['Pagine'] };
-  if (u.includes('Sei in riunione')) return { attivita: [{ titolo: 'Analisi', ore: 4 }], rischi: [], domande: [] };
-  if (u.includes('Scrivi la procedura')) return { fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'Bozze', consegna: 'Mockup', ore: 10 }], tempi: '3 settimane' };
-  if (u.includes('Scrivi il preventivo')) return { voci: [{ codice: 'design', quantita: 1 }], tempi: '3 settimane', note: '' };
-  if (u.includes('decidi quali testi legali servono')) return { testi: [] };
-  return { titolo: 'Documento', testo: 'Testo' };
-}
+// The agents' steps, as in server.test.js: one phase, one item of 600 € (total 732 €, deposit 366 €).
+const STEPS = { ...ANSWERS,
+  piano: () => ({ fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'Bozze', consegna: 'Mockup', ore: 10, dopo: [] }], tempi: '3 settimane' }),
+  preventivo: () => ({ voci: [{ codice: 'design', quantita: 1 }], fuori_catalogo: [], tempi: '3 settimane', note: '' }) };
+const agents = fakeModel({ answers: STEPS, cost: 0.005 });
 // Stripe gives back the same session for the same idempotency key, as the real one does.
 const sessionsByKey = new Map();
 const fakeFetch = async (url, init = {}) => {
@@ -37,8 +33,7 @@ const fakeFetch = async (url, init = {}) => {
     const id = sessionsByKey.get(key);
     return { ok: true, status: 200, json: async () => ({ id, url: `https://checkout.stripe.com/c/pay/${id}` }) };
   }
-  const body = JSON.parse(init.body);
-  return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: JSON.stringify(stepAnswer(body)) } }], usage: { prompt_tokens: 1000, completion_tokens: 300, cost: 0.005 } }), text: async () => '' };
+  return agents(url, init);
 };
 
 async function start(env) {
@@ -108,10 +103,10 @@ test('deposit: /pay opens one Stripe session with only email, project and amount
 
   const w = await webhook(paidEvent(s, csOf(r), 36600));
   assert.deepEqual([w.status, w.body], [200, { received: true }]);
-  await app.pipeline.running(s.id);
+  await settled(app.pipeline, s.id);
   const v = view(s);
   assert.equal(v.session.stage, 'working'); assert.equal(v.quotes[0].status, 'accepted');
-  assert.deepEqual(v.payments.map(p => p.status), ['paid']); assert.equal(v.documents.length, 2, 'the document of the phase and the conditions');
+  assert.deepEqual(v.payments.map(p => p.status), ['paid']); assert.deepEqual(v.drafts.map(d => [d.title, d.status]), [['Bozza Design', 'admin']], 'the first piece waits for a person');
   assert.equal(mailsTo(CLIENT, /Acconto ricevuto/).length, 1);
   const p = app.pipeline.publicView(s.id);
   assert.deepEqual([p.payments, p.canPay], [{ deposit: 'paid', balance: 'none' }, { deposit: false, balance: false, online: true }]);
@@ -122,7 +117,7 @@ test('deposit: /pay opens one Stripe session with only email, project and amount
 test('a replayed webhook, or another event for the same session, changes nothing and still answers 200', async () => {
   const s = await quoted(); sent = [];
   const cs = csOf(await pay(s, 'deposit')), event = paidEvent(s, cs, 36600);
-  await webhook(event); await app.pipeline.running(s.id);
+  await webhook(event); await settled(app.pipeline, s.id);
   const before = JSON.stringify(view(s));
   assert.equal((await webhook(event)).status, 200);
   assert.equal((await webhook({ ...paidEvent(s, cs, 36600), type: 'checkout.session.async_payment_succeeded' })).status, 200);
@@ -184,7 +179,7 @@ test('pay refuses in Italian: wrong kind, extra field, no quote yet, balance bef
 
 test('balance: delivery mails the client once, /pay balance, the webhook settles the office with two mails', async () => {
   const s = await quoted();
-  await webhook(paidEvent(s, csOf(await pay(s, 'deposit')), 36600)); await app.pipeline.running(s.id);
+  await webhook(paidEvent(s, csOf(await pay(s, 'deposit')), 36600)); await settled(app.pipeline, s.id);
   sent = [];
   const stage = st => call('POST', `/api/admin/sessions/${s.id}/stage`, { stage: st }, ADMIN);
   assert.equal((await stage('done')).status, 200); await stage('done'); await tick();
@@ -215,7 +210,7 @@ test('the admin marks the deposit by hand, even on an expired quote; a later Str
   assert.equal(r.status, 200); assert.ok(r.body.session && r.body.quotes, 'the whole admin view');
   const paid = r.body.payments.find(p => p.status === 'paid');
   assert.deepEqual([paid.kind, paid.method, paid.amount_cents], ['deposit', 'manual', 36600]);
-  await app.pipeline.running(s.id);
+  await settled(app.pipeline, s.id);
   assert.equal(view(s).session.stage, 'working'); assert.equal(view(s).quotes[0].status, 'accepted');
   assert.equal((await call('POST', `/api/admin/sessions/${s.id}/payments`, { kind: 'deposit' }, ADMIN)).status, 409);
   assert.equal((await webhook(paidEvent(s, cs, 36600))).status, 200);
@@ -243,7 +238,7 @@ test('every new route checks its key; /pay allows 6 requests a minute per office
 
 test('back to review and delivered again: the client is not asked for the balance twice; a mail that failed is tried again', async () => {
   const s = await quoted();
-  await webhook(paidEvent(s, csOf(await pay(s, 'deposit')), 36600)); await app.pipeline.running(s.id);
+  await webhook(paidEvent(s, csOf(await pay(s, 'deposit')), 36600)); await settled(app.pipeline, s.id);
   sent = [];
   const stage = st => call('POST', `/api/admin/sessions/${s.id}/stage`, { stage: st }, ADMIN);
   // The mail server refuses the first one: nothing left, so the next delivery must try again.

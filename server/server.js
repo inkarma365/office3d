@@ -28,6 +28,7 @@ import { createPayments } from './payments.js';
 import { createClientContacts, ClientContactError } from './client-contacts.js';
 import { createWhatsapp, createWhatsappInbox } from './whatsapp.js';
 import { createOutbox } from './outbox.js';
+import { createSkills } from './harness/skills.js';
 
 const WEB = path.join(ROOT, 'web');
 // The browser loads three.js as ES modules from /vendor/three-<version>/. The version is part of the path, so the
@@ -82,17 +83,18 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   // "Parla con una persona": the messages for a human, from the lobby and from the clients' offices.
   const contacts = createContacts(db.raw, { limits: cfg.limits, now });
   // From the brief to the paid work: meeting, procedure, quote, questions, documents (server/pipeline.js).
-  const pipeline = createPipeline({ db, llm, usage, budget, settings, team, tenants, mailer, cfg, contacts, log, now });
+  // What we write to the clients, by email and on WhatsApp: the caller only says what happened (outbox.notifyClient).
+  const clientContacts = createClientContacts(db.raw, { now });
+  const whatsapp = createWhatsapp({ ...cfg.whatsapp, fetchImpl });
+  const outbox = createOutbox({ db, mailer, whatsapp, contacts: clientContacts, cfg, log, now });
+  const skills = createSkills(db.raw, { settings, now });          // how each agent does its work (server/skills/)
+  const pipeline = createPipeline({ db, llm, usage, budget, settings, team, tenants, mailer, cfg, outbox, skills, contacts, log, now });
   const today = createToday(db.raw, { settings, usage, budget, pipeline, tenants, team, now });   // the first tab of /admin
   // Deposit and balance: Stripe Checkout, its signed webhook, and the admin's "received by hand" (server/payments.js).
   // fetchImpl is shared with OpenRouter, so a test's fake fetch can answer both by URL.
   const stripe = createStripe({ secretKey: cfg.stripe?.secretKey, webhookSecret: cfg.stripe?.webhookSecret, fetchImpl, now });
   const payments = createPayments({ db, stripe, pipeline, mailer, cfg, log, now });
-  // What we write to the clients, by email and on WhatsApp: the caller only says what happened (outbox.notifyClient).
-  const clientContacts = createClientContacts(db.raw, { now });
-  const whatsapp = createWhatsapp({ ...cfg.whatsapp, fetchImpl });
-  const outbox = createOutbox({ db, mailer, whatsapp, contacts: clientContacts, cfg, log, now });
-  const whatsappInbox = createWhatsappInbox({ db, whatsapp, outbox, contacts: clientContacts, log, now, onIncoming: onIncoming || (({ office, text }) => { contacts.addWhatsApp(office, text); }) });
+  const whatsappInbox = createWhatsappInbox({ db, whatsapp, outbox, contacts: clientContacts, log, now, onIncoming: onIncoming || (({ office, text, payload }) => { if (!pipeline.fromWhatsApp(office, payload)) contacts.addWhatsApp(office, text); }) });
   const catalog = createCatalog(db.raw, { periodDays: cfg.karma.periodDays });
   const karma = createKarma(db.raw, { welcome: cfg.karma.welcome, periodMs: cfg.karma.periodDays * DAY, maxLeases: cfg.karma.maxLeases, now, log });
   // At most `max` calls a minute for each key (an address, an office). Old keys are dropped as the map grows.
@@ -116,7 +118,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   let wrongLogins = [];
   const loginsBlocked = () => { const t = Date.now(); wrongLogins = wrongLogins.filter(x => t - x < 60_000); return wrongLogins.length >= 20; };
   // The client's project tab: reads like the wallet; each question costs a model call, so only 3 a minute per office.
-  const projectReads = rateLimit(60), questionsBusy = rateLimit(3), answersBusy = rateLimit(6);
+  const projectReads = rateLimit(60), questionsBusy = rateLimit(3), answersBusy = rateLimit(6), talkBusy = rateLimit(6), draftBusy = rateLimit(12);
   // Each pay request calls Stripe: a few a minute per office are enough for a person; Stripe's webhook gets more room.
   const payBusy = rateLimit(6), webhookBusy = rateLimit(300), metaBusy = rateLimit(600), phoneBusy = rateLimit(6);
   // A message for a person: some room for typing mistakes. What is saved has its own daily limits (server/contacts.js).
@@ -461,8 +463,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     return v;
   }
 
+  const onlyField = (body, name) => { for (const k of Object.keys(body || {})) if (k !== name) throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`); };
+
   // /api/admin/sessions/<id>, .../retry, .../quote/approve, .../quote/revise, .../quote/redo, .../team-questions { questions }, .../documents/<n>, .../documents/<n>/save,
-  // .../documents/<n>/approve, .../questions/<id> { done }, .../aside { aside }.
+  // .../documents/<n>/approve, .../drafts/<id>, .../drafts/<id>/approve { title?, summary?, body? }, .../drafts/<id>/changes { comments }, .../questions/<id> { done }, .../aside { aside }.
   async function adminPipeline(req, res, id, what, n) {
     const admin = adminOk(req);
     if (!admin.ok) { req.resume(); return json(res, admin.status, { error: admin.error }); }
@@ -470,9 +474,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     const m = req.method, wrong = () => { req.resume(); return json(res, 405, { error: 'Operazione non prevista.' }); };
     if (!SESSION_ID.test(id) || !db.getSession(id)) { req.resume(); return json(res, 404, { error: 'Ufficio non trovato.' }); }
     try {
-      if (!what || what === 'document') {
+      if (!what || what === 'document' || what === 'draft') {
         if (m !== 'GET') return wrong();
         if (!what) return json(res, 200, pipeline.view(id));
+        if (what === 'draft') { const d = pipeline.draft(id, n); return d ? json(res, 200, d) : json(res, 404, { error: 'Bozza non trovata.' }); }
         const d = pipeline.document(id, n);
         return d ? json(res, 200, d) : json(res, 404, { error: 'Documento non trovato.' });
       }
@@ -498,13 +503,18 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
         if (body === undefined) throw new PipelineError(400, 'Manda il documento corretto: { title, body }.');
         return json(res, 200, pipeline.saveDocument(id, n, body));
       }
+      if (what === 'draft/approve' || what === 'draft/changes') {
+        if (what === 'draft/changes') onlyField(body, 'comments');
+        return json(res, 200, await pipeline.decideDraft(id, n, { ...body, action: what.slice(6) }));
+      }
       if (what === 'document/approve') return json(res, 200, pipeline.approveDocument(id, n, body));
       if (what === 'quote/revise' && body === undefined) throw new PipelineError(400, 'Manda la nuova versione: { voci, tempi, note }.');
       return json(res, 200, what === 'quote/approve' ? await pipeline.approveQuote(id, body) : await pipeline.reviseQuote(id, body));
     } catch (err) { return pipelineFailed(res, err); }
   }
 
-  // /api/s/<id>/project, /documents/<n>, /quote/questions, /answers (to the team's questions), /pay: the client's project tab, with the key of their link.
+  // /api/s/<id>/project, /documents/<n>, /quote/questions, /answers (to the team's questions), /drafts/<id>, /drafts/<id>/approve, /drafts/<id>/changes { comments },
+  // /messages { to, text, draft? } (to one of the agents), /pay: the client's project tab, with the key of their link.
   async function clientProject(req, res, t, what, n) {
     const wrong = () => { req.resume(); return json(res, 405, { error: 'Operazione non prevista.' }); };
     try {
@@ -522,6 +532,20 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
         for (const k of Object.keys(body)) if (k !== 'answers') throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
         return json(res, 200, await pipeline.answerTeam(t.id, body.answers));
       }
+      if (what === 'draft/approve' || what === 'draft/changes') {
+        if (req.method !== 'POST') return wrong();
+        if (draftBusy(t.id)) { req.resume(); return json(res, 429, { error: 'Troppi invii di fila: aspetta un minuto e riprova.' }, { 'Retry-After': '60' }); }
+        const body = await pipelineBody(req);
+        onlyField(body, what === 'draft/changes' ? 'comments' : '');
+        return json(res, 200, what === 'draft/changes' ? pipeline.changeDraft(t.id, n, body?.comments) : pipeline.approveDraft(t.id, n));
+      }
+      if (what === 'messages') {
+        if (req.method !== 'POST') return wrong();
+        if (talkBusy(t.id)) { req.resume(); return json(res, 429, { error: 'Troppi messaggi di fila: aspetta un minuto e riprova.' }, { 'Retry-After': '60' }); }
+        const body = await pipelineBody(req) || {};
+        for (const k of Object.keys(body)) if (!['to', 'text', 'draft'].includes(k)) throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`);
+        return json(res, 201, pipeline.talk(t.id, body));
+      }
       if (what === 'pay') {
         if (req.method !== 'POST') return wrong();
         if (payBusy(t.id)) { req.resume(); return json(res, 429, { error: 'Troppe richieste di pagamento: aspetta un minuto e riprova.' }, { 'Retry-After': '60' }); }
@@ -532,6 +556,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       if (req.method !== 'GET') return wrong();
       if (projectReads(t.id + '|' + ipHash(req))) return json(res, 429, TOO_MANY, { 'Retry-After': '60' });
       if (what === 'project') return json(res, 200, pipeline.publicView(t.id));
+      if (what === 'draft') { const d = pipeline.draft(t.id, n, { client: true }); return d ? json(res, 200, d) : json(res, 404, { error: 'Bozza non trovata.' }); }
       const d = pipeline.publicDocument(t.id, n);                 // a draft answers like a number that does not exist
       return d ? json(res, 200, d) : json(res, 404, { error: 'Documento non trovato.' });
     } catch (err) { return pipelineFailed(res, err); }
@@ -612,11 +637,11 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     }
 
     // The client's project tab: meeting, quote, questions and documents. Only with the key of the client's link.
-    const cp = /^\/api\/s\/([^/]+)\/(project|documents\/(\d{1,4})|quote\/questions|answers|pay)$/.exec(p);
+    const cp = /^\/api\/s\/([^/]+)\/(project|documents\/(\d{1,4})|quote\/questions|answers|messages|pay|drafts\/(\d{1,9})(\/approve|\/changes)?)$/.exec(p);
     if (cp) {
       const t = SESSION_ID.test(cp[1]) ? tenants.get(cp[1]) : null;
       if (!viewerOk(t, bearer(req))) { req.resume(); return json(res, 401, { error: 'Serve la chiave di questo ufficio.' }); }
-      return clientProject(req, res, t, cp[3] ? 'document' : cp[2], cp[3] && Number(cp[3]));
+      return clientProject(req, res, t, cp[3] ? 'document' : cp[4] ? 'draft' + (cp[5] || '') : cp[2], Number(cp[3] || cp[4]));
     }
 
     // A client asks to talk to a person: with the key of their link, so the server knows who is writing.
@@ -718,8 +743,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (ac) return adminContacts(req, res, ac[1] === undefined ? undefined : Number(ac[1]));
 
     // Admin: one office from the brief to the paid work (package B): the whole view, retry, quote and documents.
-    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|quote\/redo|team-questions|payments|aside|questions\/(\d{1,9})|documents\/(\d{1,4})(\/save|\/approve)?))?$/.exec(p);
-    if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'question' : ap[4] ? 'document' + (ap[5] || '') : ap[2], Number(ap[3] || ap[4]));
+    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|quote\/redo|team-questions|payments|aside|questions\/(\d{1,9})|documents\/(\d{1,4})(\/save|\/approve)?|drafts\/(\d{1,9})(\/approve|\/changes)?))?$/.exec(p);
+    if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'question' : ap[4] ? 'document' + (ap[5] || '') : ap[6] ? 'draft' + (ap[7] || '') : ap[2], Number(ap[3] || ap[4] || ap[6]));
 
     // Admin: list and open offices, hand out a new orchestrator token or client link, change the stage.
     if (p.startsWith('/api/admin/')) {

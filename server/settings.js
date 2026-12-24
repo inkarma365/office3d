@@ -26,6 +26,8 @@ const wholeIn = (v, min, max) => Number.isSafeInteger(v) && v >= min && v <= max
 // The office settings: default value and the check of a new value.
 const SETTINGS = {
   quote_auto_send: { value: false, check: v => typeof v === 'boolean' || fail('L’invio automatico del preventivo è acceso (true) o spento (false).') },
+  // Drafts and questions go to the client on their own; off, a person reads each one first.
+  client_direct: { value: false, check: v => typeof v === 'boolean' || fail('Gli agenti scrivono al cliente da soli (true) oppure prima legge una persona (false).') },
   // What we sell and for how much: the server works out each quote from it (server/services.js).
   services: { value: DEFAULT_SERVICES, check: v => { const err = servicesError(v); return !err || fail(err); } },
   // The team's own rules next to the catalogue, in free text. It never sets a price.
@@ -37,8 +39,8 @@ const SETTINGS = {
   vat_percent: { value: 22, check: v => wholeIn(v, 0, 100) || fail('L’IVA è un numero intero tra 0 e 100.') },
   meetings_per_day: { value: 30, check: v => wholeIn(v, 0, 1000) || fail('Le riunioni al giorno sono un numero intero tra 0 e 1000.') },
   // What the agents may spend on one office, in whole US cents: OpenRouter bills in dollars (server/budget.js).
-  cap_before_deposit_cents: { value: 50, check: v => wholeIn(v, MIN_CAP, MAX_CAP) || fail('Il tetto di spesa prima dell’acconto va da 0,10 a 100 dollari, in centesimi interi.') },
-  cap_total_cents: { value: 300, check: v => wholeIn(v, MIN_CAP, MAX_CAP) || fail('Il tetto di spesa totale per ufficio va da 0,10 a 100 dollari, in centesimi interi.') },
+  cap_before_deposit_cents: { value: 150, check: v => wholeIn(v, MIN_CAP, MAX_CAP) || fail('Il tetto di spesa prima dell’acconto va da 0,10 a 100 dollari, in centesimi interi.') },
+  cap_total_cents: { value: 1000, check: v => wholeIn(v, MIN_CAP, MAX_CAP) || fail('Il tetto di spesa totale per ufficio va da 0,10 a 100 dollari, in centesimi interi.') },
   // «Ferma tutti»: while true, server/llm.js sends nothing to the model.
   agents_paused: { value: false, check: v => typeof v === 'boolean' || fail('Gli agenti sono fermi (true) o attivi (false).') },
 };

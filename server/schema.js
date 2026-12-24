@@ -601,6 +601,18 @@ const STEP_12 = `
     CHECK ((x IS NULL) = (y IS NULL))
   );
   CREATE INDEX draft_comments_draft ON draft_comments(draft_id, id);
+  ALTER TABLE client_questions ADD COLUMN agent_id TEXT CHECK (agent_id IS NULL OR (${agentId('agent_id')}));   -- who waits for the answer; NULL: asked by the meeting
+  CREATE TABLE client_chat (                                                     -- the client writes to one of the agents
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    agent_id TEXT NOT NULL CHECK (${agentId('agent_id')}),
+    author TEXT NOT NULL CHECK (author IN ('client', 'agent')),
+    text TEXT NOT NULL CHECK (length(text) BETWEEN 1 AND 3000),
+    draft_id INTEGER REFERENCES drafts(id),
+    person INTEGER NOT NULL DEFAULT 0 CHECK (person IN (0, 1)),                  -- 1: the agent passed it to a person
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX client_chat_office ON client_chat(session_id, id);
 `;
 
 // Step 13: what the office writes to a client. outbox (server/outbox.js) is a row for each message and channel, written together

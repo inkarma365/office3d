@@ -41,7 +41,7 @@ export function createBudget({ db, settings, mailer, cfg, log = console, now = (
                          WHERE model = ? AND cost_usd IS NOT NULL AND prompt_tokens + ${OUTPUT_WEIGHT} * completion_tokens >= ${MIN_SIZE} ORDER BY id DESC LIMIT ${LAST_ANSWERS})`),
     deposit: raw.prepare("SELECT 1 FROM payments WHERE session_id = ? AND kind = 'deposit' AND status = 'paid'"),
     claimMail: raw.prepare('INSERT INTO mails_once (session_id, kind, created_at) VALUES (?, ?, ?) ON CONFLICT(session_id, kind) DO NOTHING'),
-    drafts: raw.prepare("SELECT COUNT(*) AS n FROM documents WHERE session_id = ? AND status = 'draft'"),
+    drafts: raw.prepare("SELECT (SELECT COUNT(*) FROM documents WHERE session_id = ?1 AND status = 'draft') + (SELECT COUNT(*) FROM drafts d JOIN tasks t ON t.id = d.task_id WHERE t.session_id = ?1 AND d.status = 'admin') AS n"),
     releaseMail: raw.prepare('DELETE FROM mails_once WHERE session_id = ? AND kind = ?'),
   };
   const holds = new Map();                                         // office -> Set of { usd } set aside
@@ -102,7 +102,7 @@ export function createBudget({ db, settings, mailer, cfg, log = console, now = (
       const lines = [`Per «${project}» (ufficio ${id}) gli agenti hanno speso ${dollars(at.spent)}: ${capName(at.which)} è ${cap}.`, '',
         full ? `Il tetto è raggiunto, o lo supererebbe la prossima risposta: per questo ufficio gli agenti si fermano. Quello che è già pronto resta. ${RAISE}`
           : 'Gli agenti continuano a lavorare, ma si fermano quando il tetto è raggiunto. Puoi alzarlo nelle impostazioni: vale per tutti gli uffici.',
-        ...(full && drafts ? ['', drafts === 1 ? 'Un documento aspetta la tua approvazione: il cliente non lo vede ancora.' : `${drafts} documenti aspettano la tua approvazione: il cliente non li vede ancora.`] : []),
+        ...(full && drafts ? ['', drafts === 1 ? 'Un lavoro aspetta la tua approvazione: il cliente non lo vede ancora.' : `${drafts} lavori aspettano la tua approvazione: il cliente non li vede ancora.`] : []),
         '', `Pagina di amministrazione: ${cfg.publicUrl}/admin`];
       const message = adminMail({ to: cfg.adminEmail, subject: full ? `tetto di spesa raggiunto per «${project}»` : `spesa all’80% del tetto per «${project}»`, lines });
       Promise.resolve().then(() => mailer.send(message)).then(r => !!r?.sent, err => { log.error('[mail] avviso sul tetto di spesa non riuscito:', err.message); return false; })

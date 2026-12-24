@@ -5,6 +5,7 @@ import { openDb } from './db.js';
 import { loadTeam } from './tenants.js';
 import { config } from './config.js';
 import { createApp } from './server.js';
+import { fakeModel, quiet as quietly } from './fake-model.js';
 
 const DAY = 24 * 60 * 60 * 1000, NOW = Date.UTC(2026, 11, 24, 12);
 const quiet = { log() {}, error() {}, warn() {} }, admin = { Authorization: 'Bearer admin-secret' };
@@ -83,7 +84,7 @@ test('a question that the agents cannot answer waits in «Oggi» until «Fatto»
 });
 
 test('a deposit paid on a replaced quote waits for a person, who can start the work', async t => {
-  const o = await setup(t), id = o.office('Sostituito', 'quote');
+  const o = await setup(t, async () => ({ ok: false, status: 400, text: async () => 'no', json: async () => ({}) })), id = o.office('Sostituito', 'quote');
   o.meeting(id); o.raw.prepare('UPDATE meetings SET procedure = ? WHERE session_id = ?').run(JSON.stringify({ fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'x', consegna: 'y', ore: 3 }], tempi: '' }), id);
   const old = o.quote(id, 'superseded'); o.quote(id, 'sent', { version: 2 });
   assert.equal((await o.read()).money.deposits.n, 1);
@@ -92,10 +93,22 @@ test('a deposit paid on a replaced quote waits for a person, who can start the w
   assert.deepEqual(d.waiting.map(x => [x.kind, x.amount_cents, x.office.id]), [['paid', 61000, id]]);
   assert.deepEqual(d.money.deposits, { n: 0, cents: 0 }, 'the money is already here');
   assert.equal((await o.call('POST', `/api/admin/sessions/${id}/retry`)).status, 200);
-  await o.app.pipeline.running(id);                                // the model does not answer here: the work stops, and says so
+  await quietly(o.app.pipeline, id);                               // the model does not answer here: the work stops, and says so
   d = await o.read();
   assert.deepEqual([d.waiting, d.stopped.map(x => x.kind)], [[], ['work']]);
   assert.equal(o.db.getSession(id).stage, 'working');
+});
+
+test('the drafts and the questions of the agents at work wait for a person, and leave once they are sent', async t => {
+  const o = await setup(t), id = o.office('Al lavoro', 'working'); o.meeting(id, { work: 'running' });
+  const task = Number(o.raw.prepare("INSERT INTO tasks (session_id, n, title, owner_id, goal, done_when, status, created_at, updated_at) VALUES (?, 1, 'Home', 'marta', 'x', 'y', 'admin', ?, ?)").run(id, NOW, NOW).lastInsertRowid);
+  const draft = (version, status, at) => Number(o.raw.prepare("INSERT INTO drafts (task_id, version, kind, title, summary, body, status, created_at) VALUES (?, ?, 'testo', 'Home', 's', 'b', ?, ?)").run(task, version, status, at).lastInsertRowid);
+  draft(1, 'superseded', NOW - 4 * DAY); const n = draft(2, 'admin', NOW - 2 * DAY);
+  const q = Number(o.raw.prepare("INSERT INTO client_questions (session_id, question, agent_id, created_at) VALUES (?, 'Che logo usi?', 'marta', ?)").run(id, NOW - DAY).lastInsertRowid);
+  assert.deepEqual((await o.read()).waiting.map(x => [x.kind, x.at, x.n]), [['drafts', NOW - 2 * DAY, 1], ['questions', NOW - DAY, 1]]);
+  assert.equal((await o.call('POST', `/api/admin/sessions/${id}/drafts/${n}/approve`, {})).status, 200);
+  assert.equal((await o.call('POST', `/api/admin/sessions/${id}/team-questions`, { questions: [{ id: q, text: 'Che logo usi?' }] })).status, 200);
+  assert.deepEqual((await o.read()).waiting, []);
 });
 
 test('finished work waits to be delivered, but not while a draft is open', async t => {
@@ -157,9 +170,9 @@ test('an office put aside leaves the page until something new happens; a quote t
 });
 
 test('who is at work is shown for as long as the run lasts, even when nobody has the office open', async t => {
-  let release; const gate = new Promise(r => { release = r; }), answer = o => ({ ok: true, json: async () => ({ choices: [{ message: { content: JSON.stringify(o) } }] }) });
+  let release; const gate = new Promise(r => { release = r; }), model = fakeModel();
   let calls = 0;
-  const o = await setup(t, async () => { if (++calls === 1) return answer({ esperti: ['marta'], ordine_del_giorno: ['Obiettivi'] }); await gate; throw new Error('basta così'); });
+  const o = await setup(t, async (url, init) => { if (++calls === 1) return model(url, init); await gate; return { ok: false, status: 400, text: async () => 'basta così', json: async () => ({}) }; });
   const id = o.office('Sito', 'brief'), quiet = o.office('Senza lavoro', 'quote');
   o.app.tenants.get(quiet);                                        // Giulio walks in "working" on the quote: no run, so not at work
   assert.deepEqual((await o.read()).agents.filter(a => a.working.length), []);
@@ -171,7 +184,7 @@ test('who is at work is shown for as long as the run lasts, even when nobody has
   for (const x of o.app.tenants.open.values()) { clearTimeout(x.timer); x.timer = null; x.lastSeen = 0; }
   o.app.tenants.sweep(0, o.app.pipeline.busy);
   assert.deepEqual(await busy(), before); assert.equal(o.app.tenants.open.has(quiet), false);
-  release(); await run;
+  release(); await run; await quietly(o.app.pipeline, id);
   assert.deepEqual(await busy(), []);
   assert.equal(o.app.pipeline.busy(id), false);
 });

@@ -16,26 +16,22 @@ test('the defaults: Nina and the 9 members, their steps, the base model, the gre
   const agents = s.agents();
   assert.deepEqual(agents.map(a => a.id), ['nina', 'paolo', 'giulio', 'sara', 'alessi', 'marta', 'luca', 'davide', 'elena', 'livia']);
   const steps = id => agents.find(a => a.id === id).steps.map(x => x.step);
-  assert.deepEqual(steps('nina'), ['saluto', 'accoglienza', 'convocazione']);
-  assert.deepEqual(steps('paolo'), ['riunione', 'decisioni', 'procedura', 'lavoro', 'controllo', 'correzione']);
-  assert.deepEqual(steps('giulio'), ['riunione', 'preventivo', 'risposta', 'lavoro', 'correzione']);
-  assert.deepEqual(steps('elena'), ['riunione', 'lavoro', 'controllo', 'correzione']);
-  assert.deepEqual(steps('livia'), ['legale_analisi', 'legale_testi']);
+  assert.deepEqual(steps('nina'), ['saluto', 'accoglienza', 'riunione', 'messaggio']);
+  assert.deepEqual(steps('paolo'), ['piano', 'bozza', 'verifica', 'consulto', 'messaggio']);
+  assert.deepEqual(steps('giulio'), ['offerta', 'risposta', 'bozza', 'consulto', 'messaggio']);
+  assert.deepEqual(steps('elena'), ['stima', 'bozza', 'verifica', 'consulto', 'messaggio']);
+  assert.deepEqual(steps('livia'), ['legale_analisi', 'legale_testi', 'consulto', 'messaggio']);
   for (const a of agents) { assert.equal(a.model, 'base/model-1'); assert.equal(a.custom, false); assert.ok(a.system_prompt.length > 200, a.id); }
   assert.equal(s.agent('nina').max_tokens, 700);
   assert.equal(s.prompt('nina', 'saluto'), GREETING);
   assert.equal(s.prompt('nina', 'accoglienza'), '{{messaggio}}');
   assert.match(s.agent('nina').system_prompt, /si riuniscono[\s\S]*preventivo[\s\S]*nel suo ufficio/);
-  assert.equal(s.prompt('sara', 'preventivo'), null);
+  assert.equal(s.prompt('sara', 'offerta'), null);
   assert.equal(s.agent('nessuno'), null);
 });
 
-test('every default template uses only its placeholders and states the JSON shape package B reads', () => {
-  const shapes = { convocazione: ['"esperti"', '"ordine_del_giorno"'], riunione: ['"attivita"', '"titolo"', '"ore"', '"rischi"', '"domande"', '"obiezioni"', '"a"', '"punto"', '"motivo"', '"proposta"'],
-    decisioni: ['"decisioni"', '"n"', '"esito"', '"decisione"', '"motivo"', '"per_cliente"', '"domande_cliente"'],
-    procedura: ['"fasi"', '"responsabile"', '"attivita"', '"consegna"', '"tempi"'], preventivo: ['"voci"', '"codice"', '"quantita"', '"fuori_catalogo"', '"tempi"', '"note"'],
-    risposta: ['"risposta"', '"chiede_modifiche"'], lavoro: ['"titolo"', '"testo"'],
-    controllo: ['"esito"', '"problemi"', '"punto"', '"correzione"'], correzione: ['"titolo"', '"testo"'], legale_analisi: ['"testi"', '"skill"', '"perche"', '"materiali"', '"mancano"', '"da_verificare"'], legale_testi: ['"titolo"', '"testo"'] };
+test('every default template uses only its placeholders; the steps without tools state the JSON the pipeline reads', () => {
+  const shapes = { risposta: ['"risposta"', '"chiede_modifiche"'], legale_analisi: ['"testi"', '"skill"', '"perche"', '"materiali"', '"mancano"', '"da_verificare"'], legale_testi: ['"titolo"', '"testo"'] };
   for (const id of ['nina', 'paolo', 'giulio', 'sara', 'livia']) for (const st of stepsOf(id)) {
     assert.deepEqual(placeholdersIn(st.text).sort(), [...st.placeholders].sort(), `${id}.${st.step}`);
     for (const key of shapes[st.step] || []) assert.ok(st.text.includes(key), `${id}.${st.step} ${key}`);
@@ -50,14 +46,14 @@ test('placeholders are filled in one pass; unknown ones stay empty; objects go i
 
 test('only what differs from the default is stored, and reset goes back to the defaults', () => {
   const { db, s } = fresh();
-  const a = s.saveAgent('giulio', { model: 'openai/gpt-5.5', temperature: 0.4, prompts: { preventivo: 'Listino: {{listino}}', riunione: s.prompt('giulio', 'riunione') } });
+  const a = s.saveAgent('giulio', { model: 'openai/gpt-5.5', temperature: 0.4, prompts: { offerta: 'Listino: {{listino}}', bozza: s.prompt('giulio', 'bozza') } });
   assert.equal(a.model, 'openai/gpt-5.5'); assert.equal(a.custom, true);
-  assert.equal(a.steps.find(x => x.step === 'preventivo').custom, true);
-  assert.equal(a.steps.find(x => x.step === 'riunione').custom, false, 'the default text is not stored');
+  assert.equal(a.steps.find(x => x.step === 'offerta').custom, true);
+  assert.equal(a.steps.find(x => x.step === 'bozza').custom, false, 'the default text is not stored');
   assert.deepEqual({ ...db.raw.prepare('SELECT model, temperature, system_prompt, max_tokens FROM agents').get() }, { model: 'openai/gpt-5.5', temperature: null, system_prompt: null, max_tokens: null });
   assert.equal(rows(db, 'prompts'), 1);
   // A blank text or null goes back to the default.
-  assert.equal(s.saveAgent('giulio', { model: '', prompts: { preventivo: '  ' } }).custom, false);
+  assert.equal(s.saveAgent('giulio', { model: '', prompts: { offerta: '  ' } }).custom, false);
   assert.equal(rows(db, 'agents') + rows(db, 'prompts'), 0);
   s.saveAgent('nina', { system_prompt: 'Sei Nina.', max_tokens: 1200, prompts: { saluto: 'Salve!' } });
   const back = s.resetAgent('nina');
@@ -73,15 +69,15 @@ test('every wrong value is refused in Italian, and a refused change saves nothin
   refused(() => s.saveAgent('sara', { max_tokens: 99 }), /max_tokens/);
   refused(() => s.saveAgent('sara', { max_tokens: 500.5 }), /max_tokens/);
   refused(() => s.saveAgent('sara', { system_prompt: 'x'.repeat(12001) }), /troppo lungo/);
-  refused(() => s.saveAgent('sara', { prompts: { preventivo: 'x' } }), /non ha il passo/);
-  refused(() => s.saveAgent('sara', { prompts: { riunione: 'Ciao {{cliente_email}}' } }), /\{\{cliente_email\}\} non esiste/);
+  refused(() => s.saveAgent('sara', { prompts: { offerta: 'x' } }), /non ha il passo/);
+  refused(() => s.saveAgent('sara', { prompts: { stima: 'Ciao {{cliente_email}}' } }), /\{\{cliente_email\}\} non esiste/);
   refused(() => s.saveAgent('nina', { prompts: { saluto: 'Ciao {{messaggio}}' } }), /non accetta segnaposto/);
   refused(() => s.saveAgent('nina', { prompts: { accoglienza: 'Rispondi bene.' } }), /\{\{messaggio\}\}/);
-  refused(() => s.saveAgent('sara', { prompts: { riunione: 7 } }), /testo/);
+  refused(() => s.saveAgent('sara', { prompts: { stima: 7 } }), /testo/);
   assert.equal(rows(db, 'agents') + rows(db, 'prompts'), 0);
 });
 
-const COSTS = { cap_before_deposit_cents: 50, cap_total_cents: 300, agents_paused: false };
+const COSTS = { cap_before_deposit_cents: 150, cap_total_cents: 1000, agents_paused: false, client_direct: false };
 test('office settings: defaults, checks before any write, and the database keeps JSON', () => {
   const { db, s } = fresh();
   assert.deepEqual(s.all(), { quote_auto_send: false, price_list: '', house_rules: '', agency_details: '', services: DEFAULT_SERVICES, vat_percent: 22, meetings_per_day: 30, ...COSTS });
@@ -102,10 +98,10 @@ test('the spending caps: whole US cents in a sensible range, and the total never
     refused(() => s.set('cap_before_deposit_cents', v), /prima dell’acconto va da 0,10 a 100 dollari/);
     refused(() => s.set('cap_total_cents', v), /totale per ufficio va da 0,10 a 100 dollari/);
   }
-  refused(() => s.set('cap_before_deposit_cents', 301), /totale non può essere più basso/);   // against the saved total
-  refused(() => s.set('cap_total_cents', 49), /totale non può essere più basso/);
+  refused(() => s.set('cap_before_deposit_cents', 1001), /totale non può essere più basso/);   // against the saved total
+  refused(() => s.set('cap_total_cents', 149), /totale non può essere più basso/);
   refused(() => s.setMany({ cap_before_deposit_cents: 200, cap_total_cents: 100 }), /totale non può essere più basso/);
-  assert.equal(s.get('cap_total_cents'), 300, 'nothing of a refused change is saved');
+  assert.equal(s.get('cap_total_cents'), 1000, 'nothing of a refused change is saved');
   assert.equal(s.setMany({ cap_before_deposit_cents: 500, cap_total_cents: 500 }).cap_total_cents, 500, 'both together, and equal, is fine');
   refused(() => s.set('agents_paused', 'sì'), /fermi/);
   assert.equal(s.set('agents_paused', true), true);

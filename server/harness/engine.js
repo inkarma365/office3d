@@ -329,6 +329,9 @@ export function createEngine({ db, llm, settings, tools, kinds, systemFor, onEve
     cancel(office) {
       return tx(() => { for (const r of q.office.all(office)) if (['queued', 'running', 'waiting'].includes(r.status)) { q.status.run('cancelled', null, now(), r.id); q.dropWaits.run(r.id); } });
     },
+    /** One run that nobody needs any more. */
+    drop: id => tx(() => { if (!ENDED.has(q.get.get(id).status)) { q.status.run('cancelled', null, now(), id); q.dropWaits.run(id); dropChildren(id); } }),
+    busy: office => [...active.values()].some(a => a.of === office),
     of: office => q.office.all(office).map(parse),
     log: id => q.events.all(id).map(e => ({ ...e, data: JSON.parse(e.data) })),
     /** For the tests and the shutdown: resolves when nothing is running and nothing is ready to. */

@@ -23,6 +23,12 @@ export function createToday(raw, { settings, usage, budget, pipeline, tenants, t
       WHERE p.kind = 'deposit' AND p.status = 'paid' AND COALESCE(m.work_status, 'idle') = 'idle' AND s.stage IN ('quote_draft', 'quote', 'accepted', 'paid') AND ${later('p.paid_at')} ORDER BY p.paid_at LIMIT ${ROWS}`),
     documents: raw.prepare(`SELECT MIN(d.created_at) AS at, COUNT(*) AS n, ${OFFICE} FROM documents d JOIN sessions s ON s.id = d.session_id
       WHERE d.status = 'draft' AND ${later('d.created_at')} GROUP BY s.id ORDER BY at LIMIT ${ROWS}`),
+    // The work of the agents that a person has to read before the client does.
+    drafts: raw.prepare(`SELECT MIN(d.created_at) AS at, COUNT(*) AS n, ${OFFICE} FROM drafts d JOIN tasks k ON k.id = d.task_id JOIN sessions s ON s.id = k.session_id
+      WHERE d.status = 'admin' AND ${OPEN} AND ${later('d.created_at')} GROUP BY s.id ORDER BY at LIMIT ${ROWS}`),
+    // An agent at work cannot go on without an answer of the client: a person sends the question first.
+    questions: raw.prepare(`SELECT MIN(c.created_at) AS at, COUNT(*) AS n, ${OFFICE} FROM client_questions c JOIN sessions s ON s.id = c.session_id
+      WHERE c.agent_id IS NOT NULL AND c.sent_at IS NULL AND ${OPEN} AND ${later('c.created_at')} GROUP BY s.id ORDER BY at LIMIT ${ROWS}`),
     // Everything is written and approved: only a person can say that it was delivered.
     deliver: raw.prepare(`SELECT MAX(m.updated_at, COALESCE((SELECT MAX(d.approved_at) FROM documents d WHERE d.session_id = s.id), 0)) AS at, ${OFFICE} FROM meetings m JOIN sessions s ON s.id = m.session_id
       WHERE m.work_status = 'done' AND ${OPEN} AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.session_id = s.id AND d.status = 'draft') AND ${later('at')} ORDER BY at LIMIT ${ROWS}`),
@@ -79,6 +85,8 @@ export function createToday(raw, { settings, usage, budget, pipeline, tenants, t
         ...items('quote', q.quotes.all(), r => ({ total_cents: r.total_cents, questions: r.n })),
         ...items('answers', q.answers.all(), r => ({ n: r.n })),
         ...items('documents', q.documents.all(), r => ({ n: r.n })),
+        ...items('drafts', q.drafts.all(), r => ({ n: r.n })),
+        ...items('questions', q.questions.all(), r => ({ n: r.n })),
         ...items('meeting', q.waiting.all()),
         ...items('expired', q.expired.all(t)),
         ...items('paid', q.paid.all(), r => ({ amount_cents: r.amount_cents })),

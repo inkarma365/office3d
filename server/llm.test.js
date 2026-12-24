@@ -26,8 +26,8 @@ function setup({ key = 'test-key' } = {}) {
 
 test('a step call carries the agent model, system prompt, sampling and the filled template', async () => {
   const { llm, settings, calls } = setup();
-  settings.saveAgent('paolo', { model: 'acme/planner', temperature: 0.2, max_tokens: 3000, prompts: { procedura: 'R: {{richiesta}} | I: {{interventi}}' } });
-  const out = await llm.chat({ agentId: 'paolo', step: 'procedura', vars: { richiesta: 'Un sito', interventi: [{ chi: 'marta' }], extra: 'x' } });
+  settings.saveAgent('paolo', { model: 'acme/planner', temperature: 0.2, max_tokens: 3000, prompts: { piano: 'R: {{richiesta}} | I: {{interventi}}' } });
+  const out = await llm.chat({ agentId: 'paolo', step: 'piano', vars: { richiesta: 'Un sito', interventi: [{ chi: 'marta' }], extra: 'x' } });
   assert.deepEqual(out, { content: 'Ok' });
   const { url, headers, body } = calls[0];
   assert.equal(url, 'https://llm.example.test/v1/chat/completions');
@@ -55,12 +55,12 @@ test("Nina's chat: only the last client message is wrapped, the stored conversat
 test('json: asks for an object and reads it, also inside a code block; a bad answer is an error, not retried', async () => {
   const { llm, calls, queue } = setup();
   queue.push({ content: '```json\n{"voci": [{"descrizione": "Sito", "importo_cents": 100000}]}\n```' });
-  const out = await llm.chat({ agentId: 'giulio', step: 'preventivo', vars: {}, json: true });
+  const out = await llm.chat({ agentId: 'giulio', step: 'risposta', vars: {}, json: true });
   assert.equal(calls[0].body.response_format.type, 'json_object');
   assert.equal(out.data.voci[0].importo_cents, 100000);
   for (const bad of ['Ecco il preventivo!', '[1, 2]']) {
     queue.push({ content: bad });
-    await assert.rejects(llm.chat({ agentId: 'giulio', step: 'preventivo', json: true }), err => err instanceof LlmError && /JSON/.test(err.message));
+    await assert.rejects(llm.chat({ agentId: 'giulio', step: 'risposta', json: true }), err => err instanceof LlmError && /JSON/.test(err.message));
   }
   assert.equal(calls.length, 3, 'a bad JSON answer is not asked again');
 });
@@ -68,13 +68,13 @@ test('json: asks for an object and reads it, also inside a code block; a bad ans
 test('network errors, 429 and 5xx get two more tries with the injected waits; 4xx and the third failure stop', async () => {
   const { llm, calls, queue, waits } = setup();
   queue.push(new TypeError('fetch failed'), 429, { content: 'Ripreso' });
-  assert.equal((await llm.chat({ agentId: 'sara', step: 'riunione' })).content, 'Ripreso');
+  assert.equal((await llm.chat({ agentId: 'sara', step: 'stima' })).content, 'Ripreso');
   assert.deepEqual(waits, [1000, 3000]); assert.equal(calls.length, 3);
   queue.push(500, 502, 503, { content: 'troppo tardi' });
-  await assert.rejects(llm.chat({ agentId: 'sara', step: 'riunione' }), err => err.status === 503);
+  await assert.rejects(llm.chat({ agentId: 'sara', step: 'stima' }), err => err.status === 503);
   assert.equal(calls.length, 6);
   queue.length = 0; queue.push(400);
-  await assert.rejects(llm.chat({ agentId: 'sara', step: 'riunione' }), err => err.status === 400);
+  await assert.rejects(llm.chat({ agentId: 'sara', step: 'stima' }), err => err.status === 400);
   assert.equal(calls.length, 7);
 });
 
@@ -82,8 +82,8 @@ test('no key, an unknown agent or an unknown step: an error before any request',
   const none = setup({ key: '' });
   await assert.rejects(none.llm.chat({ agentId: 'nina', step: 'accoglienza', messages: [] }), /non è configurato/);
   const { llm, calls } = setup();
-  await assert.rejects(llm.chat({ agentId: 'nessuno', step: 'riunione' }), /Agente sconosciuto/);
-  await assert.rejects(llm.chat({ agentId: 'sara', step: 'preventivo' }), /Passo sconosciuto/);
+  await assert.rejects(llm.chat({ agentId: 'nessuno', step: 'stima' }), /Agente sconosciuto/);
+  await assert.rejects(llm.chat({ agentId: 'sara', step: 'offerta' }), /Passo sconosciuto/);
   assert.equal(none.calls.length + calls.length, 0);
 });
 
@@ -96,7 +96,7 @@ test('each answer saves its tokens and cost, with or without an office; a cost t
   const llm = createLlm({ cfg, settings, usage, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Ok' } }], usage: costs.shift() }) }) });
   const { id } = db.createSession({ project: 'P', brief: {} });
   await llm.chat({ agentId: 'nina', step: 'accoglienza', messages: [{ role: 'user', content: 'Ciao' }] });
-  for (let i = 0; i < 2; i++) await llm.chat({ agentId: 'paolo', step: 'procedura', office: id });
+  for (let i = 0; i < 2; i++) await llm.chat({ agentId: 'paolo', step: 'piano', office: id });
   assert.deepEqual(usage.ofOffice(id), { calls: 2, usd: 0, unpriced: 2 });
   assert.deepEqual(usage.lastDays(30), { calls: 3, usd: 0.002, unpriced: 2 });
   const row = { ...db.raw.prepare('SELECT * FROM model_calls ORDER BY id LIMIT 1').get() };
@@ -104,6 +104,6 @@ test('each answer saves its tokens and cost, with or without an office; a cost t
   t += 31 * 24 * 3600 * 1000;
   assert.equal(usage.lastDays(30).calls, 0);
   // An office that does not exist cannot be saved, but the answer still arrives.
-  assert.equal((await llm.chat({ agentId: 'paolo', step: 'procedura', office: 'nessuno' })).content, 'Ok');
+  assert.equal((await llm.chat({ agentId: 'paolo', step: 'piano', office: 'nessuno' })).content, 'Ok');
   assert.equal(errors.length, 1);
 });

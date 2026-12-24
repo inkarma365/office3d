@@ -212,6 +212,8 @@
     change: () => ['Il cliente chiede una modifica al preventivo', 'Leggi le sue domande. Manda una nuova versione oppure, se non serve, premi «Fatto» accanto alla domanda.'],
     quote: x => [`Preventivo da approvare: ${money(x.total_cents)}`, 'Il cliente non lo vede finché non lo approvi.' + (x.questions ? ` Prima puoi mandargli ${many(x.questions, 'una domanda', 'domande')} della squadra.` : '')],
     answers: x => [many(x.n, 'Il cliente ha risposto a una domanda della squadra', 'risposte del cliente alla squadra'), 'Guarda se cambiano il preventivo.'],
+    drafts: x => [many(x.n, 'Una bozza da leggere', 'bozze da leggere'), 'Il cliente non la vede finché non la mandi.'],
+    questions: x => [many(x.n, 'Una domanda per il cliente', 'domande per il cliente'), 'Un agente aspetta la risposta per andare avanti: mandala tu.'],
     documents: x => [many(x.n, 'Un documento da approvare', 'documenti da approvare'), 'Il cliente non li vede finché non li approvi.'],
     meeting: () => ['La riunione aspetta il tuo via', 'Quel giorno le riunioni automatiche avevano raggiunto il limite. Apri l’ufficio e premi «Riprova».'],
     expired: () => ['Preventivo scaduto senza risposta', 'Il cliente non può più pagarlo online. Mandagli una nuova versione, oppure metti da parte l’ufficio.'],
