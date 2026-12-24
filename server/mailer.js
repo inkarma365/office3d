@@ -91,7 +91,7 @@ ${SIGN_HTML}</div>`;
 export function depositMail({ to, name, project, amountCents }) {
   const hello = name ? `Ciao ${name},` : 'Ciao,';
   const body = `abbiamo ricevuto l'acconto${amountCents ? ` di ${euro(amountCents)}` : ''} per "${project}". Grazie!
-La squadra ha iniziato il lavoro. Nel tuo ufficio vedi i robot al lavoro. Una persona controlla ogni documento: lo trovi lì appena è approvato.`;
+Ora tocca alla squadra: quando i robot lavorano, li vedi nel tuo ufficio. Una persona controlla ogni documento: lo trovi lì appena è approvato.`;
   const text = `${hello}\n\n${body}\n\n${OFFICE_TEXT}\n\n${SIGN_TEXT}`;
   const html = `<div style="${STYLE}">
 <p>${esc(hello)}</p>

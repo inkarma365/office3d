@@ -533,13 +533,16 @@
   function documentEditor(doc, id, box) {
     const title = el('input', { class: 'a-in', id: 'doc-title', maxlength: DOC_TITLE_CHARS, value: doc.title || '' });
     const body = el('textarea', { class: 'a-ta big', id: 'doc-body', maxlength: DOC_BODY_CHARS }); body.value = doc.body || '';
-    let saved = { title: title.value, body: body.value };
+    let saved = { title: title.value, body: body.value }, rev = doc.rev;   // rev: the text this page started from
     const now = () => ({ title: title.value, body: body.value });
     const mark = () => { state.docDirty = title.value !== saved.title || body.value !== saved.body; };
-    const post = (what, sent) => api('POST', `/sessions/${encodeURIComponent(id)}/documents/${encodeURIComponent(doc.n)}/${what}`, sent);
+    const post = (what, sent) => api('POST', `/sessions/${encodeURIComponent(id)}/documents/${encodeURIComponent(doc.n)}/${what}`, { ...sent, rev });
+    // Another document may have taken this one's place while the server answered: then its typed text is not ours to touch.
+    const open = () => box.isConnected && box.contains(form);
     const save = async () => {
       const sent = now(), view = await post('save', sent);
-      saved = sent; if (box.isConnected) mark();             // what was typed while saving is still to save
+      saved = sent; rev = ((view.documents || []).find(d => d.n === doc.n) || {}).rev;
+      if (open()) mark();                                    // what was typed while saving is still to save
       say('Documento salvato. Il cliente non lo vede ancora.');
       if (state.office === id) { state.view = view; renderOffice(view, true); }
     };
@@ -547,16 +550,16 @@
       if (!await ask('Approvare il documento?', `«${title.value.trim()}» compare nell’ufficio del cliente, con il testo che vedi qui.\nDopo non si può più cambiare.`, 'Approva')) return;
       const view = await post('approve', now());
       say('Documento approvato: ora il cliente lo vede.');
-      if (box.isConnected) state.docDirty = false;
-      clear(box);
+      if (open()) { state.docDirty = false; clear(box); }
       if (state.office === id) { state.view = view; renderOffice(view, true); }
     };
-    return el('div', { class: 'a-sub', oninput: mark },
+    const form = el('div', { class: 'a-sub', oninput: mark },
       el('div', { class: 'a-row' }, el('b', { text: doc.member ? `Bozza di ${doc.member.name}` : 'Bozza' }), el('span', { class: 'pill s-waiting', text: 'Da approvare' })),
       el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'doc-title', text: 'Titolo' }), title),
       el('div', { class: 'a-field a-sub' }, el('label', { class: 'a-label', for: 'doc-body', text: 'Testo' }), body),
       el('div', { class: 'a-row a-sub' }, btn('Approva e mostra al cliente', e => run(e.currentTarget, approve), 'primary'),
         btn('Salva senza approvare', e => run(e.currentTarget, save))));
+    return form;
   }
 
   // =====================================================================================================

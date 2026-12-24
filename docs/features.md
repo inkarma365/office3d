@@ -188,7 +188,7 @@ Altre regole:
 - Mentre lavorano, i robot si vedono nell'ufficio del cliente. Le pagine aperte si aggiornano da sole.
 - Il cliente fa domande sul preventivo dalla scheda **Progetto**: al massimo 10 per preventivo e 3 al minuto. Giulio risponde ma non cambia il prezzo. Se il cliente chiede modifiche, l'amministratore riceve una mail.
 - Quando l'acconto è pagato, il cliente riceve una conferma e l'amministratore riceve i compiti per gli agenti esterni (mai un token). Poi ogni responsabile scrive il documento della sua fase.
-- Ogni documento nasce come **bozza**. Il cliente vede solo quante bozze sono in controllo: mai titoli, testi o autori. Alla fine l'amministratore riceve una mail con il numero dei documenti da approvare. Nella pagina di amministrazione apre la bozza, corregge titolo e testo, la salva o la approva. Dopo l'approvazione il cliente legge il documento nel suo ufficio, e il documento non si può più cambiare.
+- Ogni documento nasce come **bozza**. Il cliente vede solo quante bozze sono in controllo: mai titoli o testi. Vede però quale robot sta scrivendo e per quale fase, come nella procedura. Se due persone correggono la stessa bozza, la seconda viene avvisata e non cancella il lavoro della prima. Alla fine l'amministratore riceve una mail con il numero dei documenti da approvare. Nella pagina di amministrazione apre la bozza, corregge titolo e testo, la salva o la approva. Dopo l'approvazione il cliente legge il documento nel suo ufficio, e il documento non si può più cambiare.
 - Le fasi dopo leggono i documenti già scritti, con le correzioni salvate. Il lavoro non aspetta l'approvazione.
 - Se l'amministratore segna il lavoro come consegnato mentre ci sono bozze, la pagina lo avvisa prima.
 

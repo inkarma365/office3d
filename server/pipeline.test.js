@@ -303,7 +303,7 @@ test('deposit paid: stage working, mails without any token, then one document pe
   assert.match(ready.subject, /2 documenti da approvare per «Sito Rossi»/); assert.match(ready.text, /2 documenti aspettano la tua approvazione/); assert.match(ready.text, /example\.test\/admin/);
   assert.match(tasks.subject, /compiti per gli agenti esterni/); assert.match(tasks.text, new RegExp(`/api/s/${s.id}/hook`));
   for (const secret of [s.orch, s.viewer]) assert.ok(!tasks.text.includes(secret) && !tasks.html.includes(secret));
-  assert.deepEqual(pipeline.document(s.id, 2), { n: 2, title: 'Documento', body: 'Testo del documento', member: { id: 'luca', name: 'Luca' }, status: 'draft', at: v.documents[1].at, approved_at: null });
+  assert.deepEqual(pipeline.document(s.id, 2), { n: 2, title: 'Documento', body: 'Testo del documento', member: { id: 'luca', name: 'Luca' }, status: 'draft', at: v.documents[1].at, approved_at: null, rev: v.documents[1].rev });
   assert.equal(pipeline.document(s.id, 3), null);
   assert.equal(await pipeline.depositPaid(s.id), false, 'the work starts once');
   assert.deepEqual(pipeline.publicView(s.id).payments, { deposit: 'paid', balance: 'none' });
@@ -431,6 +431,21 @@ test('approving out of order shows only that document, under a number that never
   p = pipeline.publicView(s.id);
   assert.deepEqual([p.documents.map(d => [d.n, d.title]), p.documentsWaiting], [[[1, 'Zibellino'], [2, 'Quokka']], 0]);
   assert.equal(sent.length, mails, 'approving sends no mail');
+});
+
+test('a page that still shows the old text cannot save or approve over a newer correction', async () => {
+  const { pipeline, s } = await withDrafts();
+  const old = pipeline.document(s.id, 1);
+  const saved = pipeline.saveDocument(s.id, 1, { title: old.title, body: 'Corretto da un altro', rev: old.rev });
+  const stale = { title: old.title, body: old.body, rev: old.rev };
+  refused(() => pipeline.approveDocument(s.id, 1, stale), 409, /riapri il documento/);
+  refused(() => pipeline.saveDocument(s.id, 1, stale), 409, /riapri il documento/);
+  assert.deepEqual([pipeline.document(s.id, 1).body, pipeline.document(s.id, 1).status], ['Corretto da un altro', 'draft']);
+  const { rev } = saved.documents.find(d => d.n === 1);
+  assert.equal(rev, pipeline.document(s.id, 1).rev);
+  pipeline.approveDocument(s.id, 1, { title: old.title, body: 'Testo finale', rev });
+  assert.equal(pipeline.publicDocument(s.id, 1).body, 'Testo finale');
+  assert.equal('rev' in pipeline.publicDocument(s.id, 1), false);
 });
 
 test('the admin corrects a draft, saves it and approves it; too long, empty or unknown is refused; an approved one is closed', async () => {
