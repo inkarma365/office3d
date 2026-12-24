@@ -1,5 +1,5 @@
 // "Parla con una persona": the two routes, what they refuse, who can read the requests, and that nothing depends on
-// the mail or reaches the language model.
+// the mail or reaches the language model. Also what Nina may promise when quotes leave without a person.
 import { test, beforeEach, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from './db.js';
@@ -7,6 +7,7 @@ import { loadTeam } from './tenants.js';
 import { createApp } from './server.js';
 import { config } from './config.js';
 import { validPhone } from './contacts.js';
+import { GREETING, PERSON_CHECKS, NINA_SYSTEM_PROMPT } from './prompts.js';
 
 const lines = [];
 const log = { log: (...a) => lines.push(a.join(' ')), error: (...a) => lines.push(a.join(' ')), warn() {} };
@@ -141,4 +142,36 @@ test('another site cannot post the form, and only the admin reads and closes the
   assert.deepEqual(back.body.requests.map(r => [r.message, r.doneAt]), [['Seconda', null], ['Prima', null]]);
   for (const body of [{}, { done: 'sì' }, { done: true, extra: 1 }]) assert.equal((await call('POST', path, body, admin)).status, 400);
   assert.equal((await call('POST', '/api/admin/contacts/9999', { done: true }, admin)).status, 404);
+});
+
+test('Nina says she is an AI, and promises that a person checks the quotes only while it is true', async () => {
+  const hello = async () => (await call('POST', '/api/onboarding/chat', {})).body;
+  const talk = async () => { modelCalls = []; await call('POST', '/api/onboarding/chat', { chatId: (await hello()).chatId, text: 'Sei umana?' }); return modelCalls[0].messages.filter(m => m.role === 'system').map(m => m.content); };
+  assert.match(GREETING, /assistente AI/); assert.ok(GREETING.includes(PERSON_CHECKS));
+  assert.equal((await hello()).reply, GREETING);
+  assert.deepEqual((await call('GET', '/api/onboarding/info')).body, { personChecks: true });
+  let [prompt, honesty] = await talk();
+  assert.equal(prompt, NINA_SYSTEM_PROMPT); assert.match(honesty, /Non dire mai .*umana/); assert.match(honesty, /una persona di inKarma li controlla/);
+  // Quotes leave by themselves: no promise in the greeting, in the prompt or for the page. She is still an AI.
+  await call('PUT', '/api/admin/settings', { quote_auto_send: true }, admin);
+  const auto = (await hello()).reply;
+  assert.match(auto, /assistente AI/); assert.doesNotMatch(auto, /persona/); assert.doesNotMatch(auto, / {2}/);
+  assert.deepEqual((await call('GET', '/api/onboarding/info')).body, { personChecks: false });
+  [prompt, honesty] = await talk();
+  assert.match(honesty, /non dire che una persona li controlla/); assert.match(honesty, /assistente AI, non una persona/);
+});
+
+test('the admin\'s own greeting and prompt are kept; honesty travels next to them and is not stored', async () => {
+  const mine = `Benvenuti.\n\n${PERSON_CHECKS} Dimmi  tutto.`;
+  await call('PUT', '/api/admin/agents/nina', { system_prompt: 'Sei Nina. Sii breve.', prompts: { saluto: mine } }, admin);
+  const first = (await call('POST', '/api/onboarding/chat', {})).body;
+  assert.equal(first.reply, mine);
+  await call('PUT', '/api/admin/settings', { quote_auto_send: true }, admin);
+  assert.equal((await call('POST', '/api/onboarding/chat', {})).body.reply, 'Benvenuti.\n\nDimmi  tutto.', 'only the promise goes');
+  await call('POST', '/api/onboarding/chat', { chatId: first.chatId, text: 'Ciao' });
+  assert.deepEqual(modelCalls[0].messages.slice(0, 1), [{ role: 'system', content: 'Sei Nina. Sii breve.' }]);
+  assert.match(modelCalls[0].messages[1].content, /assistente AI, non una persona/);
+  assert.deepEqual(db.getChat(first.chatId).messages.map(m => m.role), ['assistant', 'user', 'assistant']);
+  const nina = (await call('GET', '/api/admin/agents', undefined, admin)).body.agents.find(a => a.id === 'nina');
+  assert.equal(nina.system_prompt, 'Sei Nina. Sii breve.'); assert.equal(nina.steps.find(s => s.step === 'saluto').text, mine);
 });

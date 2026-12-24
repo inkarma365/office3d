@@ -1,6 +1,7 @@
 // Nina, the receptionist: a short conversation (through OpenRouter) that collects what the client needs and their
 // email, then calls the `salva_brief` tool. The server checks the brief, opens the client's office and mails the link.
 import { clip, isObject } from './lib.js';
+import { ninaHonesty } from './prompts.js';
 
 // Nina's greeting and system prompt live in server/prompts.js; the admin can change them from /admin.
 const SERVIZI = ['sito web', 'e-commerce', 'app mobile', 'web app', 'gestionale', 'marketing', 'social media', 'SEO', 'branding', 'grafica', 'automazione/AI', 'altro'];
@@ -65,14 +66,15 @@ export function briefSummary(b) {
 /**
  * Runs one client turn. `messages` is the stored conversation (without the system prompt) and is changed in place.
  * `openSession(brief)` creates the office and sends the mail; it returns { url, mailed }.
+ * `personChecks` says whether a person approves each quote (the setting quote_auto_send is off): Nina may say so only then.
  * Returns { reply, session } where session is set once the brief was saved.
  */
-export async function runTurn({ llm, messages, text, openSession }) {
+export async function runTurn({ llm, messages, text, openSession, personChecks = false }) {
   messages.push({ role: 'user', content: text });
   let session = null;
   for (let round = 0; round < 4; round++) {
     // Model, system prompt and the template around the client's message come from the admin's settings.
-    const out = await llm.chat({ agentId: 'nina', step: 'accoglienza', messages, tools: [BRIEF_TOOL] });
+    const out = await llm.chat({ agentId: 'nina', step: 'accoglienza', messages: [{ role: 'system', content: ninaHonesty({ personChecks }) }, ...messages], tools: [BRIEF_TOOL] });
     const msg = { role: 'assistant', content: out.content, ...(out.tool_calls ? { tool_calls: out.tool_calls } : {}) };
     messages.push(msg);
     if (!msg.tool_calls) return { reply: msg.content || '…', session };

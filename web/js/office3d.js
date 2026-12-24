@@ -104,9 +104,12 @@ function o3dChatSetup() {
   input.addEventListener('input', () => { input.style.height = 'auto'; input.style.height = Math.min(140, input.scrollHeight) + 'px'; });
   // A conversation left open in this tab carries on after a reload.
   try { const saved = JSON.parse(sessionStorage.getItem('office3d:chat') || 'null'); if (saved && saved.chatId) { o3d.chatId = saved.chatId; o3d.done = !!saved.done; (saved.log || []).forEach(m => o3dBubble(m.role, m.text, m.url, false)); } } catch (_) {}
+  fetch('/api/onboarding/info').then(r => r.ok ? r.json() : null).then(d => { if (d) o3dChecks(d.personChecks); }).catch(() => {});
   if (!o3d.chatId) o3dCall({}).then(r => r && o3dBubble('nina', r.reply));
   o3dLock(o3d.done);
 }
+// The page promises that a person checks each quote only once the server says so: without an answer it says nothing.
+function o3dChecks(on) { $('#o3d-checks').hidden = on !== true; }
 const o3dLog = [];
 function o3dBubble(role, text, url, save = true) {
   const li = document.createElement('li'); li.className = 'o3d-msg ' + (role === 'nina' ? 'from-nina' : role === 'error' ? 'from-error' : 'from-me');

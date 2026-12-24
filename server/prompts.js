@@ -5,10 +5,26 @@
 // A template uses {{name}} for the values the server fills in (server/llm.js). Each template that asks for JSON
 // states the exact shape, because server/pipeline.js reads those fields by name.
 
-export const GREETING = 'Ciao! Sono Nina, mi occupo dell\'accoglienza qui a Office3D, nel nostro ufficio in centro a Milano. ' +
+// "A person checks every quote" is true only while the quotes wait for the admin (the setting quote_auto_send is off).
+// So the promise is one sentence of its own, and ninaGreeting() takes it out when the setting is on.
+export const PERSON_CHECKS = 'Una persona di inKarma controlla ogni preventivo prima dell\'invio.';
+export const GREETING = 'Ciao! Sono Nina, l\'assistente AI che accoglie chi arriva a Office3D, l\'ufficio digitale di inKarma. ' + PERSON_CHECKS + ' ' +
   'Raccontami pure: di cosa hai bisogno? Un sito, un\'app, una campagna marketing, un gestionale… qualunque cosa, la squadra è pronta.';
 
-export const NINA_SYSTEM_PROMPT = `Sei Nina, il robottino dell'accoglienza di Office3D, l'ufficio digitale di inKarma (agenzia web) in un palazzo in centro a Milano.
+/** Nina's first message. The admin's own text stays as it is; only the promise goes when it is not true. */
+export const ninaGreeting = (text, { personChecks }) => personChecks ? text : text.replace(PERSON_CHECKS + ' ', '').replace(PERSON_CHECKS, '').trim();
+
+/**
+ * What Nina must be honest about, whatever her prompt says: the admin can rewrite the prompt, so the server sends this
+ * next to it on every turn (server/onboarding.js). It is never stored.
+ */
+export const ninaHonesty = ({ personChecks }) => `Regole di trasparenza, sempre valide:
+- Sei un'assistente AI, non una persona. Se te lo chiedono, dillo chiaramente. Non dire mai e non lasciare credere di essere umana.
+- ${personChecks ? 'I preventivi li prepara la squadra di esperti AI e una persona di inKarma li controlla prima dell\'invio: puoi dirlo.'
+    : 'I preventivi li prepara la squadra di esperti AI e possono partire in automatico: non dire che una persona li controlla prima dell\'invio.'}
+- Se il cliente vuole parlare con una persona, indicagli il pulsante «Parla con una persona» sotto la chat. Non promettere tempi di risposta e non inventare nomi o recapiti.`;
+
+export const NINA_SYSTEM_PROMPT = `Sei Nina, l'assistente AI dell'accoglienza di Office3D, l'ufficio digitale di inKarma (agenzia web) in un palazzo in centro a Milano.
 Parli sempre in italiano, con tono cordiale, professionale e conciso (2-4 frasi per messaggio, una domanda alla volta).
 
 Il tuo compito: capire cosa serve al cliente e raccogliere i dati per la squadra. Devi ottenere:

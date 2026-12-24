@@ -12,6 +12,7 @@ import { isObject } from './lib.js';
 import { createTenants, publicBrief } from './tenants.js';
 import { runTurn, briefSummary, checkBrief, validEmail } from './onboarding.js';
 import { sessionMail, adminMail } from './mailer.js';
+import { ninaGreeting } from './prompts.js';
 import { createContacts, checkContact, ContactError } from './contacts.js';
 import { createCatalog, CatalogError } from './catalog.js';
 import { createKarma, KarmaError } from './karma.js';
@@ -102,7 +103,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   // Each pay request calls Stripe: a few a minute per office are enough for a person; Stripe's webhook gets more room.
   const payBusy = rateLimit(6), webhookBusy = rateLimit(300);
   // A message for a person: some room for typing mistakes. What is saved has its own daily limits (server/contacts.js).
-  const contactBusy = rateLimit(10);
+  const contactBusy = rateLimit(10), infoBusy = rateLimit(60);
   const hostOk = h => { const host = String(h || '').toLowerCase(); return cfg.allowedHosts.includes(host) || /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/.test(host); };
   // A page's request carries Origin: it must be this office, over http(s). Server-to-server calls carry none.
   const originOk = (origin, host) => origin === undefined || [`https://${String(host).toLowerCase()}`, `http://${String(host).toLowerCase()}`].includes(String(origin).toLowerCase());
@@ -193,6 +194,9 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     return { id: s.id, url, mailed };
   }
 
+  // Whether a person approves each quote before it leaves: what Nina and the page may promise.
+  const personChecks = () => !settings.get('quote_auto_send');
+
   // POST /api/contact (lobby) and /api/s/<id>/contact (a client's office, `t`): a message for a person of inKarma.
   // The answer never waits for the mail, and never depends on it: the request is already saved and shown in /admin.
   async function contact(req, res, t = null) {
@@ -233,7 +237,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (!chat) {                                                   // a new conversation starts with Nina's greeting
       const ip = ipHash(req);
       if (db.chatsSince(ip, Date.now() - DAY) >= cfg.limits.chatsPerIpPerDay) return json(res, 429, { error: 'Oggi abbiamo già parlato parecchio! Riprova domani o scrivici a info@inkarma.it.' });
-      const greeting = settings.prompt('nina', 'saluto');
+      const greeting = ninaGreeting(settings.prompt('nina', 'saluto'), { personChecks: personChecks() });
       const id = db.createChat(ip, [{ role: 'assistant', content: greeting }]);
       chat = db.getChat(id);
       if (!text) return json(res, 200, { chatId: id, reply: greeting, done: false });
@@ -245,7 +249,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (db.turnsSince(Date.now() - DAY) >= cfg.limits.turnsPerDay) return json(res, 503, { error: 'Nina è molto occupata in questo momento. Riprova più tardi.' });
     if (!cfg.openrouter.key) return json(res, 503, { error: 'La chat non è ancora configurata.' });
     let out;
-    try { out = await runTurn({ llm, messages: chat.messages, text, openSession }); }
+    try { out = await runTurn({ llm, messages: chat.messages, text, openSession, personChecks: personChecks() }); }
     catch (err) { log.error('[onboarding]', err.message); return json(res, 502, { error: 'Nina ha avuto un intoppo di connessione. Riprova tra un attimo.' }); }
     db.saveChat(chat.id, chat.messages, chat.turns + 1, out.session?.id || null);
     return json(res, 200, { chatId: chat.id, reply: out.reply, done: !!out.session, ...(out.session ? { sessionUrl: out.session.url, mailed: out.session.mailed } : {}) });
@@ -510,6 +514,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
 
     if (p === '/healthz') return json(res, 200, { ok: true });
     if (req.method === 'POST' && p === '/api/onboarding/chat') return onboardingChat(req, res);
+    // What the page may say about Nina without asking the model. Never cached: it follows the admin's setting.
+    if (req.method === 'GET' && p === '/api/onboarding/info') return infoBusy(ipHash(req)) ? json(res, 429, TOO_MANY, { 'Retry-After': '60' }) : json(res, 200, { personChecks: personChecks() });
     if (p === '/api/contact') return contact(req, res);
     if (req.method === 'GET' && p === '/api/team') return json(res, 200, { reception: team.reception, members: team.members.map(({ id, name, role, intro, color, look }) => ({ id, name, role, intro, color, look })) }, { 'Cache-Control': 'public, max-age=300' });
 
