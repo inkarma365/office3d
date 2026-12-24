@@ -801,7 +801,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     const m = meetingOf(id), live = liveQuote(id), payments = q.payments.all(id), documents = documentsOf(id), tasks = flow.tasksOf(id), states = phaseStates(m, documents, tasks);
     const drafts = flow.draftsOf(id);
     const paid = kind => payments.some(p => p.kind === kind && p.status === 'paid') ? 'paid' : 'none';
-    const pay = { deposit: paid('deposit'), balance: paid('balance') };
+    const pay = { deposit: paid('deposit'), balance: paid('balance') }, paidAt = kind => payments.find(p => p.kind === kind && p.status === 'paid')?.paid_at ?? null;
     // canPay says exactly what POST /pay accepts (server/payments.js): an expired quote cannot be paid online.
     const expired = live?.status === 'sent' && !!live.valid_until && live.valid_until < now();
     return {
@@ -810,13 +810,14 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
         attendees: m.attendees.map(a => ({ ...who(a), role: members.get(a)?.role || '' })), agenda: m.agenda,
         // What each one proposed, without hours: one line for each piece of work.
         interventi: m.contributions.map(c => ({ member: who(c.member), attivita: c.attivita.map(a => a.titolo).filter(forClient) })),
-        procedure: m.procedure && { fasi: m.procedure.fasi.map((f, i) => ({ titolo: f.titolo, responsabile: who(f.responsabile), attivita: f.attivita, consegna: f.consegna, ...(states && { stato: states[i] }) })), tempi: m.procedure.tempi } },
+        // `dopo`: the numbers of the phases that must be done before (the same rule as makeTasks in server/harness/flow.js).
+        procedure: m.procedure && { fasi: m.procedure.fasi.map((f, i) => ({ titolo: f.titolo, responsabile: who(f.responsabile), attivita: f.attivita, consegna: f.consegna, dopo: f.dopo ?? (i ? [i] : []), ...(states && { stato: states[i] }) })), tempi: m.procedure.tempi } },
       quote: live && { version: live.version, status: live.status, voci: live.voci.map(v => ({ descrizione: v.descrizione, importo_cents: v.importo_cents })),
         net_cents: live.net_cents, vat_percent: live.vat_percent, vat_cents: live.vat_cents, total_cents: live.total_cents, deposit_cents: live.deposit_cents,
         balance_cents: live.total_cents - live.deposit_cents, tempi: live.tempi || '', note: live.note || '', valid_until: live.valid_until, expired },
       // What Paolo decided, in the words for the client: only with a quote, so a person has read it first.
       decisions: live && m?.decisions ? m.decisions.decisioni.map(x => x.per_cliente).filter(Boolean) : [],
-      teamQuestions: q.teamQuestions.all(id).filter(x => x.sent_at).map(x => ({ id: x.id, question: x.question, answer: x.answer })),
+      teamQuestions: q.teamQuestions.all(id).filter(x => x.sent_at).map(x => ({ id: x.id, question: x.question, answer: x.answer, member: x.agent_id && who(x.agent_id), at: x.sent_at, answered_at: x.answered_at })),
       canAnswer: answersOpen(row),
       questions: q.questions.all(id).map(x => ({ question: x.question, answer: x.answer, at: x.created_at })),
       questionsLeft: live ? Math.max(0, MAX_QUESTIONS - q.questionsOf.all(live.id).length) : 0,
@@ -827,7 +828,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       drafts: drafts.filter(d => d.sent_at).map(d => ({ ...draftOut(d), comments: d.comments.filter(c => c.author === 'client').map(commentOut) })),
       feed: feedOut(id),
       chat: flow.chatOf(id).map(chatOut), chatLeft: m?.work_status !== 'idle' ? Math.max(0, CHAT_PER_DAY - q.chatSince.get(id, now() - DAY).n) : 0,
-      payments: pay,
+      payments: pay, paidAt: { deposit: paidAt('deposit'), balance: paidAt('balance') },
       canPay: { deposit: live?.status === 'sent' && row.stage === 'quote' && pay.deposit === 'none' && !expired,
         balance: row.stage === 'done' && live?.status === 'accepted' && pay.deposit === 'paid' && pay.balance === 'none',
         // Online needs both keys: without the webhook secret a payment would never be confirmed.
