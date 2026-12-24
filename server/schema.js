@@ -505,6 +505,7 @@ const STEP_12 = `
     data TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(data)),
     result TEXT CHECK (result IS NULL OR json_valid(result)),
     error TEXT CHECK (error IS NULL OR length(error) <= 2000),
+    code TEXT CHECK (code IS NULL OR ${oneWord('code', 20)}),                    -- why it failed, when it is not the agent's fault: it can go on from there
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL
   );
@@ -522,9 +523,17 @@ const STEP_12 = `
     run_id INTEGER NOT NULL REFERENCES runs(id),
     call_id TEXT NOT NULL,
     key TEXT NOT NULL CHECK (length(key) BETWEEN 1 AND 200),
-    PRIMARY KEY (run_id, call_id)
+    n INTEGER NOT NULL DEFAULT 0,                                                -- one call can wait for several answers: their order
+    value TEXT CHECK (value IS NULL OR json_valid(value)),                       -- what has arrived while the others are missing
+    PRIMARY KEY (run_id, call_id, key)
   ) WITHOUT ROWID;
   CREATE INDEX run_waits_key ON run_waits(key);
+  CREATE TABLE run_answers (                                                     -- an answer that came before anybody waited for it
+    key TEXT PRIMARY KEY CHECK (length(key) BETWEEN 1 AND 200),
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    value TEXT NOT NULL CHECK (json_valid(value)),
+    created_at INTEGER NOT NULL
+  ) WITHOUT ROWID;
 
   CREATE TABLE agent_messages (
     id INTEGER PRIMARY KEY AUTOINCREMENT,

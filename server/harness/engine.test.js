@@ -14,7 +14,7 @@ const calls = (...list) => ({ role: 'assistant', content: '', tool_calls: list }
 const says = content => ({ role: 'assistant', content });
 
 /** `script[agent]` is a list of answers: a message, a function of the request, or an error to throw. */
-function setup({ db = openDb(':memory:'), script = {}, kinds = {}, ...rest } = {}) {
+function setup({ db = openDb(':memory:'), script = {}, kinds = {}, tools: more = {}, ...rest } = {}) {
   const settings = createSettings(db.raw, { team: loadTeam(), defaults: { model: 'base/m' } });
   const asked = [], events = [], errors = [];
   const llm = { async turn(r) {
@@ -32,10 +32,11 @@ function setup({ db = openDb(':memory:'), script = {}, kinds = {}, ...rest } = {
     chiedi: { description: 'Chiede', parameters: { type: 'object', properties: { a: text, domanda: text }, required: ['a', 'domanda'] }, run: (ctx, a) => ({ wait: `run:${ctx.start({ office: ctx.office, agent: a.a, kind: 'consulto', goal: a.domanda, parent: ctx.run.id, key: `chiedi:${ctx.run.id}:${ctx.call}` }).id}` }) },
     cliente: { description: 'Aspetta il cliente', parameters: { type: 'object', properties: {} }, run: () => ({ wait: 'cliente:1' }) },
     consegna: { description: 'Conclude', parameters: { type: 'object', properties: { esito: text }, required: ['esito'] }, run: (ctx, a) => ({ finish: a }) },
+    ...more,
   };
   const done = [];
-  const engine = createEngine({ db, llm, settings, tools, systemFor: () => 'regole', onEvent: (run, e) => events.push([run.agent_id, e.type, e.tool].filter(Boolean).join(' ')), log: { log() {}, error: (...a) => errors.push(a.join(' ')) },
-    kinds: { lavoro: { tools: ['annota', 'chiedi', 'cliente'], finish: 'consegna', steps: 5, onDone: (r, x) => done.push([r.id, x]) }, consulto: { tools: ['annota'], steps: 3 }, ...kinds }, ...rest });
+  const engine = createEngine({ db, llm: rest.llm || llm, settings, tools, systemFor: () => 'regole', onEvent: (run, e) => events.push([run.agent_id, e.type, e.tool].filter(Boolean).join(' ')), log: { log() {}, error: (...a) => errors.push(a.join(' ')) },
+    kinds: { lavoro: { tools: ['annota', 'chiedi', 'cliente'], finish: 'consegna', steps: 5, onDone: (r, x) => done.push([r.id, x]) }, consulto: { tools: ['annota'], steps: 3 }, ...kinds }, perOffice: rest.perOffice });
   const office = db.createSession({ project: 'P', brief: {} }).id;
   const notes = () => db.raw.prepare('SELECT text FROM project_notes ORDER BY id').all().map(r => r.text);
   return { db, settings, engine, asked, events, errors, office, done, notes, script };
@@ -97,10 +98,10 @@ test('a refused or broken tool leaves no trace in the data, and the model reads 
 
 test('the limits: steps, repeated calls, text instead of the final tool, and the tools the admin took away', async () => {
   const same = () => calls(call('annota', { testo: 'uguale' }));
-  const o = setup({ script: { marta: [same(), same(), same(), same(), same()], luca: [says('Ecco.'), says('Ecco!'), says('Ecco?')], sara: [calls(call('annota', { testo: 'x' })), calls(call('consegna', { esito: 'y' }))] } });
+  const o = setup({ script: { marta: Array.from({ length: 7 }, same), luca: [says('Ecco.'), says('Ecco!'), says('Ecco?')], sara: [calls(call('annota', { testo: 'x' })), calls(call('consegna', { esito: 'y' }))] } });
   const a = go(o); await o.engine.idle();
   assert.match(o.engine.get(a.id).error, /Marta ha usato tutti i 5 passaggi/); assert.equal(o.notes().length, 3, 'the fourth same call is refused');
-  assert.deepEqual(o.asked.map(x => typeof x.toolChoice), ['string', 'string', 'string', 'string', 'object'], 'the last step can only end');
+  assert.deepEqual(o.asked.map(x => typeof x.toolChoice), ['string', 'string', 'string', 'string', 'object', 'object', 'object'], 'the last step can only end, with two more to correct it');
   const b = go(o, { agent: 'luca' }); await o.engine.idle();
   assert.match(o.engine.get(b.id).error, /Luca non ha concluso/); assert.match(o.asked.at(-1).messages.at(-1).content, /«consegna»/);
   o.settings.saveAgent('sara', { tools: ['chiedi'] });
@@ -111,8 +112,8 @@ test('the limits: steps, repeated calls, text instead of the final tool, and the
 test('no credit: the run stops, who asked keeps waiting, and retry goes on without paying again', async () => {
   const o = setup({ script: { marta: [calls(call('chiedi', { a: 'luca', domanda: 'Allora?' })), calls(call('consegna', { esito: 'bene' }))], luca: [new LlmError('Tetto di spesa raggiunto', { code: 'cap' }), says('Eccomi')] } });
   const run = go(o); await o.engine.idle();
-  assert.deepEqual(o.engine.of(o.office).map(r => r.status), ['waiting', 'failed']);
-  assert.equal(o.engine.retry(o.office), 1); await o.engine.idle();
+  assert.deepEqual(o.engine.of(o.office).map(r => [r.status, r.code]), [['failed', 'cap'], ['failed', 'cap']]);
+  assert.equal(o.engine.retry(o.office), 2); await o.engine.idle();
   assert.equal(o.engine.get(run.id).status, 'done'); assert.equal(o.asked.length, 4);
   // A colleague that just cannot do it is different: whoever asked is told, and goes on.
   const p = setup({ script: { marta: [calls(call('chiedi', { a: 'luca', domanda: '?' })), calls(call('consegna', { esito: 'senza' }))], luca: [says(''), says(''), says('')] } });
@@ -147,4 +148,72 @@ test('the arguments are checked: types, lengths, unknown and missing fields', ()
   assert.equal(schemaError(s, { n: 1, chi: ['a'], t: 'abc' }), null);
   for (const [v, re] of [[{}, /manca «n»/], [{ n: '1' }, /numero intero/], [{ n: 0 }, /almeno 1/], [{ n: 1, chi: [] }, /almeno 1/], [{ n: 1, chi: ['c'] }, /chi\[0\]: valori ammessi/], [{ n: 1, t: 'abcd' }, /al massimo 3/], [{ n: 1, x: 1 }, /non previsto «x»/]]) assert.match(schemaError(s, v), re);
   assert.match(schemaError(s, JSON.parse('{"n":1,"__proto__":1}')), /non previsto/);
+});
+
+test('one call can wait for several colleagues: the answers come together, in the order they were asked', async () => {
+  const o = setup({ script: { marta: [calls(call('consegna', { esito: 'x' }))], nina: [calls(call('tutti')), calls(call('consegna', { esito: 'fine' }))], luca: [() => new Promise(r => setTimeout(r, 15, says('primo')))], sara: [says('secondo')] },
+    kinds: { giro: { tools: ['tutti'], finish: 'consegna' } }, tools: { tutti: { description: 'Chiama tutti', parameters: { type: 'object', properties: {} }, run: ctx => ({ wait: ['luca', 'sara'].map(a => `run:${ctx.start({ office: ctx.office, agent: a, kind: 'consulto', goal: 'Allora?', parent: ctx.run.id }).id}`) }) } } });
+  const run = go(o, { agent: 'nina', kind: 'giro' }), seen = await o.engine.settled(run.id);
+  assert.deepEqual([seen.status, seen.result], ['done', { esito: 'fine' }]);
+  assert.deepEqual(JSON.parse(o.asked.at(-1).messages.at(-1).content).map(x => x.risposta), ['primo', 'secondo']);
+});
+
+test('who waits in the process hears the end, a wait for somebody outside, a pause and a failure; a failed run gives its key to a new one', async () => {
+  const o = setup({ script: { marta: [calls(call('cliente')), calls(call('consegna', { esito: 'a' }))], luca: [says(''), says(''), says(''), calls(call('consegna', { esito: 'b' }))] } });
+  const a = go(o); assert.equal((await o.engine.settled(a.id)).status, 'waiting');
+  o.settings.set('agents_paused', true); o.engine.answer('cliente:1', 'sì');
+  assert.equal((await o.engine.settled(a.id)).status, 'queued');
+  o.settings.set('agents_paused', false); o.engine.pump(); assert.equal((await o.engine.settled(a.id)).status, 'done');
+  const b = go(o, { agent: 'luca', key: 'b' }), r = await o.engine.settled(b.id); assert.deepEqual([r.status, r.code], ['failed', null]);
+  const c = go(o, { agent: 'luca', key: 'b' }); assert.notEqual(c.id, b.id);
+  assert.deepEqual((await o.engine.settled(c.id)).result, { esito: 'b' }); assert.equal(go(o, { agent: 'luca', key: 'b' }).id, c.id);
+});
+
+// ---- What a study of other engines found in this one ----
+
+test('a cancelled run stays cancelled, whatever its last request to the model brings', async () => {
+  for (const end of [new LlmError('giù'), new LlmError('ferma', { code: 'paused' }), says('testo'), calls(call('consegna', { esito: 'tardi' }))]) {
+    let o, run;
+    o = setup({ script: { marta: [() => { o.engine.cancel(o.office); return end; }] } });
+    run = go(o); await o.engine.idle();
+    assert.equal(o.engine.get(run.id).status, 'cancelled'); assert.equal(o.engine.retry(o.office), 0);
+    assert.deepEqual(o.events, ['marta start']); assert.deepEqual(o.done, []);
+  }
+});
+
+test('an answer that comes before the question is kept, for that office only, and used once', async () => {
+  const o = setup({ script: { marta: [calls(call('cliente')), calls(call('consegna', { esito: 'x' }))], luca: [calls(call('cliente'))] } });
+  o.engine.answer('cliente:1', 'già pagato', o.office);
+  const run = go(o); await o.engine.idle();
+  assert.equal(o.engine.get(run.id).status, 'done'); assert.equal(o.asked[1].messages.at(-1).content, 'già pagato');
+  const again = go(o, { agent: 'luca' }); await o.engine.idle(); assert.equal(o.engine.get(again.id).status, 'waiting');
+  const p = setup({ script: { marta: [calls(call('cliente'))] } }), other = p.db.createSession({ project: 'Q', brief: {} }).id;
+  p.engine.answer('cliente:1', 'di un altro', other);
+  const alone = go(p); await p.engine.idle(); assert.equal(p.engine.get(alone.id).status, 'waiting');
+});
+
+test('a model that repeats the ids of its calls loses no answer', async () => {
+  const o = setup({ script: { marta: [calls(call('chiedi', { a: 'luca', domanda: 'Uno?' }, 'call_0')), calls(call('chiedi', { a: 'luca', domanda: 'Due?' }, 'call_0')), calls(call('consegna', { esito: 'x' }, ''))], luca: [says('uno'), says('due')] } });
+  const run = go(o); await o.engine.idle();
+  assert.equal(o.engine.get(run.id).status, 'done'); assert.match(o.asked.at(-1).messages.at(-1).content, /due/);
+});
+
+test('who ends without waiting for a colleague sends them home; the last step may correct its own mistake', async () => {
+  const o = setup({ script: { marta: [calls(call('chiedi', { a: 'luca', domanda: 'Uno?' }), call('consegna', { esito: 'x' }))] } });
+  go(o); await o.engine.idle();
+  assert.deepEqual(o.engine.of(o.office).map(r => r.status), ['done', 'cancelled']); assert.equal(o.asked.length, 1);
+  const p = setup({ script: { marta: [...Array(4)].map((_, i) => calls(call('annota', { testo: `n${i}` }))).concat(calls(call('consegna', { esito: '' })), calls(call('consegna', { esito: 'ok' }))) } });
+  const run = go(p); await p.engine.idle();
+  assert.deepEqual(p.engine.get(run.id).result, { esito: 'ok' }); assert.equal(p.asked[5].toolChoice.function.name, 'consegna');
+});
+
+test('one office never takes every place, and a cut answer is not an answer', async () => {
+  const slow = () => new Promise(r => setTimeout(r, 10, calls(call('consegna', { esito: 'x' })))), order = [];
+  const o = setup({ perOffice: 2, script: { marta: Array(5).fill(slow) } });
+  for (let i = 0; i < 4; i++) go(o);
+  const other = o.db.createSession({ project: 'Q', brief: {} }).id; o.engine.start({ office: other, agent: 'marta', kind: 'lavoro', goal: 'g' });
+  await o.engine.idle(); order.push(...o.asked.slice(0, 3).map(r => r.office)); assert.deepEqual(order, [o.office, o.office, other]);
+
+  const llm = { n: 0, async turn() { return llm.n++ ? { message: says('intera') } : { message: says('a met'), cut: true }; } };
+  const p = setup({ llm }); const run = go(p, { kind: 'consulto' }); await p.engine.idle(); assert.equal(p.engine.get(run.id).result, 'intera');
 });

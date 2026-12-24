@@ -53,7 +53,7 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
     const msg = data?.choices?.[0]?.message;
     // OpenRouter can answer 200 with an error from the provider behind it: that is worth another try.
     if (!isObject(msg)) throw new LlmError(`OpenRouter: risposta vuota${data?.error?.message ? ` (${String(data.error.message).slice(0, 200)})` : ''}`, { retryable: true, usage: data?.usage, maybePaid });
-    return { msg, usage: data.usage };
+    return { msg, usage: data.usage, cut: data.choices[0].finish_reason === 'length' };
   }
 
   // Nina's chat: the stored conversation stays raw; only the request wraps the client's last message in the template.
@@ -87,7 +87,7 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
       } finally { if (office !== null) budget?.look(office); }
       if (!answer) await sleep(retryDelays[attempt]);
     }
-    return answer.msg;
+    return answer;
   }
 
   // Anthropic's models read a long system prompt from the cache only where it is marked; the others do it on their own.
@@ -96,22 +96,23 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
   return {
     /**
      * One step of an agent at work (server/harness/engine.js): the conversation as it is, with tools.
-     * -> { message } ready to be saved and sent back. What a model says about its own reasoning goes back to it untouched.
+     * -> { message, cut } ready to be saved and sent back; `cut` is an answer that ran out of room. What a model says about
+     * its own reasoning goes back to it untouched, and to no other model: `by` says who wrote each message.
      */
-    async turn({ agentId, step, office, system, messages, tools = [], toolChoice = 'auto' }) {
+    async turn({ agentId, step, office, system, messages, tools = [], toolChoice = 'auto', minTokens = 0 }) {
       if (!or.key) throw new LlmError('OpenRouter non è configurato.');
       const agent = settings.agent(agentId);
       if (!agent) throw new LlmError(`Agente sconosciuto: ${agentId}`);
-      const body = { model: agent.model, messages: [systemMessage(agent.model, system), ...messages.map(({ nudge, ...m }) => m)], max_tokens: agent.max_tokens, temperature: agent.temperature };
+      const body = { model: agent.model, messages: [systemMessage(agent.model, system), ...messages.map(({ nudge, by, reasoning_details: thoughts, ...m }) => thoughts && by === agent.model ? { ...m, reasoning_details: thoughts } : m)], max_tokens: Math.max(agent.max_tokens, minTokens), temperature: agent.temperature };
       if (agent.effort) body.reasoning = { effort: agent.effort };
       if (tools.length) { body.tools = tools; body.tool_choice = toolChoice; }
-      const msg = await request(body, { office, agentId, step });
+      const { msg, cut } = await request(body, { office, agentId, step });
       const message = { role: 'assistant', content: typeof msg.content === 'string' ? msg.content : '' };
       const calls = (Array.isArray(msg.tool_calls) ? msg.tool_calls : []).filter(c => typeof c?.function?.name === 'string')
-        .map((c, i) => ({ id: typeof c.id === 'string' && c.id ? c.id : `call_${i}`, type: 'function', function: { name: c.function.name, arguments: typeof c.function.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function.arguments ?? {}) } }));
+        .map(c => ({ id: typeof c.id === 'string' ? c.id : '', type: 'function', function: { name: c.function.name, arguments: typeof c.function.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function.arguments ?? {}) } }));
       if (calls.length) message.tool_calls = calls;
       if (Array.isArray(msg.reasoning_details) && msg.reasoning_details.length) message.reasoning_details = msg.reasoning_details;
-      return { message, model: agent.model };
+      return { message, cut, model: agent.model };
     },
     /** `office` is the office that pays for the answer. -> { content, tool_calls? }, and with json: true also `data`, the parsed object. */
     async chat({ agentId, step, office = null, vars = {}, messages, tools, json = false } = {}) {
@@ -125,7 +126,7 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
       if (Array.isArray(tools) && tools.length) { body.tools = tools; body.tool_choice = 'auto'; }
       if (json) body.response_format = { type: 'json_object' };
 
-      const msg = await request(body, { office, agentId, step });
+      const { msg } = await request(body, { office, agentId, step });
       const out = { content: typeof msg.content === 'string' ? msg.content : '' };
       if (Array.isArray(msg.tool_calls) && msg.tool_calls.length) out.tool_calls = msg.tool_calls;
       if (json) out.data = readJsonAnswer(out.content);
