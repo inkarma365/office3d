@@ -29,6 +29,8 @@ import { createClientContacts, ClientContactError } from './client-contacts.js';
 import { createWhatsapp, createWhatsappInbox } from './whatsapp.js';
 import { createOutbox } from './outbox.js';
 import { createSkills } from './harness/skills.js';
+import { createRunLog } from './harness/runs.js';
+import { TOOL_LIST, TOOL_NAMES } from './harness/tool-list.js';
 
 const WEB = path.join(ROOT, 'web');
 // The browser loads three.js as ES modules from /vendor/three-<version>/. The version is part of the path, so the
@@ -77,6 +79,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const tenants = createTenants({ db, team });
   // The admin's choices for each agent and the office settings; every call to the model goes through llm.
   const settings = createSettings(db.raw, { team, defaults: { model: cfg.openrouter.model, max_tokens: cfg.openrouter.maxTokens } });
+  const skills = createSkills(db.raw, { settings, now });            // how a job is done well: ours and the admin's
+  const runLog = createRunLog(db.raw, { team });                     // what each agent did, for the admin
   const usage = createUsage(db.raw, { now, log });                   // what the model costs, for the admin
   const budget = createBudget({ db, settings, mailer, cfg, log, now });   // the spending cap of each office
   const llm = createLlm({ cfg, settings, usage, budget, fetchImpl });
@@ -87,7 +91,6 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const clientContacts = createClientContacts(db.raw, { now });
   const whatsapp = createWhatsapp({ ...cfg.whatsapp, fetchImpl });
   const outbox = createOutbox({ db, mailer, whatsapp, contacts: clientContacts, cfg, log, now });
-  const skills = createSkills(db.raw, { settings, now });          // how each agent does its work (server/skills/)
   const pipeline = createPipeline({ db, llm, usage, budget, settings, team, tenants, mailer, cfg, outbox, skills, contacts, log, now });
   const today = createToday(db.raw, { settings, usage, budget, pipeline, tenants, team, now });   // the first tab of /admin
   // Deposit and balance: Stripe Checkout, its signed webhook, and the admin's "received by hand" (server/payments.js).
@@ -392,6 +395,14 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     return json(res, 200, { ok: true }, { 'Set-Cookie': cookieHeader(token, ADMIN_SESSION_MS / 1000) });
   }
 
+  // What helps to choose a model, only when OpenRouter says it: dollars for a million tokens read and written, and
+  // whether it can use tools and reason. A negative price is OpenRouter's way to say that it depends (openrouter/auto).
+  function modelFacts({ pricing, supported_parameters: can }) {
+    const price = v => { const n = typeof v === 'string' && v.trim() ? Number(v) : NaN; return n >= 0 && Number.isFinite(n) ? Number((n * 1e6).toFixed(4)) : undefined; };
+    const usd_in = price(pricing?.prompt), usd_out = price(pricing?.completion);
+    return { ...(usd_in !== undefined && usd_out !== undefined ? { usd_in, usd_out } : {}),
+      ...(Array.isArray(can) ? { tools: can.includes('tools'), reasoning: can.includes('reasoning') } : {}) };
+  }
   // OpenRouter's list of models, for the admin's model picker. Kept for an hour; when OpenRouter does not answer: [].
   let modelsCache = null;
   async function openRouterModels() {
@@ -401,13 +412,20 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const data = await r.json();
       const list = (Array.isArray(data?.data) ? data.data : []).filter(x => isObject(x) && typeof x.id === 'string' && /^[\w.:/-]{3,100}$/.test(x.id))
-        .slice(0, 3000).map(x => ({ id: x.id, name: typeof x.name === 'string' && x.name.trim() ? x.name.trim().slice(0, 120) : x.id }));
+        .slice(0, 3000).map(x => ({ id: x.id, name: typeof x.name === 'string' && x.name.trim() ? x.name.trim().slice(0, 120) : x.id, ...modelFacts(x) }));
       modelsCache = { at: now(), list };
       return list;
     } catch (err) { log.error('[admin] elenco dei modelli non disponibile:', err.message); return []; }
   }
 
-  // /api/admin/agents, /agents/<id>, /agents/<id>/reset, /models, /settings, /test-mail, /today.
+  /** The names in an agent's list must exist: a wrong one would take a tool away without a word. */
+  function knownNames(patch) {
+    for (const [k, known, what] of [['tools', x => TOOL_NAMES.has(x), 'Lo strumento'], ['skills', x => !!skills.get(x), 'La skill']])
+      if (Array.isArray(patch[k])) for (const x of patch[k]) if (!known(x)) throw new SettingsError(400, `${what} «${String(x).slice(0, 40)}» non esiste: ricarica la pagina e riprova.`);
+    return patch;
+  }
+
+  // /api/admin/agents, /agents/<id>, /agents/<id>/reset, /tools, /skills, /skills/<id>, /models, /settings, /test-mail, /today.
   async function adminSetup(req, res, what, id, reset) {
     const admin = adminOk(req);
     if (!admin.ok) { req.resume(); return json(res, admin.status, { error: admin.error }); }
@@ -419,9 +437,20 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
         if (reset) { if (m !== 'POST') return wrong(); req.resume(); return json(res, 200, { agent: settings.resetAgent(id) }); }
         if (m !== 'PUT') return wrong();
         if (!settings.agent(id)) { req.resume(); return json(res, 404, { error: 'Agente sconosciuto.' }); }
-        return json(res, 200, { agent: settings.saveAgent(id, await adminBody(req)) });
+        return json(res, 200, { agent: settings.saveAgent(id, knownNames(await adminBody(req))) });
+      }
+      if (what === 'skills' && !reset) {
+        if (id === undefined) return m === 'GET' ? json(res, 200, { skills: skills.list() }) : wrong();
+        if (m === 'PUT') return json(res, 200, { skill: skills.save(id, await adminBody(req)) });
+        if (m !== 'DELETE') return wrong();
+        req.resume();
+        const skill = skills.remove(id);                             // ours is back as we wrote it; null: the admin's is gone
+        // Nobody keeps the name of a skill that is gone: a new one with the same name must not reach them by itself.
+        if (!skill) for (const a of settings.agents()) if (a.skills?.includes(id)) settings.saveAgent(a.id, { skills: a.skills.filter(x => x !== id) });
+        return json(res, 200, { skill });
       }
       if (id !== undefined) { req.resume(); return json(res, 404, { error: 'Non trovato.' }); }
+      if (what === 'tools') return m === 'GET' ? json(res, 200, { tools: TOOL_LIST }) : wrong();
       if (what === 'today') return m === 'GET' ? json(res, 200, today.read()) : wrong();
       if (what === 'models') return m === 'GET' ? json(res, 200, { models: await openRouterModels() }) : wrong();
       if (what === 'settings') {
@@ -466,7 +495,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   const onlyField = (body, name) => { for (const k of Object.keys(body || {})) if (k !== name) throw new PipelineError(400, `Campo non previsto: ${k.slice(0, 30)}.`); };
 
   // /api/admin/sessions/<id>, .../retry, .../quote/approve, .../quote/revise, .../quote/redo, .../team-questions { questions }, .../documents/<n>, .../documents/<n>/save,
-  // .../documents/<n>/approve, .../drafts/<id>, .../drafts/<id>/approve { title?, summary?, body? }, .../drafts/<id>/changes { comments }, .../questions/<id> { done }, .../aside { aside }.
+  // .../documents/<n>/approve, .../drafts/<id>, .../drafts/<id>/approve { title?, summary?, body? }, .../drafts/<id>/changes { comments }, .../questions/<id> { done }, .../aside { aside },
+  // .../runs, .../runs/<n>.
   async function adminPipeline(req, res, id, what, n) {
     const admin = adminOk(req);
     if (!admin.ok) { req.resume(); return json(res, admin.status, { error: admin.error }); }
@@ -480,6 +510,12 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
         if (what === 'draft') { const d = pipeline.draft(id, n); return d ? json(res, 200, d) : json(res, 404, { error: 'Bozza non trovata.' }); }
         const d = pipeline.document(id, n);
         return d ? json(res, 200, d) : json(res, 404, { error: 'Documento non trovato.' });
+      }
+      if (what === 'runs' || what === 'run') {
+        if (m !== 'GET') return wrong();
+        if (what === 'runs') return json(res, 200, { runs: runLog.list(id) });
+        const r = runLog.read(id, n);
+        return r ? json(res, 200, r) : json(res, 404, { error: 'Questo lavoro non è nel registro di questo ufficio.' });
       }
       if (m !== 'POST') return wrong();
       if (what === 'retry') { req.resume(); pipeline.retry(id); return json(res, 200, { ok: true }); }
@@ -735,7 +771,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
 
     // Admin: login of the /admin page, the agents and the settings (package A of the design).
     if (p === '/api/admin/login' || p === '/api/admin/logout' || p === '/api/admin/me') return adminAccess(req, res, p.slice(11));
-    const aa = /^\/api\/admin\/(agents|models|settings|test-mail|today)(?:\/([^/]+)(\/reset)?)?$/.exec(p);
+    const aa = /^\/api\/admin\/(agents|tools|skills|models|settings|test-mail|today)(?:\/([^/]+)(\/reset)?)?$/.exec(p);
     if (aa) return adminSetup(req, res, aa[1], aa[2], !!aa[3]);
 
     // Admin: who asked to talk to a person.
@@ -743,8 +779,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (ac) return adminContacts(req, res, ac[1] === undefined ? undefined : Number(ac[1]));
 
     // Admin: one office from the brief to the paid work (package B): the whole view, retry, quote and documents.
-    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|quote\/redo|team-questions|payments|aside|questions\/(\d{1,9})|documents\/(\d{1,4})(\/save|\/approve)?|drafts\/(\d{1,9})(\/approve|\/changes)?))?$/.exec(p);
-    if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'question' : ap[4] ? 'document' + (ap[5] || '') : ap[6] ? 'draft' + (ap[7] || '') : ap[2], Number(ap[3] || ap[4] || ap[6]));
+    const ap = /^\/api\/admin\/sessions\/([^/]+)(?:\/(retry|quote\/approve|quote\/revise|quote\/redo|team-questions|payments|aside|runs(?:\/(\d{1,12}))?|questions\/(\d{1,9})|documents\/(\d{1,4})(\/save|\/approve)?|drafts\/(\d{1,9})(\/approve|\/changes)?))?$/.exec(p);
+    if (ap) return adminPipeline(req, res, ap[1], ap[3] ? 'run' : ap[4] ? 'question' : ap[5] ? 'document' + (ap[6] || '') : ap[7] ? 'draft' + (ap[8] || '') : ap[2], Number(ap[3] || ap[4] || ap[5] || ap[7]));
 
     // Admin: list and open offices, hand out a new orchestrator token or client link, change the stage.
     if (p.startsWith('/api/admin/')) {
@@ -820,7 +856,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   outbox.start();
 
   return {
-    server, tenants, openSession, karma, renewLeases, settings, llm, adminOk, pipeline, stripe, payments, outbox, clientContacts,
+    server, tenants, openSession, karma, renewLeases, settings, skills, llm, adminOk, pipeline, stripe, payments, outbox, clientContacts,
     async close() { clearInterval(ping); clearInterval(renewal); tenants.flush(); for (const ws of wss.clients) ws.terminate(); await Promise.all([outbox.stop(), new Promise(r => server.close(() => r()))]); },
   };
 }

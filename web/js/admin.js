@@ -1,4 +1,4 @@
-// The admin page (/admin): offices, agents and settings. One plain script, no framework.
+// The admin page (/admin): offices and settings; the agents are in admin-agents.js. Plain scripts, no framework.
 // Layout of this file: helpers, api(), the mapping data -> page (one function per block), then the three sections.
 // Everything that comes from the server or from a model is untrusted: it is written with textContent only (see el()).
 (() => {
@@ -104,10 +104,10 @@
   const btn = (label, onclick, cls = '', extra = {}) => el('button', { type: 'button', class: 'btn ' + cls, onclick, text: label, ...extra });
 
   const state = { tab: 'today', office: null, view: null, quoteDirty: false, docDirty: false, teamDirty: false, agentsLoaded: false, settingsLoaded: false, secret: null };
-  const dirtyAgents = new Set();
-  window.addEventListener('beforeunload', e => {
-    if (dirtyAgents.size || state.quoteDirty || state.docDirty || state.teamDirty || state.settingsDirty) { e.preventDefault(); e.returnValue = ''; }
-  });
+  const many = (n, one, more) => n === 1 ? one : `${n} ${more}`;
+  const agents = createAgentAdmin({ $, el, put, clear, api, say, fail, ask, run, btn, many, when, insertAt });
+  const unsaved = () => agents.dirty() || state.quoteDirty || state.docDirty || state.teamDirty || state.settingsDirty;
+  window.addEventListener('beforeunload', e => { if (unsaved()) { e.preventDefault(); e.returnValue = ''; } });
 
   // ---------- login ----------
   function showLogin() {
@@ -131,11 +131,11 @@
     } catch (ex) { err.textContent = ex.message; }
   });
   $('a-logout').addEventListener('click', async () => {
-    if (dirtyAgents.size || state.quoteDirty || state.docDirty || state.teamDirty || state.settingsDirty) {
+    if (unsaved()) {
       if (!await ask('Uscire senza salvare?', 'Ci sono modifiche non salvate. Se esci, si perdono.', 'Esci')) return;
     }
     try { await api('POST', '/logout', {}); } catch { /* leaving anyway */ }
-    dirtyAgents.clear(); state.quoteDirty = false; state.docDirty = false; state.teamDirty = false; state.settingsDirty = false;
+    agents.forget(); state.quoteDirty = false; state.docDirty = false; state.teamDirty = false; state.settingsDirty = false;
     state.agentsLoaded = false; state.settingsLoaded = false;
     showLogin();
   });
@@ -148,7 +148,7 @@
     if (name === 'today') loadToday();
     if (name === 'offices') loadList();
     if (name === 'contacts') loadContacts();
-    if (name === 'agents' && !state.agentsLoaded) loadAgents();
+    if (name === 'agents' && !state.agentsLoaded) { state.agentsLoaded = true; agents.load().then(ok => { state.agentsLoaded = ok; }); }
     if (name === 'settings' && !state.settingsLoaded) loadSettings();
   }
   for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { openTab(b.dataset.tab); loadPower(); });
@@ -206,7 +206,6 @@
   // The button that was pressed is gone with its page: the keyboard goes to the tab that opened.
   const goTab = name => { openTab(name); document.querySelector(`[data-tab="${name}"]`).focus(); };
   const goOffice = id => { goTab('offices'); openOffice(id); };
-  const many = (n, one, more) => n === 1 ? one : `${n} ${more}`;
   const TODO = {
     contact: x => [x.question ? `${x.name || 'Un cliente'} aspetta una risposta sul preventivo` : `${x.name || 'Una persona'} vuole parlare con una persona`, x.text],
     change: () => ['Il cliente chiede una modifica al preventivo', 'Leggi le sue domande. Manda una nuova versione oppure, se non serve, premi «Fatto» accanto alla domanda.'],
@@ -338,13 +337,15 @@
     const teamNode = quiet && state.teamDirty ? box.querySelector('#a-team') : null;      // questions being corrected
     // The document being read or corrected stays open, with the cursor where it was: the page refreshes by itself.
     const openDoc = box.querySelector('#a-doc-open'), keepDoc = openDoc && openDoc.dataset.office === sessionOf(v).id ? openDoc : null;
+    const oldRuns = box.querySelector('#a-runs'), runs = oldRuns && oldRuns.dataset.office === sessionOf(v).id ? oldRuns : agents.runsBlock(sessionOf(v).id);
     const focused = document.activeElement, top = focused ? focused.scrollTop : 0;
     const blocks = [
       headBlock(v), requestBlock(v), meetingBlock(v), teamNode || teamBlock(v),
-      quoteNode || quoteBlock(v), questionsBlock(v), paymentsBlock(v), documentsBlock(v, keepDoc),
+      quoteNode || quoteBlock(v), questionsBlock(v), paymentsBlock(v), documentsBlock(v, keepDoc), runs,
     ];
     put(box, el('div', { class: 'a-stack' }, blocks));
     if (focused && focused !== document.activeElement && box.contains(focused)) { focused.focus({ preventScroll: true }); focused.scrollTop = top; }
+    if (runs === oldRuns) runs.reload();
   }
 
   function sessionOf(v) { return v.session || {}; }
@@ -749,86 +750,6 @@
     return form;
   }
 
-  // =====================================================================================================
-  // AGENTI
-  // =====================================================================================================
-  async function loadAgents() {
-    const root = $('a-agents');
-    try {
-      const [{ agents }, models] = await Promise.all([api('GET', '/agents'), api('GET', '/models').catch(() => ({ models: [] }))]);
-      state.agentsLoaded = true; dirtyAgents.clear();
-      const dl = el('datalist', { id: 'a-models' }, (models.models || []).slice(0, 1500).map(m => el('option', { value: m.id, label: m.name || m.id })));
-      put(root,
-        el('p', { class: 'a-note', text: 'Per ogni agente scegli il modello e scrivi i testi. Le voci con «Personalizzato» sono diverse dai valori di base. Il modello si cerca scrivendo; si può anche incollare un nome a mano.' }),
-        dl, agents.map(agentCard));
-    } catch (err) { fail(err); }
-  }
-
-  function agentCard(a) {
-    const f = {
-      model: el('input', { class: 'a-in', id: `ag-${a.id}-model`, value: a.model || '', list: 'a-models', autocomplete: 'off', spellcheck: 'false' }),
-      temperature: el('input', { class: 'a-in num', id: `ag-${a.id}-temp`, type: 'number', min: 0, max: 2, step: 0.1, value: String(a.temperature) }),
-      max_tokens: el('input', { class: 'a-in num', id: `ag-${a.id}-max`, type: 'number', min: 100, max: 8000, step: 50, value: String(a.max_tokens) }),
-      system_prompt: el('textarea', { class: 'a-ta big', id: `ag-${a.id}-prompt` }),
-    };
-    f.system_prompt.value = a.system_prompt || '';
-    const steps = (a.steps || []).map(s => {
-      const ta = el('textarea', { class: 'a-ta mono', id: `ag-${a.id}-step-${s.step}`, rows: 8 }); ta.value = s.text || '';
-      return { s, ta };
-    });
-    const flag = el('span', { class: 'pill s-waiting', hidden: true, text: 'Non salvato' });
-    const custom = el('span', { class: 'pill s-thinking', hidden: !a.custom, text: 'Personalizzato' });
-    const card = el('details', { class: 'a-card a-agent', 'data-agent': a.id });
-
-    const changed = () => {
-      const o = {};
-      for (const k of ['model', 'system_prompt']) if (f[k].value !== (a[k] ?? '')) o[k] = f[k].value;
-      if (Number(f.temperature.value) !== a.temperature) o.temperature = Number(f.temperature.value);
-      if (Number(f.max_tokens.value) !== a.max_tokens) o.max_tokens = Number(f.max_tokens.value);
-      const prompts = {};
-      for (const { s, ta } of steps) if (ta.value !== (s.text || '')) prompts[s.step] = ta.value;
-      if (Object.keys(prompts).length) o.prompts = prompts;
-      return o;
-    };
-    const mark = () => { const d = Object.keys(changed()).length > 0; flag.hidden = !d; d ? dirtyAgents.add(a.id) : dirtyAgents.delete(a.id); };
-    card.addEventListener('input', mark);
-
-    const save = e => run(e.currentTarget, async () => {
-      const body = changed();
-      if (!Object.keys(body).length) return say('Non c’è niente da salvare.');
-      const r = await api('PUT', '/agents/' + encodeURIComponent(a.id), body);
-      dirtyAgents.delete(a.id);
-      const fresh = agentCard(r.agent); fresh.open = true; card.replaceWith(fresh);
-      say(`${a.name}: salvato.`);
-    });
-    const reset = e => run(e.currentTarget, async () => {
-      if (!await ask(`Ripristinare ${a.name}?`, 'Modello, testi e valori tornano a quelli di base. Le tue modifiche si perdono.', 'Ripristina')) return;
-      const r = await api('POST', `/agents/${encodeURIComponent(a.id)}/reset`, {});
-      dirtyAgents.delete(a.id);
-      const fresh = agentCard(r.agent); fresh.open = true; card.replaceWith(fresh);
-      say(`${a.name}: valori di base ripristinati.`);
-    });
-
-    const stepNodes = steps.map(({ s, ta }) => el('div', { class: 'a-field a-sub' },
-      el('label', { class: 'a-label', for: ta.id, text: s.label || s.step }),
-      s.placeholders && s.placeholders.length
-        ? el('div', { class: 'chips' }, el('span', { class: 'a-note', text: 'Segnaposto (clic per inserire):' }),
-          s.placeholders.map(p => el('button', { type: 'button', class: 'chip', text: `{{${p}}}`, onclick: () => insertAt(ta, `{{${p}}}`) })))
-        : el('span', { class: 'a-note', text: 'Nessun segnaposto in questo passo.' }),
-      ta, s.custom ? el('span', { class: 'a-note', text: 'Testo personalizzato.' }) : null));
-
-    card.append(
-      el('summary', { class: 'a-agent-sum' }, el('b', { text: a.name }), el('span', { class: 'a-muted', text: a.role || '' }), custom, flag),
-      el('div', { class: 'a-stack' },
-        el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: f.model.id, text: 'Modello' }), f.model),
-        el('div', { class: 'a-grid' },
-          el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: f.temperature.id, text: 'Temperatura (0 – 2)' }), f.temperature),
-          el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: f.max_tokens.id, text: 'Lunghezza massima della risposta' }), f.max_tokens)),
-        el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: f.system_prompt.id, text: 'Prompt di sistema' }), f.system_prompt),
-        stepNodes,
-        el('div', { class: 'a-row a-sub' }, btn('Salva', save, 'primary'), btn('Ripristina i valori di base', reset))));
-    return card;
-  }
   /** Puts text at the cursor of a textarea (or at its end) and tells the form it changed. */
   function insertAt(ta, text) {
     const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;

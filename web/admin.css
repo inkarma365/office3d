@@ -90,8 +90,48 @@ details>summary{cursor:pointer;font-weight:600;color:var(--ink-2)}
 details>summary:hover{color:var(--ink)}
 details[open]>summary{margin-bottom:var(--sp-2)}
 details>*{box-sizing:border-box}   /* the browser's own box around the content breaks the inherited value */
-.a-agent>summary{display:flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap;list-style-position:inside}
 .a-doc{max-height:420px;overflow:auto;padding:var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel-2);white-space:pre-wrap;overflow-wrap:anywhere}
+
+/* agents and skills: groups in the list, the model picker, the way back of a field, the bar that saves */
+.a-list-col>*{flex:none}
+.a-group{display:flex;flex-direction:column;gap:var(--sp-1)}
+.a-group:has(h3) + .a-group{margin-top:var(--sp-2)}
+.a-group>h3{font-size:var(--fs-caption);line-height:16px;color:var(--muted)}
+.a-group .a-item{gap:0}
+.a-detail h2:focus{outline:none}
+.a-picker{position:relative}
+.a-options{position:absolute;z-index:3;top:calc(100% + var(--sp-1));left:0;right:0;max-height:320px;overflow:auto;padding:var(--sp-1);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);box-shadow:var(--e-2)}
+.a-options-head{margin:0;padding:var(--sp-1) var(--sp-2)}
+.a-option{display:flex;flex-direction:column;padding:var(--sp-2);border-radius:var(--r-sm);cursor:pointer;overflow-wrap:anywhere}
+.a-option small{color:var(--muted)}
+.a-option:hover,.a-option[aria-selected="true"]{background:var(--panel-3)}
+.a-back-btn{margin-left:auto;padding:0;border:0;background:none;color:var(--accent);font-size:var(--fs-body);line-height:16px;cursor:pointer;text-align:right}
+/* side by side, the way back goes under its field: the controls stay on one line */
+.a-grid .a-field>.a-row{display:contents}
+.a-grid .a-back-btn{order:1;margin:0;text-align:left}
+.a-back-btn:hover{text-decoration:underline}
+.a-card .a-note,.a-card .a-warn{margin:0}
+.a-switch>div{flex:1;min-width:0}
+.a-bar{position:sticky;bottom:0;z-index:2;display:flex;flex-wrap:wrap;gap:var(--sp-2);padding:var(--sp-3) var(--sp-4);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);box-shadow:var(--e-1)}
+.a-pick{max-height:360px;overflow:auto;margin:var(--sp-2) 0}
+.a-who{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:var(--sp-1) var(--sp-3)}
+.a-check{display:flex;align-items:center;gap:var(--sp-2);min-height:28px;cursor:pointer}
+.a-check input{width:16px;height:16px;flex:none;margin:0}
+.a-pick .a-check small{margin-left:auto;text-align:right;overflow-wrap:anywhere}
+.a-pick-all,.a-pick-role{font-weight:600}
+.a-pick-all{padding-bottom:var(--sp-2);margin-bottom:var(--sp-2);border-bottom:1px solid var(--line)}
+
+/* the log of the agents: a tree of runs, and the conversation of the open one */
+#a-runs>summary h3{display:inline}
+.a-tree{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--sp-1)}
+.a-tree li{display:flex;flex-direction:column;gap:var(--sp-1)}
+.a-tree .a-tree{margin-left:var(--sp-3);padding-left:var(--sp-3);border-left:2px solid var(--line)}
+.a-tree .a-item[aria-expanded="true"]{background:var(--panel-3)}
+.a-run{padding:var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel-2)}
+.a-say{display:flex;flex-direction:column;gap:var(--sp-2);padding-left:var(--sp-3);border-left:2px solid var(--line)}
+.a-say.out{border-left-color:var(--accent)}
+.a-say p{margin:0}
+.a-tool{display:flex;flex-direction:column;gap:var(--sp-1);padding:var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel)}
 
 /* quote editor */
 .q-head,.q-row{display:grid;grid-template-columns:minmax(0,1fr) 72px 120px 32px;gap:var(--sp-2);align-items:start}
