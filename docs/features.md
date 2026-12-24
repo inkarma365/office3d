@@ -171,34 +171,49 @@ Ogni cliente ha il suo ufficio, all'indirizzo `/s/<id>#k=<chiave>`. Si apre solo
 
 ## Dalla richiesta al preventivo e al lavoro
 
-Quando Nina salva la richiesta, l'ufficio lavora da solo (`server/pipeline.js`). La risposta di Nina nella chat non aspetta.
+Quando Nina salva la richiesta, l'ufficio lavora da solo. La risposta di Nina nella chat non aspetta. Gli agenti girano sul nostro motore (`server/harness/`) e parlano con i modelli attraverso OpenRouter. Le regole del percorso sono in `server/harness/flow.js` e `server/pipeline.js`.
 
-1. **Convocazione.** Nina sceglie da 2 a 5 esperti e scrive l'ordine del giorno. Paolo e Giulio ci sono sempre. Se la risposta del modello non va bene, gli esperti si scelgono dai servizi della richiesta.
-2. **Riunione.** Ogni esperto parla a turno: attività con le ore, rischi, domande per il cliente. Ognuno legge gli interventi di prima e può fare al massimo due obiezioni a chi ha già parlato: che cosa non va, perché, che cosa propone.
-3. **Decisioni.** Paolo decide su ogni obiezione (accolta, respinta o mediata) e sceglie al massimo tre domande per il cliente. Se non ci sono obiezioni né domande, il passo non c'è e non costa niente.
-4. **Procedura.** Paolo scrive le fasi del lavoro e rispetta le decisioni. Ogni fase ha un responsabile.
-5. **Preventivo.** Giulio sceglie le voci e le quantità dal catalogo «Servizi e prezzi» delle impostazioni (`server/services.js`). Gli importi li calcola il server: prezzo per quantità, poi imponibile, IVA, totale e acconto (metà del totale). Quello che il cliente chiede e il catalogo non vende resta scritto per l'amministratore, e il preventivo non parte da solo. Senza catalogo la riunione si ferma prima del preventivo: l'amministratore aggiunge i servizi e preme «Riprova». Gli stessi prezzi, senza le ore, si leggono nella lobby (`GET /api/services`).
-6. **Invio.** Di base il preventivo resta in bozza e l'amministratore riceve una mail. Lo approva (anche dopo averlo cambiato) dalla pagina di amministrazione. Con l'invio automatico acceso, parte subito. Il cliente riceve il preventivo per email e lo vede nel suo ufficio. Una nuova versione sostituisce la vecchia.
+1. **Riunione.** Nina chiama solo gli esperti che servono, da 1 a 5, e dice a ognuno che cosa stimare. Ognuno stima le sue ore **da solo**, senza vedere gli altri. Poi Nina legge le stime e chiede spiegazioni su quello che non torna. Alla fine chiude: le decisioni, con il motivo, e al massimo tre domande per il cliente.
+2. **Piano.** Paolo divide il lavoro in fasi. Ogni fase ha un solo responsabile e dice, prima di cominciare, che cosa vuol dire «finito».
+3. **Preventivo.** Giulio sceglie le voci e le quantità dal catalogo «Servizi e prezzi» delle impostazioni (`server/services.js`). Gli importi li calcola il server: prezzo per quantità, poi imponibile, IVA, totale e acconto (metà del totale). Quello che il cliente chiede e il catalogo non vende resta scritto per l'amministratore, e il preventivo non parte da solo. Senza catalogo la riunione si ferma prima del preventivo: l'amministratore aggiunge i servizi e preme «Riprova». Gli stessi prezzi, senza le ore, si leggono nella lobby (`GET /api/services`).
+4. **Invio.** Di base il preventivo resta in bozza e l'amministratore riceve una mail. Lo approva (anche dopo averlo cambiato) dalla pagina di amministrazione. Con l'invio automatico acceso, parte subito. Il cliente riceve il preventivo per email, e su WhatsApp se è attivo e ha dato il consenso, e lo vede nel suo ufficio. Una nuova versione sostituisce la vecchia.
+5. **Lavoro.** Con l'acconto pagato ogni responsabile prepara la bozza della sua fase: una pagina web che si vede com'è, o un testo. Le fasi che non dipendono da altre partono insieme.
+6. **Controllo.** Un collega controlla la bozza confrontandola con quello che si era deciso. Se trova problemi, l'autore la corregge: al massimo due giri, poi decide una persona.
+7. **Approvazione.** Di base la bozza la legge prima l'amministratore: la corregge, la manda al cliente o la rimanda indietro. Il cliente la approva o scrive che cosa cambiare, e l'agente prepara una nuova versione. Quando approva, partono le fasi che la aspettavano. Con «Manda le bozze al cliente senza passare da te» il passaggio dell'amministratore non c'è.
+8. **Testi legali.** Quando il cliente ha approvato tutto, Livia legge i lavori dei colleghi, decide quali testi legali servono e li scrive. Li approva sempre una persona.
+
+### Come lavorano gli agenti
+
+- Un agente ha un compito, le istruzioni della casa («Istruzioni per tutti»), le sue istruzioni, i suoi strumenti e le sue skill. Modello, strumenti, skill e limiti si scelgono per ognuno dalla pagina di amministrazione. Le regole del sistema stanno sopra a tutto e non si possono togliere.
+- Una **skill** spiega come si fa bene un lavoro. L'agente vede solo il titolo e quando usarlo; legge il testo quando gli serve. Quelle di base sono in `server/skills/`.
+- Con gli **strumenti** un agente fa una domanda a un collega e aspetta la risposta, scrive in bacheca, prende appunti con la fonte, legge i lavori finiti e il catalogo, fa una domanda al cliente. Ogni strumento lavora solo sull'ufficio del suo compito: un agente non può nominare un altro ufficio.
+- Le domande al cliente passano dall'amministratore, se l'invio diretto è spento. L'agente si ferma e riprende quando arriva la risposta, anche dopo giorni.
+- Tutto quello che un agente legge, dice e fa è salvato prima di andare avanti. Dopo un riavvio il lavoro riparte da lì e nessuno strumento si usa due volte. Il **Registro degli agenti**, nella pagina dell'ufficio, lo mostra.
+- Chi approva lo scrive solo il server. Un testo che dice «approvato» non approva niente.
+- Un agente che ripete la stessa chiamata, che supera i suoi passaggi o che arriva al tetto di spesa viene fermato.
+- Il cliente può scrivere agli agenti (20 messaggi al giorno). Se serve una decisione, il messaggio arriva in «Richieste» e risponde una persona.
 
 Altre regole:
 
 - Gli esperti leggono solo la richiesta: mai l'email né il nome del cliente.
 - Le domande della squadra arrivano al cliente solo quando l'amministratore le manda (può correggerle o toglierle). Con l'invio automatico acceso, arrivano insieme al preventivo. Il cliente risponde una volta sola a ognuna, dalla scheda Progetto. Le risposte entrano in tutti i passi che vengono dopo. Se il preventivo è ancora in bozza, l'amministratore può farlo rifare: la vecchia bozza resta tra le versioni sostituite.
-- Il cliente non legge le obiezioni. Legge solo una frase per ogni decisione, dopo l'invio del preventivo. Se la frase parla di ore o di soldi, il server non la mostra.
+- Il cliente non legge quello che gli agenti si dicono. Vede chi chiede a chi e, se c'è, una frase scritta per lui. Delle decisioni legge solo una frase per ognuna, dopo l'invio del preventivo. Se la frase parla di ore o di soldi, il server non la mostra.
 - Le risposte del modello sono controllate. Una risposta che non si può usare ferma il passo.
 - Se un passo non riesce, la riunione si ferma, l'amministratore riceve una mail e nella pagina di amministrazione c'è «Riprova». La riunione riprende dal passo fermo: quello che è già fatto resta.
 - Dopo un riavvio del server, le riunioni rimaste a metà ripartono da sole.
 - Al massimo N riunioni automatiche al giorno (impostazione «riunioni al giorno», di base 30). Oltre, la riunione aspetta il via dell'amministratore.
-- Ogni ufficio ha un tetto di spesa per i modelli: 0,50 dollari prima dell'acconto, 3 dollari in tutto (impostazioni). Prima di ogni richiesta il server calcola quanto può costare al massimo. Se non ci sta, la squadra si ferma: l'amministratore alza il tetto e preme «Riprova». Riceve una mail all'80% e una al tetto. Il cliente non vede i costi.
-- La pagina di amministrazione si apre su **Oggi**: che cosa aspetta una persona (richieste, preventivi e documenti da approvare, modifiche chieste, risposte del cliente alla squadra, riunioni in attesa, preventivi scaduti, acconti pagati senza lavoro partito, lavori pronti da consegnare), che cosa è fermo e perché, i soldi, il costo dei modelli e che cosa fa ogni agente. Legge solo dati già salvati: non usa i modelli. Le domande che gli agenti non possono risolvere entrano anche in «Richieste», dove si chiudono con «Fatto». Una modifica chiesta dal cliente si chiude con «Fatto» accanto alla domanda. **Metti da parte**, nell'ufficio, toglie da «Oggi» quello che aspetta in quel momento: se succede qualcosa di nuovo, l'ufficio torna. Se l'acconto è arrivato ma il lavoro no (per esempio il cliente ha pagato una versione sostituita), l'ufficio mostra **Avvia il lavoro**.
+- Ogni ufficio ha un tetto di spesa per i modelli: 1,50 dollari prima dell'acconto, 10 dollari in tutto (impostazioni). Prima di ogni richiesta il server calcola quanto può costare al massimo. Se non ci sta, la squadra si ferma: l'amministratore alza il tetto e preme «Riprova». Riceve una mail all'80% e una al tetto. Il cliente non vede i costi.
+- La pagina di amministrazione si apre su **Oggi**: che cosa aspetta una persona (richieste, preventivi, bozze e documenti da leggere, domande degli agenti da mandare, modifiche chieste, risposte del cliente alla squadra, riunioni in attesa, preventivi scaduti, acconti pagati senza lavoro partito, lavori pronti da consegnare), che cosa è fermo e perché, i soldi, il costo dei modelli e che cosa fa ogni agente. Legge solo dati già salvati: non usa i modelli. Le domande che gli agenti non possono risolvere entrano anche in «Richieste», dove si chiudono con «Fatto». Una modifica chiesta dal cliente si chiude con «Fatto» accanto alla domanda. **Metti da parte**, nell'ufficio, toglie da «Oggi» quello che aspetta in quel momento: se succede qualcosa di nuovo, l'ufficio torna. Se l'acconto è arrivato ma il lavoro no (per esempio il cliente ha pagato una versione sostituita), l'ufficio mostra **Avvia il lavoro**.
 - «Ferma tutti», in alto nella pagina di amministrazione, ferma ogni richiesta ai modelli. Nina invita a scrivere a info@inkarma.it e le riunioni aspettano, anche dopo un riavvio. Con «Riaccendi» quello che era in pausa riparte da solo, un ufficio dopo l'altro.
 - Mentre lavorano, i robot si vedono nell'ufficio del cliente. Le pagine aperte si aggiornano da sole.
 - Il cliente fa domande sul preventivo dalla scheda **Progetto**: al massimo 10 per preventivo e 3 al minuto. Giulio risponde ma non cambia il prezzo. Se gli agenti sono fermi o l'ufficio è al tetto di spesa, la domanda resta salvata, l'amministratore la riceve per mail e il cliente legge che gli risponde una persona via email. Se il cliente chiede modifiche, l'amministratore riceve una mail.
-- Quando l'acconto è pagato, il cliente riceve una conferma e l'amministratore riceve i compiti per gli agenti esterni (mai un token). Poi ogni responsabile scrive il documento della sua fase.
-- Ogni documento nasce come **bozza**. Il cliente vede solo quante bozze sono in controllo: mai titoli o testi. Vede però quale robot sta scrivendo e per quale fase, come nella procedura. Se due persone correggono la stessa bozza, la seconda viene avvisata e non cancella il lavoro della prima. Alla fine l'amministratore riceve una mail con il numero dei documenti da approvare. Nella pagina di amministrazione apre la bozza, corregge titolo e testo, la salva o la approva. Dopo l'approvazione il cliente legge il documento nel suo ufficio, e il documento non si può più cambiare.
-- Prima che una persona legga una bozza, **Elena la controlla** (Paolo controlla quelle di Elena). Se trova problemi, l'autore la corregge una volta sola; il testo corretto non viene ricontrollato. L'amministratore vede accanto alla bozza che cosa è stato trovato e se è stato corretto; il cliente non lo vede mai. Un controllo non riuscito non ferma il lavoro: la mail finale dice quali documenti leggere con più attenzione. La squadra non tocca un testo che una persona ha già cambiato o approvato. Se il lavoro riparte dopo una pausa, fa solo i controlli e le correzioni che mancano.
-- Dopo l'inizio del lavoro ogni fase della procedura ha uno stato: da fare, in corso, da approvare (per il cliente: «Una persona controlla»), fatta. Si ricava dai documenti salvati.
-- Le fasi dopo leggono i documenti già scritti, con le correzioni salvate. Il lavoro non aspetta l'approvazione.
+- Quando l'acconto è pagato, il cliente riceve una conferma e l'amministratore riceve il piano con i compiti (mai un token).
+- Il cliente non vede mai una bozza che nessuno gli ha mandato: né il titolo né il testo. Vede però quale robot ci sta lavorando e per quale fase. Le versioni che ha ricevuto restano nel suo ufficio.
+- Una pagina fatta da un agente si apre isolata dal resto: non può eseguire codice né chiamare altri siti.
+- Se in un testo manca un dato («[DA COMPLETARE»), non parte finché una persona non lo scrive o non toglie la frase.
+- Un controllo non riuscito non ferma il lavoro: la mail all'amministratore dice di leggere quella bozza con più attenzione.
+- Un documento o un testo legale approvato non si può più cambiare. Se due persone correggono lo stesso testo, la seconda viene avvisata e non cancella il lavoro della prima.
+- Dopo l'inizio del lavoro ogni fase ha uno stato: da fare, in corso, in controllo (per il cliente: «Una persona controlla»), dal cliente, fatta.
 - Se l'amministratore segna il lavoro come consegnato mentre ci sono bozze, la pagina lo avvisa prima.
 
 ### Pagare
@@ -224,6 +239,7 @@ La squadra è fissa. Sta nel file `server/team.json`.
 | Luca | Sviluppo frontend |
 | Davide | Sviluppo backend |
 | Elena | Test e qualità |
+| Livia | Testi legali |
 
 Ogni membro ha un id (`paolo`, `giulio`, `sara`…), un colore e un aspetto. Per cambiare la squadra, modifica `server/team.json`. La pagina la legge da `/api/team`.
 

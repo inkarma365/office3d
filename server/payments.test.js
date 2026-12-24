@@ -40,7 +40,7 @@ async function start(env) {
   const cfg = config({ PORT: '0', PUBLIC_URL: 'https://office.example.test', OPENROUTER_API_KEY: 'test', ADMIN_TOKEN: 'admin-secret',
     ADMIN_PASSWORD: 'parola-segreta-lunga', ADMIN_EMAIL: 'admin@example.test', ...env });
   const d = openDb(':memory:');
-  const a = createApp({ cfg, db: d, team: loadTeam(), mailer: { configured: true, send: async m => { if (mailDown) throw new Error('posta ferma'); sent.push(m); return { sent: true }; } }, fetchImpl: fakeFetch, log: quiet });
+  const a = createApp({ cfg, db: d, team: loadTeam(), mailer: { configured: true, send: async m => { if (mailDown) throw Object.assign(new Error('posta ferma'), { code: 'ECONNREFUSED' }); sent.push(m); return { sent: true }; } }, fetchImpl: fakeFetch, log: quiet });
   a.settings.set('services', SERVICES);
   await new Promise(r => a.server.listen(0, '127.0.0.1', r));
   return { a, d, base: `http://127.0.0.1:${a.server.address().port}` };
@@ -236,16 +236,18 @@ test('every new route checks its key; /pay allows 6 requests a minute per office
   assert.deepEqual(codes, [409, 409, 409, 409, 409, 409, 429]);
 });
 
-test('back to review and delivered again: the client is not asked for the balance twice; a mail that failed is tried again', async () => {
+test('back to review and delivered again: the client is told once; a mail that did not leave goes later by itself', async () => {
   const s = await quoted();
   await webhook(paidEvent(s, csOf(await pay(s, 'deposit')), 36600)); await settled(app.pipeline, s.id);
   sent = [];
   const stage = st => call('POST', `/api/admin/sessions/${s.id}/stage`, { stage: st }, ADMIN);
-  // The mail server refuses the first one: nothing left, so the next delivery must try again.
+  // The mail server is down: the message waits in the outbox, and a second delivery does not write another one.
   mailDown = true;
   try { await stage('done'); await tick(); } finally { mailDown = false; }
   assert.equal(mailsTo(CLIENT, /consegnato/).length, 0);
   await stage('review'); await stage('done'); await tick();
+  assert.equal(mailsTo(CLIENT, /consegnato/).length, 0, 'it waits for its turn');
+  db.raw.prepare("UPDATE outbox SET next_try = 0 WHERE session_id = ? AND status = 'queued'").run(s.id); await app.outbox.run();
   assert.equal(mailsTo(CLIENT, /consegnato/).length, 1, 'tried again');
   await stage('review'); await stage('done'); await tick();
   assert.equal(mailsTo(CLIENT, /consegnato/).length, 1, 'sent once');

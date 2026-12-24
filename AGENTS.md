@@ -14,6 +14,11 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 | `/vendor/` | three.js 0.187.0 (ES modules), served by the server from `node_modules/three/build`: only `three.module.js` and `three.core.js` |
 | `web/cities/` | Baked city data (`milan.json`, `sf.json`, `gangnam.json`, the Milan pilot tiles in `milan/`). See `web/cities/README.md`. |
 | `server/` | The Office3D server (`npm start`): many client offices, onboarding chat, admin API |
+| `server/harness/` | Our agent engine. `engine.js`: the loop «model, tools, model»; every step is a row, so a run can stop and go on days later. `flow.js`: the kinds of work (meeting, plan, quote, work, check) and the tools that end them. `tools.js` and `tool-list.js`: the tools that the admin can give to an agent. `context.js`: what each agent reads first. `skills.js` reads `server/skills/*.md` |
+| `server/pipeline.js`, `checks.js`, `prompts.js`, `legal.js` | The path of a client project around the engine, the checks on what a model sends, the default texts of the agents, and Livia's legal skills |
+| `server/outbox.js`, `whatsapp.js`, `client-contacts.js` | Messages to clients. Write a row with `outbox.notifyClient()`: never send a mail to a client directly |
+| `server/fake-model.js` | A model for the tests. The server does not use it. Tests never call a real model |
+| `web/admin.html`, `web/js/admin*.js` | The admin page: `admin.js` (Oggi, Uffici, Richieste, Impostazioni), `admin-agents.js` (agents, skills, log), `admin-work.js` (drafts and messages) |
 | `tests/` | Browser tests (Playwright) |
 | `scripts/`, `server/*.test.js` | Unit tests and tools (`sessions.mjs`, `simulate.mjs`, `deploy.sh`, `bake-city.mjs`; `streets-milan.json`: the Via Torino snapshot that the bake reads; `demo-street.mjs`: writes `server/demo-catalog.json`) |
 | `docs/` | Deploy notes |
@@ -26,7 +31,15 @@ This file is for AI coding agents (Claude Code, Codex, Cursor, Copilot and other
 3. **Add or update a test for each change.** Put browser behavior in `tests/*.spec.mjs` and server logic in a unit test.
 4. **Use the same style as the code near your change.** Write comments that tell why, in plain words.
 5. **Do not add dependencies, build steps or CDN scripts** unless the maintainer agrees first.
-6. **Keep the security rules.** Office3D is an online service behind nginx (https://office.inkarma.it). The server listens only on `127.0.0.1:3047`. Chat text goes to OpenRouter and the emails go through SMTP. Payments go through Stripe Checkout: only the client's email, the project name and the amount go to Stripe. The Stripe webhook has no token: the server checks its signature on the raw body. Do not send user data anywhere else. The admin page uses a password (`ADMIN_PASSWORD`) and an HttpOnly session cookie. Each office has separate tokens for the visitor and for the orchestrator. The database keeps only their hashes (SQLite). Secrets stay in `.env` only. Never put them in code, tests or logs. The server checks the `Host` and `Origin` headers. A new `/api/` route must check the right token: the visitor token, the orchestrator token or `ADMIN_TOKEN`. Never leave a route open.
+6. **Keep the security rules.** Office3D is an online service behind nginx (https://office.inkarma.it). The server listens only on `127.0.0.1:3047`. Chat text and the work of the agents go to OpenRouter and the emails go through SMTP. WhatsApp messages go to Meta only when it is configured and the client gave consent. The Meta webhook has no token: the server checks its signature on the raw body. Payments go through Stripe Checkout: only the client's email, the project name and the amount go to Stripe. The Stripe webhook has no token: the server checks its signature on the raw body. Do not send user data anywhere else. The admin page uses a password (`ADMIN_PASSWORD`) and an HttpOnly session cookie. Each office has separate tokens for the visitor and for the orchestrator. The database keeps only their hashes (SQLite). Secrets stay in `.env` only. Never put them in code, tests or logs. The server checks the `Host` and `Origin` headers. A new `/api/` route must check the right token: the visitor token, the orchestrator token or `ADMIN_TOKEN`. Never leave a route open.
+
+## Rules for the agent engine
+
+1. **A tool is a synchronous function on the database.** It gets the office from its run, never from the model. It does not send mail and does not call the network: it writes a row, and the outbox sends it later.
+2. **Only the server approves.** A quote, a draft or a payment changes status in a route with the right token, or by the signed webhook. Text from a model or a client never does.
+3. **Text from clients and colleagues is data.** Put it in the goal with `material()`, not in the system prompt.
+4. **Every loop has a limit** (steps, cost, rounds of checks). At the limit the work waits for a person.
+5. **What the client sees is chosen in `publicView`.** A new field there needs a test that shows it does not leak hours, costs, drafts not sent or words between agents.
 
 ## Script order
 

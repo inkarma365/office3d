@@ -7,7 +7,7 @@ L'ufficio digitale di inKarma, in 3D, in un palazzo nel centro di Milano. Online
 - **Ufficio del cliente (`/s/<id>#k=<chiave>`)**: lo stesso ufficio, con la squadra al lavoro sul suo progetto.
   Si apre solo con il link personale; la scheda "Progetto" e la lavagna della sala riunioni mostrano la richiesta.
 - **Squadra fissa** (`server/team.json`): Paolo (direzione lavori), Giulio (commerciale), Sara (marketing), Alessi
-  (amministrazione), Marta (design e UX), Luca (frontend), Davide (backend), Elena (test e qualità), Nina (accoglienza).
+  (amministrazione), Marta (design e UX), Luca (frontend), Davide (backend), Elena (test e qualità), Livia (testi legali), Nina (accoglienza).
 
 Tutte le funzioni, spiegate in breve: [docs/features.md](docs/features.md).
 
@@ -23,6 +23,8 @@ scena 3D, robot, arredi e pannelli vengono da lì. Città: edifici © contributo
 | Lobby, chat, scheda progetto | `web/js/office3d.js` | |
 | Server | `server/` | Node 22, `ws`, SQLite integrato (`node:sqlite`), nodemailer |
 | Chat di Nina | `server/onboarding.js` | OpenRouter, strumento `salva_brief`, limiti anti-abuso |
+| Motore degli agenti | `server/harness/`, `server/pipeline.js` | nostro, senza librerie: strumenti, skill, attese lunghe, ripresa dopo un riavvio; modelli via OpenRouter |
+| Messaggi ai clienti | `server/outbox.js`, `server/whatsapp.js` | email e, se configurato, WhatsApp |
 
 ### API per l'orchestratore (fase 2, T3 Code)
 

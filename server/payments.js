@@ -7,7 +7,7 @@
 // changed quote or a new day opens a new session. Older pending rows stay: a session can still be paid until it
 // expires, and the webhook finds its row by the session id. The database pays each kind once (payments_paid_once).
 import { PipelineError, STAGES } from './pipeline.js';
-import { balanceDueMail, balanceMail, adminMail, euro } from './mailer.js';
+import { adminMail, euro } from './mailer.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 const PAID_EVENTS = new Set(['checkout.session.completed', 'checkout.session.async_payment_succeeded']);
@@ -16,7 +16,7 @@ const NAME = { deposit: 'acconto', balance: 'saldo' };
 
 const refuse = (status, msg) => { throw new PipelineError(status, msg); };
 
-export function createPayments({ db, stripe, pipeline, mailer, cfg, log = console, now = () => Date.now() }) {
+export function createPayments({ db, stripe, pipeline, outbox, mailer, cfg, log = console, now = () => Date.now() }) {
   const raw = db.raw, adminUrl = `${cfg.publicUrl}/admin`;
   const q = {
     live: raw.prepare("SELECT * FROM quotes WHERE session_id = ? AND status IN ('sent', 'accepted')"),
@@ -27,8 +27,7 @@ export function createPayments({ db, stripe, pipeline, mailer, cfg, log = consol
                           VALUES (?, ?, ?, ?, 'stripe', 'pending', ?, ?) ON CONFLICT(stripe_session_id) DO NOTHING`),
     markPaid: raw.prepare("UPDATE payments SET status = 'paid', paid_at = ?, stripe_event_id = ? WHERE id = ? AND status = 'pending'"),
     manual: raw.prepare("INSERT INTO payments (session_id, quote_id, kind, amount_cents, method, status, created_at, paid_at) VALUES (?, ?, ?, ?, 'manual', 'paid', ?, ?)"),
-    claimMail: raw.prepare('INSERT INTO mails_once (session_id, kind, created_at) VALUES (?, ?, ?) ON CONFLICT(session_id, kind) DO NOTHING'),
-    releaseMail: raw.prepare('DELETE FROM mails_once WHERE session_id = ? AND kind = ?'),
+    oldMail: raw.prepare("SELECT 1 FROM mails_once WHERE session_id = ? AND kind = 'balance_due'"),   // written before the outbox
     accept: raw.prepare("UPDATE quotes SET status = 'accepted' WHERE id = ? AND status = 'sent'"),
   };
   const tx = fn => {
@@ -99,7 +98,8 @@ export function createPayments({ db, stripe, pipeline, mailer, cfg, log = consol
 
   /**
    * What follows a recorded payment. Deposit: stage paid, then the work starts (pipeline.depositPaid, not awaited:
-   * it runs in the background and never rejects). Balance: stage settled and two mails. The pages reload either way.
+   * it runs in the background and never rejects). Balance: stage settled, a thank you to the client and
+   * a mail to the admin. The pages reload either way.
    */
   function after(id, kind, amount) {
     const row = db.getSession(id);
@@ -113,7 +113,7 @@ export function createPayments({ db, stripe, pipeline, mailer, cfg, log = consol
       return;
     }
     forward(id, 'settled'); pipeline.changed(id);
-    send(balanceMail({ to: row.email, name: row.client_name, project: row.project, amountCents: amount }), 'conferma del saldo');
+    outbox.notifyClient(id, 'payment_received', { key: 'balance', payment: 'balance', amountCents: amount });
     notice(`saldo ricevuto per «${row.project}»`, [`Il cliente ha pagato il saldo di ${euro(amount)} per «${row.project}» (ufficio ${id}).`, 'Il progetto è chiuso.']);
   }
 
@@ -186,18 +186,17 @@ export function createPayments({ db, stripe, pipeline, mailer, cfg, log = consol
   }
 
   /**
-   * The admin moved the stage by hand (POST .../stage). On the way into `done`, the client gets one mail: the work is
+   * The admin moved the stage by hand (POST .../stage). On the way into `done`, the client is told once: the work is
    * delivered and the balance can be paid from the office (or we write to them when Stripe is not set up). Going back
-   * to `review` and again to `done` does not send it twice; a mail that did not leave is tried again the next time.
+   * to `review` and again to `done` does not say it twice; the outbox tries again a message that did not leave.
    */
-  async function stageChanged(id, from, to) {
+  function stageChanged(id, from, to) {
     if (to !== 'done' || from === 'done') return false;
     const row = db.getSession(id), quote = q.live.get(id);
     if (!row || quote?.status !== 'accepted' || !q.paid.get(id, 'deposit') || q.paid.get(id, 'balance')) return false;
-    if (!q.claimMail.run(id, 'balance_due', now()).changes) return false;
-    const sent = await send(balanceDueMail({ to: row.email, name: row.client_name, project: row.project, amountCents: quote.total_cents - quote.deposit_cents, online: online() }), 'invito al saldo');
-    if (!sent) q.releaseMail.run(id, 'balance_due');
-    return sent;
+    if (q.oldMail.get(id)) return false;
+    outbox.notifyClient(id, 'work_done', { key: 'balance', amountCents: quote.total_cents - quote.deposit_cents, online: online() });
+    return true;
   }
 
   return { pay, webhook, markManual, stageChanged, online };

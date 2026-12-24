@@ -96,7 +96,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   // Deposit and balance: Stripe Checkout, its signed webhook, and the admin's "received by hand" (server/payments.js).
   // fetchImpl is shared with OpenRouter, so a test's fake fetch can answer both by URL.
   const stripe = createStripe({ secretKey: cfg.stripe?.secretKey, webhookSecret: cfg.stripe?.webhookSecret, fetchImpl, now });
-  const payments = createPayments({ db, stripe, pipeline, mailer, cfg, log, now });
+  const payments = createPayments({ db, stripe, pipeline, outbox, mailer, cfg, log, now });
   const whatsappInbox = createWhatsappInbox({ db, whatsapp, outbox, contacts: clientContacts, log, now, onIncoming: onIncoming || (({ office, text, payload }) => { if (!pipeline.fromWhatsApp(office, payload)) contacts.addWhatsApp(office, text); }) });
   const catalog = createCatalog(db.raw, { periodDays: cfg.karma.periodDays });
   const karma = createKarma(db.raw, { welcome: cfg.karma.welcome, periodMs: cfg.karma.periodDays * DAY, maxLeases: cfg.karma.maxLeases, now, log });
@@ -802,8 +802,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       if (typeof body.stage !== 'string' || !/^[a-z_-]{2,24}$/.test(body.stage)) return json(res, 400, { error: 'stage non valido' });
       db.setStage(row.id, body.stage); const t = tenants.open.get(row.id);
       if (t) { t.row = db.getSession(row.id); tenants.broadcast(t, { type: 'office', office: { id: t.id, brief: publicBrief(t.row) } }); }
-      // Into `done`: the client gets the mail for the balance. In the background, so a slow mail server never holds the admin.
-      payments.stageChanged(row.id, row.stage, body.stage).catch(err => log.error('[mail] invito al saldo non riuscito:', err.message));
+      payments.stageChanged(row.id, row.stage, body.stage);         // into `done`: the client is told, and asked for the balance
       return json(res, 200, { ok: true });
     }
     if (p.startsWith('/api/')) return deny(req, res, 404);
