@@ -13,7 +13,7 @@ export function createToday(raw, { settings, usage, budget, pipeline, tenants, t
   const q = {
     contacts: raw.prepare(`SELECT c.id, c.created_at AS at, COALESCE(c.name, s.client_name) AS name, c.message, c.session_id IS NOT NULL AND c.ip_hash = '' AS question, ${OFFICE}
       FROM contact_requests c LEFT JOIN sessions s ON s.id = c.session_id WHERE c.done_at IS NULL ORDER BY c.created_at LIMIT ${ROWS}`),
-    quotes: raw.prepare(`SELECT x.created_at AS at, x.total_cents, ${OFFICE} FROM quotes x JOIN sessions s ON s.id = x.session_id
+    quotes: raw.prepare(`SELECT x.created_at AS at, x.total_cents, (SELECT COUNT(*) FROM client_questions c WHERE c.session_id = s.id AND c.sent_at IS NULL) AS n, ${OFFICE} FROM quotes x JOIN sessions s ON s.id = x.session_id
       WHERE x.status = 'draft' AND ${OPEN} AND x.version = (SELECT MAX(version) FROM quotes WHERE session_id = x.session_id) AND ${later('x.created_at')} ORDER BY x.created_at LIMIT ${ROWS}`),
     // The client can no longer pay it online: a new version, or the office goes aside.
     expired: raw.prepare(`SELECT x.valid_until AS at, ${OFFICE} FROM quotes x JOIN sessions s ON s.id = x.session_id
@@ -29,6 +29,13 @@ export function createToday(raw, { settings, usage, budget, pipeline, tenants, t
     // A change asked on the quote the client still has in hand; «Fatto», a new version or the deposit closes it.
     changes: raw.prepare(`SELECT MIN(a.created_at) AS at, COUNT(*) AS n, ${OFFICE} FROM quote_questions a JOIN quotes x ON x.id = a.quote_id JOIN sessions s ON s.id = a.session_id
       WHERE a.wants_change = 1 AND a.handled_at IS NULL AND ${later('a.created_at')} AND x.status = 'sent' AND s.stage = 'quote' GROUP BY s.id ORDER BY at LIMIT ${ROWS}`),
+    // The client answered the team after the quote was written (a draft) or sent: does it still hold? A new version, the
+    // approval or the deposit closes it.
+    answers: raw.prepare(`SELECT MIN(c.answered_at) AS at, COUNT(*) AS n, ${OFFICE} FROM client_questions c JOIN sessions s ON s.id = c.session_id
+        JOIN quotes x ON x.session_id = s.id AND x.version = (SELECT MAX(version) FROM quotes WHERE session_id = s.id) LEFT JOIN meetings m ON m.session_id = s.id
+      WHERE s.stage IN ('quote_draft', 'quote') AND ${later('c.answered_at')}
+        AND ((x.status = 'draft' AND c.answered_at >= COALESCE(json_extract(m.procedure, '$.letto'), x.created_at)) OR (x.status = 'sent' AND c.answered_at > x.sent_at))
+      GROUP BY s.id ORDER BY at LIMIT ${ROWS}`),
     waiting: raw.prepare(`SELECT m.created_at AS at, ${OFFICE} FROM meetings m JOIN sessions s ON s.id = m.session_id WHERE m.status = 'waiting' AND ${OPEN} AND ${later('m.created_at')} ORDER BY m.created_at LIMIT ${ROWS}`),
     stopped: raw.prepare(`SELECT m.updated_at AS at, CASE WHEN m.status = 'error' THEN 'meeting' ELSE 'work' END AS kind,
         CASE WHEN m.status = 'error' THEN m.error ELSE m.work_error END AS reason, ${OFFICE}
@@ -69,7 +76,8 @@ export function createToday(raw, { settings, usage, budget, pipeline, tenants, t
       const waiting = [
         ...items('contact', q.contacts.all(), r => ({ name: r.name, text: r.message.slice(0, 200), question: !!r.question })),
         ...items('change', q.changes.all(), r => ({ n: r.n })),
-        ...items('quote', q.quotes.all(), r => ({ total_cents: r.total_cents })),
+        ...items('quote', q.quotes.all(), r => ({ total_cents: r.total_cents, questions: r.n })),
+        ...items('answers', q.answers.all(), r => ({ n: r.n })),
         ...items('documents', q.documents.all(), r => ({ n: r.n })),
         ...items('meeting', q.waiting.all()),
         ...items('expired', q.expired.all(t)),

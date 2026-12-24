@@ -8,20 +8,21 @@ import { config } from './config.js';
 import { createSettings } from './settings.js';
 import { createLlm } from './llm.js';
 import { createUsage } from './usage.js';
-import { createPipeline, checkQuote, PipelineError } from './pipeline.js';
+import { createPipeline, checkContribution, checkDecisions, checkQuote, PipelineError } from './pipeline.js';
 
 const quiet = { log() {}, error() {}, warn() {} };
 // The default answer of each step, and the words that tell the steps apart in the default templates.
 const ANSWERS = {
   convocazione: () => ({ esperti: ['marta', 'luca', 'paolo', 'giulio'], ordine_del_giorno: ['Pagine del sito', 'Tempi'] }),
   riunione: () => ({ attivita: [{ titolo: 'Analisi', ore: 4 }], rischi: ['Contenuti in ritardo'], domande: [] }),
+  decisioni: () => ({ decisioni: [{ n: 1, esito: 'accolta', decisione: 'Una pagina sola per i dolci', motivo: 'Meno costi', per_cliente: 'Un catalogo in una pagina sola: più facile da aggiornare.' }], domande_cliente: ['Hai già le foto?', 'Vuoi vendere online?'] }),
   procedura: () => ({ fasi: [{ titolo: 'Design', responsabile: 'marta', attivita: 'Bozze', consegna: 'Mockup', ore: 10 },
     { titolo: 'Sviluppo', responsabile: 'luca', attivita: 'Pagine', consegna: 'Sito online', ore: 20 }], tempi: '4 settimane' }),
   preventivo: () => ({ voci: [{ descrizione: 'Design', ore: 10, importo_cents: 60000 }, { descrizione: 'Sviluppo', ore: 20, importo_cents: 120001 }], tempi: '4 settimane', note: 'Hosting escluso' }),
   risposta: () => ({ risposta: 'Sì, è incluso.', chiede_modifiche: false }),
   lavoro: () => ({ titolo: 'Documento', testo: 'Testo del documento' }),
 };
-const STEP_OF = [['convocare la riunione', 'convocazione'], ['Sei in riunione', 'riunione'], ['Scrivi la procedura', 'procedura'],
+const STEP_OF = [['convocare la riunione', 'convocazione'], ['Sei in riunione', 'riunione'], ['tocca a te decidere', 'decisioni'], ['Scrivi la procedura', 'procedura'],
   ['Scrivi il preventivo', 'preventivo'], ['domanda sul preventivo', 'risposta'], ['il lavoro è partito', 'lavoro']];
 const BRIEF = { nome: 'Mario Rossi', azienda: 'Pasticceria Rossi', email: 'mario@example.com', progetto: 'Sito Rossi', servizi: ['sito web'],
   descrizione: 'Un sito per i dolci', obiettivi: 'Più clienti', tempi: '2 mesi', budget: '5000 €' };
@@ -246,7 +247,7 @@ test('the client view: no draft, no email, no errors, no hours; the quote and wh
   assert.equal(f.meeting.status, 'pending'); assert.ok(!JSON.stringify(f).includes('OpenRouter'));
   const { pipeline, s } = await drafted(o);
   let p = pipeline.publicView(s.id);
-  assert.deepEqual(Object.keys(p), ['stage', 'meeting', 'quote', 'questions', 'questionsLeft', 'documents', 'documentsWaiting', 'payments', 'canPay']);
+  assert.deepEqual(Object.keys(p), ['stage', 'meeting', 'quote', 'decisions', 'teamQuestions', 'canAnswer', 'questions', 'questionsLeft', 'documents', 'documentsWaiting', 'payments', 'canPay']);
   assert.equal(p.quote, null, 'the draft is not shown');
   assert.equal(p.meeting.status, 'done');
   assert.deepEqual(p.meeting.procedure.fasi[0], { titolo: 'Design', responsabile: { id: 'marta', name: 'Marta' }, attivita: 'Bozze', consegna: 'Mockup' });
@@ -500,4 +501,135 @@ test('a document approved while its author writes another one does not stop the 
   const mails = p.sent.length;
   p.pipeline.resume(); await p.pipeline.running(p.s.id);
   assert.equal(p.sent.length, mails);
+});
+
+// ---- The meeting that discusses and decides ----
+
+const OBJECTION = { a: 'marta', punto: 'Dieci pagine sono troppe', motivo: 'Il cliente ha venti dolci', proposta: 'Una pagina sola' };
+/** Luca objects to Marta; Marta has a question for the client; Paolo decides. */
+const debated = o => { o.script.riunione = [{ ...ANSWERS.riunione(), domande: ['Ci sono le foto?'] }, { ...ANSWERS.riunione(), obiezioni: [OBJECTION] }]; return drafted(o); };
+const open = (pipeline, id) => pipeline.view(id).teamQuestions.map(x => ({ id: x.id, text: x.question }));
+
+test('an objection is decided by Paolo once, and the decision binds the procedure', async () => {
+  const o = setup(), { pipeline, calls, sent, s, tenants } = await debated(o);
+  assert.deepEqual(calls.slice(-3).map(c => `${c.agent}:${c.step}`), ['paolo:decisioni', 'paolo:procedura', 'giulio:preventivo']);
+  assert.match(calls[3].user, /- Obiezione a Marta: Dieci pagine sono troppe — Perché: Il cliente ha venti dolci — Propone: Una pagina sola/, 'who speaks later reads it');
+  const asked = calls.find(c => c.step === 'decisioni').user;
+  assert.match(asked, /1\. Luca a Marta: Dieci pagine sono troppe/); assert.match(asked, /- Ci sono le foto\? \(Marta\)/);
+  assert.match(calls.at(-2).user, /Decisioni di Paolo sulle obiezioni, da rispettare:\n1\. Luca a Marta, «Dieci pagine sono troppe»: accolta\. Una pagina sola per i dolci \(Meno costi\)/);
+  const m = pipeline.view(s.id).meeting;
+  assert.deepEqual(m.objections, [{ n: 1, da: { id: 'luca', name: 'Luca' }, a: { id: 'marta', name: 'Marta' }, punto: OBJECTION.punto, motivo: OBJECTION.motivo, proposta: OBJECTION.proposta,
+    decisione: { esito: 'accolta', testo: 'Una pagina sola per i dolci', motivo: 'Meno costi', per_cliente: 'Un catalogo in una pagina sola: più facile da aggiornare.' } }]);
+  // The robots pass a note about it; the client can read those notes, so they do not say what it is about.
+  const notes = tenants.get(s.id).store.recent.filter(e => e.type === 'CoordinationMail');
+  assert.ok(notes.some(e => e.sessionId === 'luca' && e.toSession === 'marta') && notes.some(e => e.sessionId === 'paolo' && e.toSession === 'luca'));
+  assert.doesNotMatch(JSON.stringify(tenants.get(s.id).store.recent), /Dieci pagine|Meno costi/);
+  assert.match(toAdmin(sent)[0].text, /La squadra vorrebbe chiedere al cliente:\n- Hai già le foto\?/);
+  assert.equal(toClient(sent).length, 0);
+});
+
+test('nobody objects and nobody asks: Paolo has nothing to decide and no answer is paid for', async () => {
+  const { pipeline, calls, s } = await drafted();
+  assert.ok(!calls.some(c => c.step === 'decisioni'));
+  const v = pipeline.view(s.id);
+  assert.deepEqual([v.meeting.objections, v.teamQuestions, v.answersNew], [[], [], false]);
+});
+
+test('objections: only to a colleague who already spoke, at most two, with a point', () => {
+  const one = checkContribution({ ...ANSWERS.riunione(), obiezioni: [{ a: 'luca', punto: 'a sé' }, { a: ' Marta ', punto: 'x'.repeat(500) }, { a: 'marta' }, 'testo', { a: 'sara', punto: 'uno' }, { a: 'sara', punto: 'due' }] }, ['marta', 'sara']);
+  assert.deepEqual(one.obiezioni.map(x => [x.a, x.punto.length]), [['marta', 300], ['sara', 3]]);
+  assert.deepEqual(checkContribution({ ...ANSWERS.riunione(), obiezioni: 'no' }, ['marta']).obiezioni, []);
+  assert.deepEqual(checkContribution({ ...ANSWERS.riunione(), obiezioni: [{ a: 'marta', punto: 'prima di tutti' }] }).obiezioni, []);
+});
+
+test('decisions: unknown and double numbers are dropped, at most three questions, and no hours or money in the words for the client', () => {
+  const d = (n, per_cliente, esito = 'accolta') => ({ n, esito, decisione: `D${n}`, motivo: '', per_cliente });
+  const x = checkDecisions({ decisioni: [d(2, 'Più semplice da usare', 'boh'), d(1, 'Risparmi 6 ore'), d(1, 'doppia'), d(9, 'non esiste'), { n: 3 }], domande_cliente: ['A?', 'A?', 'B?', 'C?', 'D?'] }, 3);
+  assert.deepEqual(x.decisioni.map(y => [y.n, y.esito, y.per_cliente]), [[1, 'accolta', ''], [2, 'mediata', 'Più semplice da usare']]);
+  assert.deepEqual(x.domande, ['A?', 'B?']);
+  for (const text of ['Costa meno', 'Il prezzo scende', '100 € in meno', '100 euro in meno', 'Resti nel budget', 'Bastano 8h', 'Il preventivo cala']) assert.equal(checkDecisions({ decisioni: [d(1, text)] }, 1).decisioni[0].per_cliente, '', text);
+  for (const text of ['Lo sviluppo parte ora dalla home', 'Allora il sito è più veloce', 'Lavora anche dal telefono', 'Un catalogo costruito su misura']) assert.equal(checkDecisions({ decisioni: [d(1, text)] }, 1).decisioni[0].per_cliente, text);
+  assert.throws(() => checkDecisions({ decisioni: [] }, 1), PipelineError);
+  assert.deepEqual(checkDecisions({}, 0), { decisioni: [], domande: [] });
+});
+
+test('an objection without a decision is shown to the admin, in the office and by mail', async () => {
+  const o = setup();
+  o.script.riunione = [ANSWERS.riunione(), { ...ANSWERS.riunione(), obiezioni: [OBJECTION, { ...OBJECTION, punto: 'Troppi colori' }] }];
+  const { pipeline, sent, s } = await drafted(o), m = pipeline.view(s.id).meeting;
+  assert.deepEqual([m.decided, m.objections.map(x => !!x.decisione)], [true, [true, false]]);
+  assert.match(toAdmin(sent)[0].text, /Paolo non ha deciso su un’obiezione/);
+});
+
+test('when Paolo cannot decide the meeting stops there; retry asks him again and nobody else', async () => {
+  const o = setup(); o.script.decisioni = [{ decisioni: [] }];
+  const { pipeline, calls, s } = await debated(o);
+  assert.match(pipeline.view(s.id).meeting.error, /^Paolo non è riuscito a decidere dopo la riunione/);
+  assert.deepEqual(pipeline.view(s.id).teamQuestions, []);
+  let before = calls.length; o.script.procedura = [400];
+  await pipeline.retry(s.id);
+  assert.deepEqual(calls.slice(before).map(c => c.step), ['decisioni', 'procedura']);
+  before = calls.length;
+  await pipeline.retry(s.id);
+  assert.deepEqual(calls.slice(before).map(c => c.step), ['procedura', 'preventivo'], 'the decision is saved: it is not paid twice');
+  assert.equal(pipeline.view(s.id).teamQuestions.length, 2);
+});
+
+test('the client sees decisions only with a quote, questions only when a person sent them, and nothing of the discussion', async () => {
+  const o = setup(), { pipeline, sent, s } = await debated(o);
+  let p = pipeline.publicView(s.id);
+  assert.deepEqual([p.decisions, p.teamQuestions], [[], []]);
+  await rejects(pipeline.answerTeam(s.id, [{ id: open(pipeline, s.id)[0].id, text: 'Sì' }]), 404);
+  const [first] = open(pipeline, s.id);
+  await rejects(pipeline.sendTeamQuestions(s.id, []), 400);
+  await rejects(pipeline.sendTeamQuestions(s.id, [{ id: 999, text: 'Ciao?' }]), 409);
+  await rejects(pipeline.sendTeamQuestions(s.id, [{ id: first.id, text: 'x'.repeat(301) }]), 400);
+  await pipeline.sendTeamQuestions(s.id, [{ id: first.id, text: 'Hai già le foto dei dolci?' }]);
+  p = pipeline.publicView(s.id);
+  assert.deepEqual(p.teamQuestions, [{ id: first.id, question: 'Hai già le foto dei dolci?', answer: null }]);
+  assert.equal(pipeline.view(s.id).teamQuestions.length, 1, 'the one taken out is gone');
+  assert.deepEqual(p.decisions, [], 'still no quote');
+  const [mail] = toClient(sent);
+  assert.match(mail.subject, /Una domanda per "Sito Rossi"/); assert.match(mail.text, /- Hai già le foto dei dolci\?/);
+  await pipeline.approveQuote(s.id);
+  p = pipeline.publicView(s.id);
+  assert.deepEqual(p.decisions, ['Un catalogo in una pagina sola: più facile da aggiornare.']);
+  assert.doesNotMatch(JSON.stringify(p), /Dieci pagine|Meno costi|accolta|Contenuti in ritardo|"ore"/);
+});
+
+test('answers are given once, reach the admin, and the draft quote is written again with them', async () => {
+  const o = setup(), { pipeline, calls, sent, s } = await debated(o), qs = open(pipeline, s.id);
+  await rejects(async () => pipeline.redoQuote(s.id), 409, /risposte nuove/);
+  await pipeline.sendTeamQuestions(s.id, qs);
+  await rejects(pipeline.answerTeam(s.id, []), 400);
+  await rejects(pipeline.answerTeam(s.id, [{ id: qs[0].id, text: '  ' }]), 400);
+  await rejects(pipeline.answerTeam(s.id, [{ id: qs[0].id, text: 'x'.repeat(1001) }]), 400);
+  const p = await pipeline.answerTeam(s.id, [{ id: qs[0].id, text: 'Sì, trenta foto' }]);
+  assert.deepEqual(p.teamQuestions.map(x => x.answer), ['Sì, trenta foto', null]);
+  await rejects(pipeline.answerTeam(s.id, [{ id: qs[0].id, text: 'No' }]), 409);
+  assert.match(toAdmin(sent).at(-1).text, /Hai già le foto\?\nRisposta: Sì, trenta foto[^]*Rifai il preventivo/);
+  assert.equal(pipeline.view(s.id).answersNew, true);
+  const before = calls.length; o.script.preventivo = [400];
+  await pipeline.redoQuote(s.id);
+  assert.deepEqual(calls.slice(before).map(c => c.step), ['procedura', 'preventivo']);
+  for (const c of calls.slice(before)) assert.match(c.user, /Risposte del cliente alle domande della squadra:\n- Hai già le foto\?\n  Risposta: Sì, trenta foto/);
+  // It stopped half way: the old draft cannot be sent any more, and «Riprova» writes the new one.
+  await rejects(pipeline.approveQuote(s.id), 409); await rejects(pipeline.reviseQuote(s.id, {}), 409, /rifacendo/);
+  await pipeline.retry(s.id);
+  const v = pipeline.view(s.id);
+  assert.deepEqual(v.quotes.map(x => [x.version, x.status]), [[2, 'draft'], [1, 'superseded']]);
+  assert.equal(v.meeting.status, 'done');
+  await pipeline.approveQuote(s.id);
+  assert.equal(pipeline.publicView(s.id).quote.version, 2);
+  await rejects(async () => pipeline.redoQuote(s.id), 409, /in bozza/);
+  // Later answers are read by the experts who write the documents.
+  await pipeline.answerTeam(s.id, [{ id: qs[1].id, text: 'Solo ritiro in negozio' }]);
+  await pipeline.depositPaid(s.id);
+  assert.match(calls.at(-1).user, /Risposta: Solo ritiro in negozio/);
+});
+
+test('with automatic sending on, the questions reach the client together with the quote', async () => {
+  const o = setup({ values: { price_list: 'Ora: 60 €', quote_auto_send: true } }), { pipeline, sent, s } = await debated(o);
+  assert.equal(pipeline.publicView(s.id).teamQuestions.length, 2);
+  assert.equal(toClient(sent).length, 1);
 });

@@ -103,10 +103,10 @@
   }
   const btn = (label, onclick, cls = '', extra = {}) => el('button', { type: 'button', class: 'btn ' + cls, onclick, text: label, ...extra });
 
-  const state = { tab: 'today', office: null, view: null, quoteDirty: false, docDirty: false, agentsLoaded: false, settingsLoaded: false, secret: null };
+  const state = { tab: 'today', office: null, view: null, quoteDirty: false, docDirty: false, teamDirty: false, agentsLoaded: false, settingsLoaded: false, secret: null };
   const dirtyAgents = new Set();
   window.addEventListener('beforeunload', e => {
-    if (dirtyAgents.size || state.quoteDirty || state.docDirty || state.settingsDirty) { e.preventDefault(); e.returnValue = ''; }
+    if (dirtyAgents.size || state.quoteDirty || state.docDirty || state.teamDirty || state.settingsDirty) { e.preventDefault(); e.returnValue = ''; }
   });
 
   // ---------- login ----------
@@ -131,11 +131,11 @@
     } catch (ex) { err.textContent = ex.message; }
   });
   $('a-logout').addEventListener('click', async () => {
-    if (dirtyAgents.size || state.quoteDirty || state.docDirty || state.settingsDirty) {
+    if (dirtyAgents.size || state.quoteDirty || state.docDirty || state.teamDirty || state.settingsDirty) {
       if (!await ask('Uscire senza salvare?', 'Ci sono modifiche non salvate. Se esci, si perdono.', 'Esci')) return;
     }
     try { await api('POST', '/logout', {}); } catch { /* leaving anyway */ }
-    dirtyAgents.clear(); state.quoteDirty = false; state.docDirty = false; state.settingsDirty = false;
+    dirtyAgents.clear(); state.quoteDirty = false; state.docDirty = false; state.teamDirty = false; state.settingsDirty = false;
     state.agentsLoaded = false; state.settingsLoaded = false;
     showLogin();
   });
@@ -210,7 +210,8 @@
   const TODO = {
     contact: x => [x.question ? `${x.name || 'Un cliente'} aspetta una risposta sul preventivo` : `${x.name || 'Una persona'} vuole parlare con una persona`, x.text],
     change: () => ['Il cliente chiede una modifica al preventivo', 'Leggi le sue domande. Manda una nuova versione oppure, se non serve, premi «Fatto» accanto alla domanda.'],
-    quote: x => [`Preventivo da approvare: ${money(x.total_cents)}`, 'Il cliente non lo vede finché non lo approvi.'],
+    quote: x => [`Preventivo da approvare: ${money(x.total_cents)}`, 'Il cliente non lo vede finché non lo approvi.' + (x.questions ? ` Prima puoi mandargli ${many(x.questions, 'una domanda', 'domande')} della squadra.` : '')],
+    answers: x => [many(x.n, 'Il cliente ha risposto a una domanda della squadra', 'risposte del cliente alla squadra'), 'Guarda se cambiano il preventivo.'],
     documents: x => [many(x.n, 'Un documento da approvare', 'documenti da approvare'), 'Il cliente non li vede finché non li approvi.'],
     meeting: () => ['La riunione aspetta il tuo via', 'Quel giorno le riunioni automatiche avevano raggiunto il limite. Apri l’ufficio e premi «Riprova».'],
     expired: () => ['Preventivo scaduto senza risposta', 'Il cliente non può più pagarlo online. Mandagli una nuova versione, oppure metti da parte l’ufficio.'],
@@ -299,12 +300,12 @@
   }
 
   async function openOffice(id) {
-    if (state.quoteDirty || state.docDirty) {
+    if (state.quoteDirty || state.docDirty || state.teamDirty) {
       if (id === state.office) { $('a-offices').classList.add('open'); return; }   // back to the same office: what was typed is still there
-      const what = !state.docDirty ? 'il preventivo' : !state.quoteDirty ? 'un documento' : 'il preventivo e un documento';
+      const what = [state.quoteDirty && 'il preventivo', state.docDirty && 'un documento', state.teamDirty && 'le domande per il cliente'].filter(Boolean).join(' e ');
       if (!await ask('Cambiare ufficio?', `Hai modificato ${what} senza salvare. Se cambi ufficio, le modifiche si perdono.`, 'Cambia')) return;
     }
-    state.quoteDirty = false; state.docDirty = false; state.secret = null;
+    state.quoteDirty = false; state.docDirty = false; state.teamDirty = false; state.secret = null;
     state.office = id;
     for (const b of document.querySelectorAll('.a-item')) b.setAttribute('aria-current', String(b.dataset.id === id));
     $('a-offices').classList.add('open');
@@ -332,11 +333,12 @@
     const box = $('a-detail');
     const keepQuote = quiet && state.quoteDirty && box.querySelector('#a-quote');
     const quoteNode = keepQuote ? box.querySelector('#a-quote') : null;
+    const teamNode = quiet && state.teamDirty ? box.querySelector('#a-team') : null;      // questions being corrected
     // The document being read or corrected stays open, with the cursor where it was: the page refreshes by itself.
     const openDoc = box.querySelector('#a-doc-open'), keepDoc = openDoc && openDoc.dataset.office === sessionOf(v).id ? openDoc : null;
     const focused = document.activeElement, top = focused ? focused.scrollTop : 0;
     const blocks = [
-      headBlock(v), requestBlock(v), meetingBlock(v),
+      headBlock(v), requestBlock(v), meetingBlock(v), teamNode || teamBlock(v),
       quoteNode || quoteBlock(v), questionsBlock(v), paymentsBlock(v), documentsBlock(v, keepDoc),
     ];
     put(box, el('div', { class: 'a-stack' }, blocks));
@@ -436,6 +438,7 @@
       if ((m.attendees || []).length) card.append(el('p', { class: 'a-sub', text: 'Partecipano: ' + m.attendees.map(a => `${a.name} (${a.role})`).join(', ') }));
       if ((m.agenda || []).length) card.append(el('div', { class: 'a-sub' }, el('b', { text: 'Ordine del giorno' }), el('ol', { class: 'a-ul' }, m.agenda.map(a => el('li', { text: a })))));
       for (const c of m.contributions || []) card.append(contributionNode(c));
+      if ((m.objections || []).length) card.append(objectionsNode(m));
       if (m.procedure) card.append(procedureNode(m.procedure));
     }
     if (work && work.status && work.status !== 'idle') {
@@ -467,6 +470,49 @@
       el('ul', { class: 'a-ul' }, (c.attivita || []).map(a => el('li', { text: `${a.titolo} — ${a.ore} ore` }))),
       (c.rischi || []).length ? el('p', { text: 'Rischi: ' + c.rischi.join('; ') }) : null,
       (c.domande || []).length ? el('p', { text: 'Domande: ' + c.domande.join('; ') }) : null);
+  }
+  const OUTCOME = { accolta: 'Accolta', respinta: 'Respinta', mediata: 'Via di mezzo' };
+  /** Who disagreed with whom, and what Paolo decided. */
+  function objectionsNode(m) {
+    return el('div', { class: 'a-sub', id: 'a-objections' }, el('b', { text: 'Obiezioni e decisioni' }),
+      m.objections.map(o => el('div', { class: 'a-sub' },
+        el('div', { class: 'a-row' }, el('b', { text: `${o.da.name} a ${o.a.name}` }), o.decisione ? el('span', { class: 'pill s-done', text: OUTCOME[o.decisione.esito] || o.decisione.esito }) : null),
+        el('p', { class: 'a-text', text: o.punto + (o.motivo ? ` Perché: ${o.motivo}` : '') + (o.proposta ? ` Propone: ${o.proposta}` : '') }),
+        o.decisione ? [el('p', { class: 'a-text', text: `Paolo ha deciso: ${o.decisione.testo}${o.decisione.motivo ? ` Perché: ${o.decisione.motivo}` : ''}` }),
+          el('p', { class: 'a-note', text: o.decisione.per_cliente ? `Con il preventivo il cliente legge: «${o.decisione.per_cliente}»` : 'Il cliente non legge niente di questa decisione.' })]
+          : m.decided ? el('p', { class: 'a-warn', text: 'Paolo non ha deciso su questo punto. Controlla la procedura prima di mandare il preventivo.' })
+            : el('p', { class: 'a-muted', text: 'Paolo decide alla fine della riunione.' }))));
+  }
+  /** The team's questions for the client: corrected and sent by a person; then the answers, and the quote written again with them. */
+  function teamBlock(v) {
+    const all = v.teamQuestions || [], id = sessionOf(v).id, open = all.filter(x => !x.sent_at), sent = all.filter(x => x.sent_at);
+    const card = el('section', { class: 'a-card', id: 'a-team' }, el('h3', { text: 'Le domande della squadra al cliente' }));
+    if (!all.length) { card.append(el('p', { class: 'a-muted', text: 'La squadra non ha domande per il cliente.' })); return card; }
+    const at = path => `/sessions/${encodeURIComponent(id)}/${path}`;
+    if (open.length) {
+      const rows = el('div', { class: 'a-stack' }, open.map((x, i) => {
+        const ta = el('textarea', { class: 'a-ta', rows: 2, maxlength: 300, 'data-question': x.id, 'aria-label': `Domanda ${i + 1}`, oninput: () => { state.teamDirty = true; } }); ta.value = x.question;
+        return ta;
+      }));
+      card.append(el('p', { class: 'a-note', text: 'Il cliente non le vede ancora. Puoi correggerle; per toglierne una, cancella il testo.' }), rows,
+        el('div', { class: 'a-row a-sub' }, btn(open.length === 1 ? 'Manda la domanda al cliente' : 'Manda le domande al cliente', e => run(e.currentTarget, async () => {
+          const questions = [...rows.children].map(ta => ({ id: Number(ta.dataset.question), text: ta.value.trim() })).filter(x => x.text);
+          if (!questions.length) return say('Lascia almeno una domanda.', 'bad');
+          if (!await ask('Mandare le domande?', `${many(questions.length, 'Una domanda va', 'domande vanno')} al cliente per mail e nel suo ufficio. Quelle che hai tolto si cancellano.`, 'Manda')) return;
+          const view = await api('POST', at('team-questions'), { questions });
+          state.teamDirty = false; state.view = view; renderOffice(view, true); say('Domande inviate al cliente.');
+        }), 'primary')));
+    }
+    for (const x of sent) card.append(el('div', { class: 'a-sub' }, el('b', { class: 'a-text', text: x.question }),
+      el('p', { class: x.answer ? 'a-text' : 'a-muted', text: x.answer ? `Risposta: ${x.answer}` : 'Il cliente non ha ancora risposto.' })));
+    if (v.answersNew) card.append(el('p', { class: 'a-warn', text: 'Queste risposte sono arrivate dopo la bozza del preventivo.' }),
+      el('div', { class: 'a-row' }, btn('Rifai il preventivo con le risposte', e => run(e.currentTarget, async () => {
+        if (!await ask('Rifare il preventivo?', `Paolo riscrive la procedura e Giulio il preventivo, tenendo conto delle risposte. Usa il modello: ha un costo.${state.quoteDirty ? '\nLe modifiche che hai scritto nella bozza si perdono.' : ''}`, 'Rifai')) return;
+        await api('POST', at('quote/redo'), {});
+        state.quoteDirty = false; say('La squadra sta rifacendo il preventivo.');
+        await loadOffice(id); loadList();
+      }), 'primary')));
+    return card;
   }
   function procedureNode(p) {
     return el('div', { class: 'a-sub' }, el('b', { text: 'La procedura' }),

@@ -15,14 +15,15 @@ import { AGENT_DEFAULTS } from './prompts.js';
 
 const quiet = { log() {}, error() {}, warn() {} };
 const IN = 2 / 1e6, OUT = 10 / 1e6;                                 // dollars per token (Claude Sonnet 5.5, list price, Dec 2026)
-const STEP_OF = [['convocare la riunione', 'convocazione'], ['Sei in riunione', 'riunione'], ['Scrivi la procedura', 'procedura'],
+const STEP_OF = [['convocare la riunione', 'convocazione'], ['Sei in riunione', 'riunione'], ['tocca a te decidere', 'decisioni'], ['Scrivi la procedura', 'procedura'],
   ['Scrivi il preventivo', 'preventivo'], ['domanda sul preventivo', 'risposta'], ['il lavoro è partito', 'lavoro']];
 const TEXT = 'Struttura delle pagine, testi, immagini, prove sui telefoni e consegna al cliente. ';
 const PHASES = ['marta', 'luca', 'davide', 'elena', 'paolo'];
 // Answers as long as real ones: five experts with eight tasks each, five phases, ten items, documents of two pages.
 const ANSWERS = {
   convocazione: () => ({ esperti: ['marta', 'luca', 'davide', 'paolo', 'giulio'], ordine_del_giorno: Array(6).fill(TEXT) }),
-  riunione: () => ({ attivita: Array.from({ length: 8 }, (_, i) => ({ titolo: `${i} ${TEXT}`, ore: 6 })), rischi: Array(4).fill(TEXT), domande: Array(4).fill(TEXT) }),
+  riunione: () => ({ attivita: Array.from({ length: 8 }, (_, i) => ({ titolo: `${i} ${TEXT}`, ore: 6 })), rischi: Array(4).fill(TEXT), domande: Array(4).fill(TEXT), obiezioni: Array(2).fill({ a: 'marta', punto: TEXT, motivo: TEXT, proposta: TEXT }) }),
+  decisioni: () => ({ decisioni: Array.from({ length: 8 }, (_, i) => ({ n: i + 1, esito: 'accolta', decisione: TEXT, motivo: TEXT, per_cliente: TEXT })), domande_cliente: Array(3).fill(TEXT) }),
   procedura: () => ({ fasi: PHASES.map(responsabile => ({ titolo: `Fase di ${responsabile}`, responsabile, attivita: TEXT.repeat(4), consegna: TEXT.repeat(2), ore: 20 })), tempi: '6 settimane' }),
   preventivo: () => ({ voci: Array.from({ length: 10 }, (_, i) => ({ descrizione: `${i} ${TEXT}`, ore: 10, importo_cents: 60000 })), tempi: '6 settimane', note: TEXT.repeat(4) }),
   risposta: () => ({ risposta: TEXT.repeat(4), chiede_modifiche: false }),
@@ -82,7 +83,7 @@ test('a normal project fits: convocation, five experts, procedure and quote unde
   o.budget.reserve = (office, body) => { const { which } = o.budget.of(office), hold = reserve(office, body); biggest[which] = Math.max(biggest[which], hold.usd); return hold; };
   await o.pipeline.start(id);
   assert.equal(o.pipeline.view(id).meeting.error, null);
-  assert.deepEqual(o.calls, ['convocazione', 'riunione', 'riunione', 'riunione', 'riunione', 'riunione', 'procedura', 'preventivo']);
+  assert.deepEqual(o.calls, ['convocazione', 'riunione', 'riunione', 'riunione', 'riunione', 'riunione', 'decisioni', 'procedura', 'preventivo']);
   const meeting = o.budget.of(id);
   assert.equal(meeting.which, 'first');
   assert.ok(meeting.spent < 0.25, `the meeting costs ${meeting.spent}`);
@@ -352,7 +353,7 @@ test('«Ferma tutti» during a run: it stops at the next request, with no error 
   await o.pipeline.resumeAfterPause();
   v = o.pipeline.view(id);
   assert.equal(v.meeting.status, 'done');
-  assert.equal(o.calls.length, 8, 'nothing is asked twice');
+  assert.equal(o.calls.length, 9, 'nothing is asked twice');
 });
 
 test('while the agents are stopped new meetings and paid work wait; afterwards one office goes after the other, and old errors stay', async () => {
@@ -431,7 +432,7 @@ test('a restart of the server while the agents are stopped loses nothing and ask
   again.settings.set('agents_paused', false);
   await again.pipeline.resumeAfterPause();
   for (const x of [id, fresh]) assert.equal(again.pipeline.view(x).meeting.status, 'done');
-  assert.equal(o.calls.length + again.calls.length, 16, 'two meetings of eight requests, none repeated');
+  assert.equal(o.calls.length + again.calls.length, 18, 'two meetings of nine requests, none repeated');
 });
 
 test('through the real server: Nina answers with a fixed text while stopped, and the admin route restarts what waited', async t => {
@@ -468,7 +469,7 @@ test('through the real server: Nina answers with a fixed text while stopped, and
   await set({ agents_paused: false });
   await until(() => app.pipeline.view(s.id).meeting.status === 'done', 'the meeting that waited');
   const seen = await call('GET', `/api/admin/sessions/${s.id}`, undefined, admin);
-  assert.equal(seen.body.budget.cap_cents, 50); assert.ok(Math.abs(seen.body.budget.spent - 0.04) < 1e-9);
+  assert.equal(seen.body.budget.cap_cents, 50); assert.ok(Math.abs(seen.body.budget.spent - 0.045) < 1e-9);
   const client = await call('GET', `/api/s/${s.id}/project`, undefined, { Authorization: `Bearer ${s.viewer}` });
   assert.equal(client.status, 200);
   assert.doesNotMatch(JSON.stringify(client.body), /budget|cap_cents|cost|paused/);

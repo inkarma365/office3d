@@ -101,10 +101,12 @@ export const AGENT_DEFAULTS = {
 /** What each placeholder holds, for the admin page. */
 export const PLACEHOLDERS = {
   messaggio: 'il messaggio che il cliente ha appena scritto',
-  richiesta: 'la richiesta del cliente raccolta da Nina (senza i suoi contatti)',
+  richiesta: 'la richiesta del cliente raccolta da Nina (senza i suoi contatti), con le risposte che ha dato alla squadra',
   squadra: "l'elenco della squadra: id, nome e ruolo",
   ordine_del_giorno: "l'ordine del giorno scritto da Nina",
-  interventi: 'gli interventi dei colleghi in riunione',
+  interventi: 'gli interventi dei colleghi in riunione (per la procedura, anche le decisioni di Paolo)',
+  obiezioni: 'le obiezioni dei colleghi, numerate',
+  domande_squadra: 'le domande per il cliente proposte in riunione',
   procedura: 'la procedura scritta da Paolo',
   listino: 'il listino e le regole di prezzo delle impostazioni',
   iva: "l'aliquota IVA in percentuale",
@@ -150,10 +152,36 @@ Listino e regole dell'agenzia:
 Fai il tuo intervento dal punto di vista del tuo ruolo. Non ripetere quello che i colleghi hanno già detto: aggiungi, correggi o completa.
 Elenca le attività che servono per la tua parte, con una stima onesta delle ore, i rischi che vedi e le domande da fare al cliente.
 Se il listino mette un limite alle ore, rispettalo tenendo conto anche delle ore dei colleghi. Non scrivere prezzi: li calcola Giulio.
+Se un collega che ha già parlato propone qualcosa di sbagliato, inutile o rischioso per questo cliente, fai un'obiezione: di' che cosa non va,
+perché, e che cosa proponi al suo posto. Paolo deciderà. Al massimo 2 obiezioni, solo se cambiano davvero il lavoro: se sei d'accordo, non farne.
 
 ${JSON_ONLY}
-{"attivita": [{"titolo": "Attività in poche parole", "ore": 6}], "rischi": ["Un rischio in una frase"], "domande": ["Una domanda per il cliente"]}
-"ore" è un numero intero di ore, da 1 a 200. Da 1 a 8 attività. "rischi" e "domande" possono essere liste vuote.`,
+{"attivita": [{"titolo": "Attività in poche parole", "ore": 6}], "rischi": ["Un rischio in una frase"], "domande": ["Una domanda per il cliente"], "obiezioni": [{"a": "marta", "punto": "Che cosa non va nella sua proposta", "motivo": "Perché", "proposta": "Che cosa fare invece"}]}
+"ore" è un numero intero di ore, da 1 a 200. Da 1 a 8 attività. "rischi", "domande" e "obiezioni" possono essere liste vuote.
+In "a" scrivi l'id del collega (il nome in minuscolo): solo chi ha già parlato.`,
+
+  decisioni: `La riunione è finita e tocca a te decidere, come direttore dei lavori. Richiesta del cliente:
+{{richiesta}}
+
+Interventi della riunione:
+{{interventi}}
+
+Obiezioni da decidere:
+{{obiezioni}}
+
+Domande per il cliente proposte dai colleghi:
+{{domande_squadra}}
+
+Per ogni obiezione prendi una decisione chiara: "accolta" (si fa come propone chi obietta), "respinta" (resta la proposta di prima)
+o "mediata" (una soluzione nel mezzo). Scegli quello che serve di più al cliente e spiega il motivo. Non lasciarne nessuna senza decisione.
+Per ogni decisione scrivi anche "per_cliente": una frase semplice per il cliente, che dice che cosa abbiamo scelto e perché gli conviene.
+In quella frase non parlare di ore, prezzi o discussioni interne.
+Poi scegli le domande da fare al cliente: al massimo 3, solo quelle che cambiano il lavoro o il preventivo e a cui la richiesta non risponde già.
+Unisci i doppioni e scrivile con parole semplici, dando del tu.
+
+${JSON_ONLY}
+{"decisioni": [{"n": 1, "esito": "accolta", "decisione": "Che cosa si fa", "motivo": "Perché", "per_cliente": "Una frase per il cliente"}], "domande_cliente": ["Hai già le foto dei prodotti?"]}
+"n" è il numero dell'obiezione. Le due liste possono essere vuote, se non c'è niente da decidere o da chiedere.`,
 
   procedura: `La riunione è finita. Richiesta del cliente:
 {{richiesta}}
@@ -165,7 +193,7 @@ Listino e regole dell'agenzia:
 {{listino}}
 
 Scrivi la procedura di lavoro: le fasi in ordine, dall'avvio alla consegna. Usa le attività e le ore proposte dai colleghi,
-unisci i doppioni e togli quello che non serve a questa richiesta. Ogni fase ha un solo responsabile, scelto tra questi id:
+unisci i doppioni e togli quello che non serve a questa richiesta. Se ci sono decisioni sulle obiezioni, rispettale. Ogni fase ha un solo responsabile, scelto tra questi id:
 ${TEAM_IDS}.
 La somma delle ore delle fasi deve rispettare i limiti di ore del listino, se ce ne sono: riduci le ore, non togliere quello che il cliente ha chiesto.
 Il cliente leggerà la procedura: non scrivere prezzi.
@@ -245,13 +273,14 @@ const STEP = {
   accoglienza: { label: 'Messaggio del cliente nella chat', placeholders: ['messaggio'] },
   convocazione: { label: 'Convocazione della riunione', placeholders: ['richiesta', 'squadra'] },
   riunione: { label: 'Intervento in riunione', placeholders: ['richiesta', 'ordine_del_giorno', 'interventi', 'listino'] },
+  decisioni: { label: 'Decisioni dopo la riunione', placeholders: ['richiesta', 'interventi', 'obiezioni', 'domande_squadra'] },
   procedura: { label: 'Procedura di lavoro', placeholders: ['richiesta', 'interventi', 'listino'] },
   preventivo: { label: 'Preventivo', placeholders: ['richiesta', 'procedura', 'listino', 'iva'] },
   risposta: { label: 'Risposta alle domande sul preventivo', placeholders: ['richiesta', 'procedura', 'preventivo', 'domande_precedenti', 'domanda'] },
   lavoro: { label: 'Documento di lavoro dopo l’acconto', placeholders: ['richiesta', 'procedura', 'fase', 'documenti_precedenti'] },
 };
 
-const STEPS_OF = { nina: ['saluto', 'accoglienza', 'convocazione'], paolo: ['riunione', 'procedura', 'lavoro'], giulio: ['riunione', 'preventivo', 'risposta', 'lavoro'] };
+const STEPS_OF = { nina: ['saluto', 'accoglienza', 'convocazione'], paolo: ['riunione', 'decisioni', 'procedura', 'lavoro'], giulio: ['riunione', 'preventivo', 'risposta', 'lavoro'] };
 
 /** The steps of an agent, in order: [{ step, label, text, placeholders }]. Every team member has riunione and lavoro. */
 export function stepsOf(agentId) {

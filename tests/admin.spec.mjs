@@ -86,6 +86,38 @@ test('an office is opened and its draft quote is approved with the edited amount
   await expect(page.getByRole('button', { name: 'Manda una nuova versione' })).toBeVisible();
 });
 
+test('objections and decisions are read before the quote; the questions are corrected and sent; the answers can change the quote', async ({ page, office }) => {
+  const o = await office.newOffice(), who = (id, name) => ({ id, name }), posts = [];
+  const objection = (n, decisione) => ({ n, da: who('luca', 'Luca'), a: who('marta', 'Marta'), punto: `Punto ${n}.`, motivo: 'Sono troppe.', proposta: 'Una pagina sola.', decisione });
+  let view = detail(o.id, { answersNew: false, teamQuestions: [{ id: 5, question: 'Hai le foto?', answer: null, sent_at: null }, { id: 6, question: 'Vendi online?', answer: null, sent_at: null }],
+    meeting: { ...detail(o.id).meeting, decided: true, objections: [objection(1, { esito: 'mediata', testo: 'Tre pagine.', motivo: '', per_cliente: 'Tre pagine chiare.' }), objection(2, null)] } });
+  await page.route(new RegExp(`/api/admin/sessions/${o.id}(/.*)?$`), async r => {
+    const req = r.request();
+    if (req.method() === 'POST') {
+      posts.push([req.url().split(o.id)[1], req.postDataJSON()]);
+      if (req.url().endsWith('team-questions')) view = { ...view, answersNew: true, teamQuestions: [{ id: 5, question: 'Hai le foto dei dolci?', answer: 'Sì, trenta', sent_at: 1 }] };
+      else return r.fulfill({ json: { ok: true } });
+    }
+    await r.fulfill({ json: view });
+  });
+  await login(page, office);
+  await page.locator('.a-item', { hasText: 'Sito Bianchi' }).click();
+  const box = page.locator('#a-objections'), team = page.locator('#a-team');
+  await expect(box).toContainText('Luca a Marta'); await expect(box).toContainText('Via di mezzo'); await expect(box).toContainText('il cliente legge: «Tre pagine chiare.»');
+  await expect(box.locator('.a-warn')).toHaveText(/Paolo non ha deciso su questo punto/);
+  await team.getByLabel('Domanda 1').fill('Hai le foto dei dolci?');
+  await team.getByLabel('Domanda 2').fill('');
+  await team.getByRole('button', { name: 'Manda le domande al cliente' }).click();
+  await expect(page.locator('#a-dlg')).toContainText('Una domanda va al cliente');
+  await page.locator('#a-dlg-yes').click();
+  await expect(team).toContainText('Risposta: Sì, trenta');
+  await team.getByRole('button', { name: 'Rifai il preventivo con le risposte' }).click();
+  await expect(page.locator('#a-dlg')).toContainText('ha un costo');
+  await page.locator('#a-dlg-yes').click();
+  await expect(page.locator('#a-msg')).toContainText('sta rifacendo il preventivo');
+  expect(posts).toEqual([['/team-questions', { questions: [{ id: 5, text: 'Hai le foto dei dolci?' }] }], ['/quote/redo', {}]]);
+});
+
 test('text from a client or a model is shown as text, never as HTML', async ({ page, office }) => {
   const evil = '<img src=x onerror="window.__pwned=1">';
   const row = { id: 'abcdefghijklmnop1234', created_at: 1796000000000, client_name: evil, company: null, email: null, project: evil, stage: 'meeting' };
