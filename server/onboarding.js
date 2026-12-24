@@ -72,7 +72,9 @@ export async function runTurn({ llm, messages, text, openSession }) {
   let session = null;
   for (let round = 0; round < 4; round++) {
     // Model, system prompt and the template around the client's message come from the admin's settings.
-    const out = await llm.chat({ agentId: 'nina', step: 'accoglienza', messages, tools: [BRIEF_TOOL] });
+    let out;
+    try { out = await llm.chat({ agentId: 'nina', step: 'accoglienza', messages, tools: [BRIEF_TOOL] }); }
+    catch (err) { if (session) break; throw err; }                 // the office is open: the client must still get its link
     const msg = { role: 'assistant', content: out.content, ...(out.tool_calls ? { tool_calls: out.tool_calls } : {}) };
     messages.push(msg);
     if (!msg.tool_calls) return { reply: msg.content || '…', session };

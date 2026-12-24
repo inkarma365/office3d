@@ -35,6 +35,7 @@ const WS_PROTOCOL = 'office3d';
 const SESSION_ID = /^[A-Za-z0-9_-]{16,40}$/;
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
+const AGENTS_PAUSED = 'Ciao, sono Nina! In questo momento la chat è in pausa e non posso risponderti. Scrivici a info@inkarma.it: ti ricontattiamo noi appena possibile.';
 const ADMIN_COOKIE = 'o3d_admin';
 const ADMIN_SESSION_MS = 12 * HOUR;
 
@@ -194,6 +195,9 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     const body = await readJson(req);
     const text = typeof body.text === 'string' ? body.text.trim() : '';
     let chat = typeof body.chatId === 'string' ? db.getChat(body.chatId) : null;
+    // «Ferma tutti» is on: nothing goes to the model. The message is not saved, so the chat goes on later as it was.
+    const closed = () => json(res, 200, { chatId: chat?.id ?? null, reply: AGENTS_PAUSED, done: false });
+    if (settings.get('agents_paused') && !chat?.session_id) return closed();
     if (!chat) {                                                   // a new conversation starts with Nina's greeting
       const ip = ipHash(req);
       if (db.chatsSince(ip, Date.now() - DAY) >= cfg.limits.chatsPerIpPerDay) return json(res, 429, { error: 'Oggi abbiamo già parlato parecchio! Riprova domani o scrivici a info@inkarma.it.' });
@@ -210,7 +214,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     if (!cfg.openrouter.key) return json(res, 503, { error: 'La chat non è ancora configurata.' });
     let out;
     try { out = await runTurn({ llm, messages: chat.messages, text, openSession }); }
-    catch (err) { log.error('[onboarding]', err.message); return json(res, 502, { error: 'Nina ha avuto un intoppo di connessione. Riprova tra un attimo.' }); }
+    catch (err) { if (err.code === 'paused') return closed(); log.error('[onboarding]', err.message); return json(res, 502, { error: 'Nina ha avuto un intoppo di connessione. Riprova tra un attimo.' }); }
     db.saveChat(chat.id, chat.messages, chat.turns + 1, out.session?.id || null);
     return json(res, 200, { chatId: chat.id, reply: out.reply, done: !!out.session, ...(out.session ? { sessionUrl: out.session.url, mailed: out.session.mailed } : {}) });
   }
@@ -364,7 +368,10 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
           const status = { openrouter: !!cfg.openrouter.key, smtp: !!mailer.configured, stripe: !!cfg.stripe?.secretKey, stripeWebhook: !!cfg.stripe?.webhookSecret };
           return json(res, 200, { settings: settings.all(), status, cost: usage.lastDays(30) });
         }
-        return m === 'PUT' ? json(res, 200, { settings: settings.setMany(await adminBody(req)) }) : wrong();
+        if (m !== 'PUT') return wrong();
+        const wanted = await adminBody(req), before = settings.get('agents_paused'), saved = settings.setMany(wanted);
+        if (before && !saved.agents_paused) pipeline.resumeAfterPause();   // in the background, one office after the other
+        return json(res, 200, { settings: saved });
       }
       if (m !== 'POST') return wrong();
       const body = await adminBody(req);

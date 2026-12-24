@@ -117,6 +117,7 @@
   }
   function showApp() {
     $('a-boot').hidden = true; $('a-login').hidden = true; $('a-app').hidden = false;
+    loadPower();
     openTab(state.tab);
   }
   $('a-login-form').addEventListener('submit', async e => {
@@ -147,7 +148,35 @@
     if (name === 'agents' && !state.agentsLoaded) loadAgents();
     if (name === 'settings' && !state.settingsLoaded) loadSettings();
   }
-  for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => openTab(b.dataset.tab));
+  for (const b of document.querySelectorAll('[data-tab]')) b.addEventListener('click', () => { openTab(b.dataset.tab); loadPower(); });
+
+  // ---------- «Ferma tutti»: at the top, on every tab ----------
+  function showPower(paused) {
+    const btn = $('a-power-btn'), pill = $('a-power-state');
+    state.paused = paused;
+    pill.textContent = paused ? 'Agenti fermi' : 'Agenti attivi'; pill.className = 'pill ' + (paused ? 'a-stopped' : 's-done');
+    btn.textContent = paused ? 'Riaccendi' : 'Ferma tutti'; btn.className = 'btn ' + (paused ? 'primary' : 'a-stop');
+    $('a-power').hidden = false;
+  }
+  let powerAsk = 0;                                                // a slow, older answer must never repaint a newer state
+  async function loadPower() {
+    const turn = ++powerAsk;
+    try {
+      const paused = !!((await api('GET', '/settings')).settings || {}).agents_paused;
+      if (turn === powerAsk) showPower(paused);
+    } catch (err) { fail(err); }
+  }
+  // Stopping never asks: it must work at once. Restarting asks, because the work that waited starts again and costs.
+  $('a-power-btn').addEventListener('click', e => run(e.currentTarget, async () => {
+    const stop = !state.paused;
+    if (!stop && !await ask('Riaccendere gli agenti?', 'Nina torna a rispondere e il lavoro rimasto in pausa riparte da solo, un ufficio dopo l’altro. Usa i modelli: ha un costo.', 'Riaccendi')) return;
+    powerAsk++;
+    const saved = (await api('PUT', '/settings', { agents_paused: stop })).settings;
+    powerAsk++;
+    showPower(!!saved.agents_paused);
+    say(stop ? 'Agenti fermi: da ora nessuna richiesta parte per i modelli. Chi scrive a Nina legge l’invito a mandare una mail.' : 'Agenti attivi: quello che era in pausa riparte da solo.');
+    if (state.office) loadOffice(state.office, { quiet: true });
+  }));
 
   // =====================================================================================================
   // UFFICI
@@ -276,10 +305,12 @@
 
   function meetingBlock(v) {
     const m = v.meeting, work = v.work, id = sessionOf(v).id;
+    const held = 'In pausa: gli agenti sono fermi';                 // stopped by «Ferma tutti», it goes on by itself
+    const meetingHeld = v.agents_paused && m && ['pending', 'running'].includes(m.status), workHeld = v.agents_paused && work && work.status === 'running';
     const card = el('section', { class: 'a-card' }, el('h3', { text: 'La riunione' }));
     if (!m) card.append(el('div', { class: 'a-row' }, el('p', { class: 'a-muted', text: 'La riunione non è ancora partita.' }), btn('Avvia la riunione', e => run(e.currentTarget, () => startMeeting(id)), 'sm primary')));
     else {
-      card.append(el('div', { class: 'a-row' }, el('span', { class: 'pill ' + (m.status === 'done' ? 's-done' : m.status === 'error' ? 's-idle' : 's-working'), text: MEETING[m.status] || m.status }),
+      card.append(el('div', { class: 'a-row' }, el('span', { class: 'pill ' + (m.status === 'done' ? 's-done' : m.status === 'error' || meetingHeld ? 's-idle' : 's-working'), text: meetingHeld ? held : MEETING[m.status] || m.status }),
         m.status === 'error' || m.status === 'waiting' ? btn('Riprova', e => run(e.currentTarget, () => retry(id)), 'sm primary') : null));
       if (m.error) card.append(el('p', { class: 'a-err', text: m.error }));
       if ((m.attendees || []).length) card.append(el('p', { class: 'a-sub', text: 'Partecipano: ' + m.attendees.map(a => `${a.name} (${a.role})`).join(', ') }));
@@ -288,7 +319,7 @@
       if (m.procedure) card.append(procedureNode(m.procedure));
     }
     if (work && work.status && work.status !== 'idle') {
-      card.append(el('div', { class: 'a-sub a-row' }, el('b', { text: 'Lavoro dopo l’acconto:' }), el('span', { text: WORK[work.status] || work.status }),
+      card.append(el('div', { class: 'a-sub a-row' }, el('b', { text: 'Lavoro dopo l’acconto:' }), el('span', { text: workHeld ? held : WORK[work.status] || work.status }),
         work.status === 'error' ? btn('Riprova', e => run(e.currentTarget, () => retry(id)), 'sm primary') : null),
       work.error ? el('p', { class: 'a-err', text: work.error }) : null);
     }

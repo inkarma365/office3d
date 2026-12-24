@@ -1,5 +1,5 @@
-// The spending cap of each office: what is set aside before a request, what an answer without a
-// cost counts, the two mails, and what stops at the cap. The fake model has the prices of the default one.
+// The spending cap of each office and «Ferma tutti»: what is set aside before a request, what an answer without a
+// cost counts, the two mails, and what stops and goes on. The fake model has the prices of the default one.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openDb } from './db.js';
@@ -10,6 +10,7 @@ import { createLlm, LlmError } from './llm.js';
 import { createUsage } from './usage.js';
 import { createBudget } from './budget.js';
 import { createPipeline, PipelineError } from './pipeline.js';
+import { createApp } from './server.js';
 import { AGENT_DEFAULTS } from './prompts.js';
 
 const quiet = { log() {}, error() {}, warn() {} };
@@ -176,12 +177,16 @@ test('a cost that cannot be saved stays set aside', async () => {
   o.usageOf.record = record;
 });
 
-test('a new attempt inside the same request does not start when the cap is reached', async () => {
+test('a new attempt inside the same request does not start when the cap is reached or the agents are stopped', async () => {
   const o = setup(), id = o.office();
   o.before = () => ({ status: 500 });
   o.sleeping = () => o.spend(id, 0.49);                             // another answer arrives while this one waits to try again
   await assert.rejects(o.ask(id), code('cap'));
   assert.equal(o.calls.length, 1);
+  const free = o.office();
+  o.sleeping = () => o.settings.set('agents_paused', true);
+  await assert.rejects(o.ask(free), code('paused'));
+  assert.equal(o.calls.length, 2);
 });
 
 test('an empty answer that OpenRouter billed counts', async () => {
@@ -285,4 +290,131 @@ test('the client never reads about the money spent on the model', async () => {
   assert.equal(o.pipeline.publicView(stopped).meeting.status, 'pending');
   assert.doesNotMatch(JSON.stringify(o.pipeline.publicView(stopped)), /tetto|\$/i);
   assert.doesNotMatch(JSON.stringify(o.tenants.get(stopped).store.snapshot?.() ?? {}), /tetto/i);
+});
+
+test('«Ferma tutti» during a run: it stops at the next request, with no error and no mail, then goes on by itself', async () => {
+  const o = setup(), id = o.office();
+  o.before = step => { if (step === 'riunione' && o.calls.length === 3) o.settings.set('agents_paused', true); };
+  await o.pipeline.start(id);
+  let v = o.pipeline.view(id);
+  assert.equal(o.calls.length, 3, 'the answer already on its way is kept, nothing else leaves');
+  assert.equal(v.meeting.contributions.length, 2);
+  assert.equal(v.meeting.status, 'pending'); assert.equal(v.meeting.error, null); assert.equal(v.agents_paused, true);
+  assert.deepEqual(o.sent, []);
+  assert.throws(() => o.pipeline.retry(id), e => e.status === 409 && /Riaccendi/.test(e.message));
+  assert.equal(o.pipeline.resume(), 0);
+  o.before = null;
+  o.settings.set('agents_paused', false);
+  await o.pipeline.resumeAfterPause();
+  v = o.pipeline.view(id);
+  assert.equal(v.meeting.status, 'done');
+  assert.equal(o.calls.length, 8, 'nothing is asked twice');
+});
+
+test('while the agents are stopped new meetings and paid work wait; afterwards one office goes after the other, and old errors stay', async () => {
+  const o = setup(), broken = o.office(), paid = o.office();
+  o.before = step => step === 'procedura' ? { status: 400 } : null;
+  await o.pipeline.start(broken);
+  assert.equal(o.pipeline.view(broken).meeting.status, 'error');
+  o.before = null;
+  await o.pipeline.start(paid); await o.pipeline.approveQuote(paid); o.payDeposit(paid);
+  const before = o.calls.length;
+  o.settings.set('agents_paused', true);
+  const a = o.office(), b = o.office();
+  await o.pipeline.start(a); await o.pipeline.start(b); await o.pipeline.depositPaid(paid);
+  await assert.rejects(o.pipeline.ask(paid, 'Ci siete?'), e => e.status === 502);
+  assert.equal(o.calls.length, before, 'no request leaves');
+  assert.equal(o.pipeline.view(a).meeting.status, 'pending');
+  assert.equal(o.pipeline.view(paid).work.status, 'running'); assert.equal(o.pipeline.view(paid).work.error, null);
+  let most = 0;
+  o.before = async () => { most = Math.max(most, [a, b, paid, broken].filter(id => o.pipeline.running(id)).length); await tick(1); };
+  o.settings.set('agents_paused', false);
+  const first = o.pipeline.resumeAfterPause();
+  assert.equal(o.pipeline.resumeAfterPause(), first, 'one queue, also with two clicks');
+  await first;
+  assert.equal(most, 1, 'one office at a time');
+  assert.equal(o.pipeline.view(a).meeting.status, 'done'); assert.equal(o.pipeline.view(b).meeting.status, 'done');
+  assert.equal(o.pipeline.view(paid).work.status, 'done');
+  assert.equal(o.pipeline.view(broken).meeting.status, 'error', 'it had stopped for another reason');
+});
+
+test('stopped again while the queue runs, then restarted: every office still gets its turn', async () => {
+  const o = setup({ values: { agents_paused: true } }), a = o.office(), b = o.office();
+  await o.pipeline.start(a); await o.pipeline.start(b);
+  o.before = () => { if (o.calls.length === 3) o.settings.set('agents_paused', true); };
+  o.settings.set('agents_paused', false);
+  await o.pipeline.resumeAfterPause();
+  assert.equal(o.calls.length, 3);
+  o.before = null; o.settings.set('agents_paused', false);
+  await o.pipeline.resumeAfterPause();
+  for (const id of [a, b]) assert.equal(o.pipeline.view(id).meeting.status, 'done');
+});
+
+test('a restart of the server while the agents are stopped loses nothing and asks nothing', async () => {
+  const o = setup(), id = o.office(), fresh = o.office();
+  o.before = () => { if (o.calls.length === 4) o.settings.set('agents_paused', true); };
+  await o.pipeline.start(id); await o.pipeline.start(fresh);
+  const again = setup({ db: o.db });                                // the same database, a new process
+  assert.equal(again.settings.get('agents_paused'), true);
+  assert.equal(again.pipeline.resume(), 0);
+  await tick(20);
+  assert.equal(again.calls.length, 0);
+  assert.deepEqual(again.errors, [], 'no loop over errors');
+  again.settings.set('agents_paused', false);
+  await again.pipeline.resumeAfterPause();
+  for (const x of [id, fresh]) assert.equal(again.pipeline.view(x).meeting.status, 'done');
+  assert.equal(o.calls.length + again.calls.length, 16, 'two meetings of eight requests, none repeated');
+});
+
+test('through the real server: Nina answers with a fixed text while stopped, and the admin route restarts what waited', async t => {
+  const db = openDb(':memory:'), calls = [];
+  const cfg = config({ PORT: '0', PUBLIC_URL: 'https://office.example.test', OPENROUTER_API_KEY: 'test', ADMIN_TOKEN: 'admin-secret' });
+  const fetchImpl = async (url, init) => {
+    const body = JSON.parse(init.body); calls.push(body);
+    const step = STEP_OF.find(([k]) => body.messages.at(-1).content.includes(k))?.[1];
+    return { ok: true, status: 200, json: async () => ({ choices: [{ message: { content: step ? JSON.stringify(ANSWERS[step]()) : 'Certo!' } }], usage: { prompt_tokens: 1000, completion_tokens: 300, cost: 0.005 } }), text: async () => '' };
+  };
+  const app = createApp({ cfg, db, team: loadTeam(), mailer: { configured: true, send: async () => ({ sent: true }) }, fetchImpl, log: quiet });
+  await new Promise(r => app.server.listen(0, '127.0.0.1', r));
+  t.after(() => app.close());
+  const call = async (method, p, body, headers = {}) => {
+    const r = await fetch(`http://127.0.0.1:${app.server.address().port}${p}`, { method, headers: { 'Content-Type': 'application/json', ...headers }, body: body && JSON.stringify(body) });
+    return { status: r.status, body: await r.json() };
+  };
+  const admin = { Authorization: 'Bearer admin-secret' }, set = v => call('PUT', '/api/admin/settings', v, admin), chat = b => call('POST', '/api/onboarding/chat', b);
+  assert.equal((await call('PUT', '/api/admin/settings', { agents_paused: true })).status, 401);
+  const open = (await chat({})).body;
+  await chat({ chatId: open.chatId, text: 'Ciao' });
+  assert.equal(calls.length, 1);
+
+  assert.equal((await set({ agents_paused: true, price_list: 'Ora: 60 €' })).body.settings.agents_paused, true);
+  for (const b of [{}, { text: 'Buongiorno' }, { chatId: open.chatId, text: 'Ci sei?' }]) {
+    const r = await chat(b);
+    assert.equal(r.status, 200); assert.match(r.body.reply, /in pausa[\s\S]*info@inkarma\.it/); assert.equal(r.body.done, false);
+  }
+  assert.equal(db.getChat(open.chatId).turns, 1, 'no turn is used up');
+  const s = db.createSession({ clientName: 'Mario', email: 'mario@example.com', project: 'Sito Rossi', brief: BRIEF });
+  await app.pipeline.start(s.id);
+  assert.equal(calls.length, 1, 'no request leaves while stopped');
+
+  await set({ agents_paused: false });
+  await until(() => app.pipeline.view(s.id).meeting.status === 'done', 'the meeting that waited');
+  const seen = await call('GET', `/api/admin/sessions/${s.id}`, undefined, admin);
+  assert.equal(seen.body.budget.cap_cents, 50); assert.ok(Math.abs(seen.body.budget.spent - 0.04) < 1e-9);
+  const client = await call('GET', `/api/s/${s.id}/project`, undefined, { Authorization: `Bearer ${s.viewer}` });
+  assert.equal(client.status, 200);
+  assert.doesNotMatch(JSON.stringify(client.body), /budget|cap_cents|cost|paused/);
+
+  const n = calls.length;
+  assert.equal((await chat({ chatId: open.chatId, text: 'E ora?' })).body.reply, 'Certo!', 'the same chat goes on');
+  assert.equal(calls.length, n + 1);
+});
+
+test('the office opens and the agents stop in the same chat turn: the client still gets the link', async () => {
+  const { runTurn } = await import('./onboarding.js');
+  const args = JSON.stringify({ nome: 'Mario', email: 'mario@example.com', progetto: 'Sito', descrizione: 'Un sito' });
+  let n = 0;
+  const llm = { chat: async () => { if (n++) throw new LlmError('fermi', { code: 'paused' }); return { content: '', tool_calls: [{ id: '1', function: { name: 'salva_brief', arguments: args } }] }; } };
+  const out = await runTurn({ llm, messages: [], text: 'Confermo', openSession: async () => ({ id: 'x', url: 'https://office.example.test/s/x', mailed: true }) });
+  assert.equal(out.session.id, 'x'); assert.match(out.reply, /link/);
 });

@@ -25,6 +25,8 @@ const SETTINGS = {
   // What the agents may spend on one office, in whole US cents: OpenRouter bills in dollars (server/budget.js).
   cap_before_deposit_cents: { value: 50, check: v => wholeIn(v, MIN_CAP, MAX_CAP) || fail('Il tetto di spesa prima dell’acconto va da 0,10 a 100 dollari, in centesimi interi.') },
   cap_total_cents: { value: 300, check: v => wholeIn(v, MIN_CAP, MAX_CAP) || fail('Il tetto di spesa totale per ufficio va da 0,10 a 100 dollari, in centesimi interi.') },
+  // «Ferma tutti»: while true, server/llm.js sends nothing to the model.
+  agents_paused: { value: false, check: v => typeof v === 'boolean' || fail('Gli agenti sono fermi (true) o attivi (false).') },
 };
 
 /**

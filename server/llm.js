@@ -6,7 +6,7 @@ import { isObject } from './lib.js';
 import { priceOf } from './usage.js';
 
 export class LlmError extends Error {
-  /** `code` says why nothing was sent: 'cap' (the office's spending cap). null for the rest. */
+  /** `code` says why nothing was sent: 'paused' («Ferma tutti») or 'cap' (the office's spending cap). null for the rest. */
   constructor(message, { status = 0, retryable = false, code = null, usage = null } = {}) {
     super(message); this.name = 'LlmError'; this.status = status; this.retryable = retryable; this.code = code; this.usage = usage;
   }
@@ -27,7 +27,7 @@ export function readJsonAnswer(text) {
  * `cfg` is the server config (cfg.openrouter: key, url). `sleep` and `retryDelays` are there so tests do not wait.
  * Each attempt may take `timeoutMs`; network errors, timeouts, 429 and 5xx get two more attempts.
  * `usage` (server/usage.js) gets the cost of each answer; `budget` (server/budget.js) holds the spending cap of each
- * office. The cap is checked here, before every attempt, so no caller can forget it.
+ * office. Both «Ferma tutti» and the cap are checked here, before every attempt, so no caller can forget them.
  */
 export function createLlm({ cfg, settings, usage = null, budget = null, fetchImpl = fetch, sleep = ms => new Promise(r => setTimeout(r, ms)), retryDelays = [1000, 3000], timeoutMs = 60_000 }) {
   const or = cfg.openrouter;
@@ -77,6 +77,7 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
       const save = (used, assumed) => usage?.record({ office, agentId, step, model: agent.model, usage: used, assumed });
       let answer;
       for (let attempt = 0; !answer; attempt++) {
+        if (settings.get('agents_paused')) throw new LlmError('Gli agenti sono fermi: li ha fermati l’amministratore con «Ferma tutti».', { code: 'paused' });
         // The likely highest cost of this attempt is set aside until its real cost is saved. Throws at the cap.
         const hold = office === null ? null : budget?.reserve(office, body);
         try {

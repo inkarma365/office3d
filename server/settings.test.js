@@ -77,7 +77,7 @@ test('every wrong value is refused in Italian, and a refused change saves nothin
   assert.equal(rows(db, 'agents') + rows(db, 'prompts'), 0);
 });
 
-const COSTS = { cap_before_deposit_cents: 50, cap_total_cents: 300 };
+const COSTS = { cap_before_deposit_cents: 50, cap_total_cents: 300, agents_paused: false };
 test('office settings: defaults, checks before any write, and the database keeps JSON', () => {
   const { db, s } = fresh();
   assert.deepEqual(s.all(), { quote_auto_send: false, price_list: '', vat_percent: 22, meetings_per_day: 30, ...COSTS });
@@ -103,4 +103,6 @@ test('the spending caps: whole US cents in a sensible range, and the total never
   refused(() => s.setMany({ cap_before_deposit_cents: 200, cap_total_cents: 100 }), /totale non può essere più basso/);
   assert.equal(s.get('cap_total_cents'), 300, 'nothing of a refused change is saved');
   assert.equal(s.setMany({ cap_before_deposit_cents: 500, cap_total_cents: 500 }).cap_total_cents, 500, 'both together, and equal, is fine');
+  refused(() => s.set('agents_paused', 'sì'), /fermi/);
+  assert.equal(s.set('agents_paused', true), true);
 });

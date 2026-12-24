@@ -67,7 +67,7 @@ documents(id PK, session_id, member_id, title, body, created_at)
 - `meetings.status`: `pending | running | done | error | waiting` (`waiting` = oltre il limite del giorno).
 - `quotes.status`: `draft | sent | superseded | accepted`. Una sola `sent` o `accepted` per ufficio.
 - `payments.kind`: `deposit | balance`. `method`: `stripe | manual`. `status`: `pending | paid`.
-- `settings`: `quote_auto_send` (bool, false), `price_list` (testo), `vat_percent` (22), `meetings_per_day` (30), `cap_before_deposit_cents` (50) e `cap_total_cents` (300), in centesimi di dollaro.
+- `settings`: `quote_auto_send` (bool, false), `price_list` (testo), `vat_percent` (22), `meetings_per_day` (30), `cap_before_deposit_cents` (50) e `cap_total_cents` (300), in centesimi di dollaro, `agents_paused` (bool, false).
 
 ## Moduli del server
 

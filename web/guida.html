@@ -4769,6 +4769,28 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
           ]
         },
         {
+          "id": "st-admin-ferma-tutti",
+          "titolo": "Admin: «Ferma tutti»",
+          "inBreve": "Un solo pulsante, in alto in ogni scheda, ferma tutti gli agenti. Lo stato è verde se lavorano, rosso se sono fermi.",
+          "dettagli": [
+            "Da quel momento non parte più nessuna richiesta ai modelli. Una risposta già in arrivo viene salvata.",
+            "Nina risponde con un testo fisso, che invita a scrivere a info@inkarma.it.",
+            "Le riunioni nuove aspettano; quelle in corso si fermano al passo dopo.",
+            "Con «Riaccendi» quello che era in pausa riparte da solo, un ufficio dopo l’altro. Quello che si era fermato per un altro motivo resta fermo."
+          ],
+          "dove": "Pagina di amministrazione, in alto",
+          "per": [
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-24",
+          "etichette": [
+            "amministrazione",
+            "agenti",
+            "costi"
+          ]
+        },
+        {
           "id": "st-pannello",
           "titolo": "Il pannello a schede",
           "inBreve": "A destra c’è un pannello con le schede Nina o Progetto, Squadra, Diario, Personalizza e Spazi.",
@@ -5371,10 +5393,11 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   "novita": [
     {
       "data": "2026-12-24",
-      "titolo": "Un tetto alla spesa per ogni ufficio",
-      "testo": "Ogni ufficio ha un tetto di spesa per i modelli di intelligenza artificiale: quando lo raggiunge, la squadra si ferma e l’amministratore riceve una mail.",
+      "titolo": "Un tetto alla spesa e un pulsante che ferma tutti",
+      "testo": "Ogni ufficio ha un tetto di spesa per i modelli di intelligenza artificiale: quando lo raggiunge, la squadra si ferma e l’amministratore riceve una mail. Con «Ferma tutti» l’amministratore ferma tutti gli agenti in una volta, e con «Riaccendi» il lavoro riprende da solo.",
       "voci": [
         "st-admin-tetto",
+        "st-admin-ferma-tutti",
         "st-admin-impostazioni"
       ]
     },

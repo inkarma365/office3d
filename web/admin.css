@@ -22,6 +22,10 @@ code,.a-mono{font-family:var(--font-m);font-size:var(--fs-caption)}
 /* shell */
 .a-top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:var(--sp-3);flex-wrap:wrap;padding:var(--sp-2) var(--sp-4);background:var(--panel);border-bottom:1px solid var(--line)}
 .a-top h1{font-size:var(--fs-title)}
+/* «Ferma tutti»: green while the agents work, red while they are stopped, on every tab */
+.a-stopped{--c:var(--s-err)}
+.btn.a-stop{border-color:color-mix(in srgb,var(--s-err) 50%,var(--line));color:color-mix(in srgb,var(--s-err) var(--pill-k),var(--ink))}
+.btn.a-stop:hover{background:color-mix(in srgb,var(--s-err) 16%,var(--panel))}
 .a-msg{position:sticky;top:48px;z-index:4;margin:0;padding:var(--sp-2) var(--sp-4);background:var(--panel-3);border-bottom:1px solid var(--line);color:var(--ink)}
 .a-msg.bad{background:color-mix(in srgb,var(--s-err) 16%,var(--panel));color:var(--ink)}
 .a-msg.ok{background:color-mix(in srgb,var(--s-done) 16%,var(--panel))}

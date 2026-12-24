@@ -213,8 +213,9 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
   /** What went wrong, in Italian for the admin. Messages of our own checks and of llm.js are already Italian. */
   const reason = err => err instanceof PipelineError || err?.name === 'LlmError' ? err.message : 'errore interno del server';
 
-  // llm.js sent nothing: the office reached its spending cap.
-  const stoppedByCap = err => err?.code === 'cap';
+  // llm.js sent nothing: the admin stopped all agents, or the office reached its spending cap.
+  const stoppedByPause = err => err?.code === 'paused', stoppedByCap = err => err?.code === 'cap';
+  const agentsPaused = () => settings.get('agents_paused') === true;
 
   // ---- The runs: one per office at a time ----
 
@@ -233,7 +234,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     let data = null;
     try { data = (await llm.chat({ agentId: 'nina', step: 'convocazione', office: id, vars: { richiesta, squadra: teamText() }, json: true })).data; }
     catch (err) {
-      if (stoppedByCap(err)) throw err;      // not Nina's fault: the meeting must stop here
+      if (stoppedByPause(err) || stoppedByCap(err)) throw err;      // not Nina's fault: the meeting must stop here
       log.error(`[pipeline] ${id}: convocazione di Nina non usabile, uso la tabella dei servizi:`, err.message);
     }
     const ids = list => [...new Set(list.filter(x => typeof x === 'string').map(x => x.trim().toLowerCase()))].filter(x => members.has(x));
@@ -318,6 +319,11 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       }
       changed(id);
     } catch (err) {
+      if (stoppedByPause(err)) {                                   // no error: it goes on when the admin restarts the agents
+        q.status.run('pending', null, now(), id);
+        paused(id, speaker); changed(id);
+        return log.log(`[pipeline] ${id}: riunione in pausa, gli agenti sono fermi`);
+      }
       const why = reason(err);
       const text = stoppedByCap(err) ? why : clip({
         convocazione: `La riunione non è partita: ${why}`,
@@ -360,6 +366,10 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       q.work.run('done', null, now(), id);
       changed(id);
     } catch (err) {
+      if (stoppedByPause(err)) {                                   // the work stays `running`: the same row that a restart resumes
+        paused(id, owner); changed(id);
+        return log.log(`[pipeline] ${id}: lavoro in pausa, gli agenti sono fermi`);
+      }
       const why = reason(err);
       const text = stoppedByCap(err) ? why : clip(phase ? `${nameOf(owner)} non è riuscito a scrivere il documento della fase «${phase.titolo}»: ${why}` : `Il lavoro non è partito: ${why}`, 2000);
       if (why === 'errore interno del server') log.error(`[pipeline] ${id}:`, err);
@@ -380,6 +390,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     const t = now(), cap = settings.get('meetings_per_day');
     const waiting = q.meetingsSince.get(t - DAY).n >= cap;
     q.newMeeting.run(id, waiting ? 'waiting' : 'pending', t, t);
+    if (!waiting && agentsPaused()) return Promise.resolve(false);  // saved as pending: it starts with resumeAfterPause
     if (!waiting) return launch(id, meeting);
     log.log(`[pipeline] ${id}: limite di ${cap} riunioni al giorno raggiunto, la riunione aspetta`);
     return notice(`riunione in attesa per «${row.project}»`, [
@@ -392,6 +403,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
   function retry(id) {
     session(id);
     if (runs.has(id)) throw new PipelineError(409, 'La squadra sta già lavorando a questo ufficio: aspetta che finisca.');
+    if (agentsPaused()) throw new PipelineError(409, 'Gli agenti sono fermi: premi «Riaccendi» in alto, poi riprova.');
     const m = q.meeting.get(id);
     if (!m) { const t = now(); q.newMeeting.run(id, 'pending', t, t); return launch(id, meeting); }
     if (m.status !== 'done') return launch(id, meeting);
@@ -401,10 +413,30 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
 
   /** At start: the runs a restart cut short continue from their last saved step. -> how many. */
   function resume() {
+    if (agentsPaused()) { log.log('[pipeline] gli agenti sono fermi: niente riparte finché l’amministratore non li riaccende'); return 0; }
     let n = 0;
     for (const r of q.unfinished.all()) if (launch(r.session_id, r.status === 'done' ? work : meeting)) n++;
     if (n) log.log(`[pipeline] riprendo ${n} lavori rimasti a metà`);
     return n;
+  }
+
+  let resuming = null, resumed = new Set();
+  /**
+   * The admin restarts the agents: what the pause held back goes on, one office after the other. Those are the rows
+   * still pending or running; a meeting or a work that stopped with an error, or that waits for the admin, stays so.
+   * -> a promise for the end of the queue; it never rejects.
+   */
+  function resumeAfterPause() {
+    resumed = new Set();                                           // after a second pause every office gets its turn again
+    resuming ??= (async () => {
+      while (!agentsPaused()) {
+        const next = q.unfinished.all().find(r => !runs.has(r.session_id) && !resumed.has(r.session_id));
+        if (!next) break;
+        resumed.add(next.session_id);
+        await launch(next.session_id, next.status === 'done' ? work : meeting);
+      }
+    })().catch(err => log.error('[pipeline] ripresa dopo la pausa non riuscita:', err.message)).finally(() => { resuming = null; });
+    return resuming;
   }
 
   // The admin's edits: { voci?, tempi?, note? }; what is left out stays as in `base`.
@@ -535,6 +567,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       hours: hoursCheck(m?.procedure, quotesOf(id)[0]),
       cost: usage ? usage.ofOffice(id) : null,
       budget: budget ? budget.of(id) : null,
+      agents_paused: agentsPaused(),
       questions: q.questions.all(id).map(x => ({ id: x.id, quote_version: x.quote_version, question: x.question, answer: x.answer, wants_change: !!x.wants_change, at: x.created_at })),
       payments: q.payments.all(id),
       documents: documentsOut(id),
@@ -575,5 +608,5 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     return d ? { n, title: d.title, body: d.body, member: who(d.member_id), at: d.created_at } : null;
   }
 
-  return { start, retry, resume, approveQuote, reviseQuote, ask, depositPaid, view, publicView, document, changed, running: id => runs.get(id) || null };
+  return { start, retry, resume, resumeAfterPause, approveQuote, reviseQuote, ask, depositPaid, view, publicView, document, changed, running: id => runs.get(id) || null };
 }

@@ -124,13 +124,40 @@ test('the admin sees the cost of the models, and a warning when the hours of the
   await expect(page.locator('#st-cost')).toHaveText('Nessuna risposta');
 });
 
+test('«Ferma tutti» is on every tab: it stops at once, Nina invites to write a mail, and restarting asks first', async ({ page, office }) => {
+  await login(page, office);
+  const pill = page.locator('#a-power-state'), button = page.locator('#a-power-btn');
+  const saved = async () => (await office.api('GET', '/api/admin/settings', null, bearer)).body.settings.agents_paused;
+  await expect(pill).toHaveText('Agenti attivi');
+  await expect(pill).toHaveClass(/s-done/);
+  for (const tab of ['Agenti', 'Impostazioni', 'Uffici']) { await page.getByRole('tab', { name: tab }).click(); await expect(button).toBeVisible(); }
+  await button.click();
+  await expect(pill).toHaveText('Agenti fermi');
+  await expect(pill).toHaveClass(/a-stopped/);
+  await expect(page.locator('#a-dlg')).toBeHidden();
+  expect(await saved()).toBe(true);
+  expect((await office.api('POST', '/api/onboarding/chat', { text: 'Buongiorno' })).body.reply).toContain('info@inkarma.it');
+  await page.reload();                                              // the state is on the server, not in the page
+  await expect(pill).toHaveText('Agenti fermi');
+  await button.click();
+  await expect(page.locator('#a-dlg')).toContainText('un ufficio dopo l’altro');
+  await page.locator('#a-dlg-no').click();
+  await expect(pill).toHaveText('Agenti fermi');
+  await button.click();
+  await page.locator('#a-dlg-yes').click();
+  await expect(pill).toHaveText('Agenti attivi');
+  expect(await saved()).toBe(false);
+});
+
 test('the spending caps are written in dollars, checked, and each office shows spent and cap', async ({ page, office }) => {
   const o = await office.newOffice();
-  await page.route(/\/api\/admin\/sessions\/[^/]+$/, r => r.fulfill({ json: detail(o.id, { cost: { calls: 8, usd: 0.4215, unpriced: 1 }, budget: { spent: 0.45, estimated: 0.0285, which: 'first', cap_cents: 50 } }) }));
+  await page.route(/\/api\/admin\/sessions\/[^/]+$/, r => r.fulfill({ json: detail(o.id, { cost: { calls: 8, usd: 0.4215, unpriced: 1 }, budget: { spent: 0.45, estimated: 0.0285, which: 'first', cap_cents: 50 },
+    agents_paused: true, meeting: { status: 'pending', error: null, attendees: [], agenda: [], contributions: [], procedure: null } }) }));
   await login(page, office);
   await page.locator('.a-item').first().click();
   await expect(page.locator('#a-cost')).toContainText('Spesi 0,45 $ su 0,50 $ (tetto prima dell’acconto)');
   await expect(page.locator('#a-cost')).toContainText('0,03 $ sono una stima');
+  await expect(page.locator('#a-detail')).toContainText('In pausa: gli agenti sono fermi');
   await page.getByRole('tab', { name: 'Impostazioni' }).click();
   await expect(page.locator('#st-cap-first')).toHaveValue('0,50');
   await expect(page.locator('#st-cap-total')).toHaveValue('3,00');
