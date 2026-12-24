@@ -8,7 +8,7 @@ import { WebSocketServer } from 'ws';
 import { ROOT } from './config.js';
 import { hashToken, newId } from './db.js';
 import { normalize } from './adapters.js';
-import { isObject } from './lib.js';
+import { addressBlock, isObject } from './lib.js';
 import { createTenants, publicBrief } from './tenants.js';
 import { runTurn, briefSummary, checkBrief, validEmail } from './onboarding.js';
 import { sessionMail, adminMail } from './mailer.js';
@@ -39,6 +39,7 @@ const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
 const AGENTS_PAUSED = 'Ciao, sono Nina! In questo momento la chat è in pausa e non posso risponderti. Premi «Parla con una persona» qui sotto, o scrivi a info@inkarma.it: ti ricontattiamo noi appena possibile.';
 const ADMIN_COOKIE = 'o3d_admin';
+const LOBBY_MAILS = 20;                                            // contact requests from the lobby mailed to the admin in 24 hours
 const ADMIN_SESSION_MS = 12 * HOUR;
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json',
@@ -114,7 +115,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
   // The address of the visitor, as nginx saw it: X-Real-IP, or the last entry of X-Forwarded-For (nginx adds it at the
   // end). What comes before, and CF-Connecting-IP, can be written by the visitor, so they do not count.
   const clientIp = req => (cfg.trustProxy && (req.headers['x-real-ip'] || String(req.headers['x-forwarded-for'] || '').split(',').pop().trim())) || req.socket.remoteAddress || '';
-  const ipHash = req => hashToken('ip:' + clientIp(req)).slice(0, 32);
+  const ipHash = req => hashToken('ip:' + addressBlock(clientIp(req))).slice(0, 32);
 
   // Admin sessions of the /admin page: in memory, by the hash of the cookie, so a restart logs everybody out.
   const adminSessions = new Map();
@@ -208,11 +209,14 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
     try {
       const body = await readJson(req).catch(err => { throw new ContactError(err.status === 413 ? 413 : 400, err.status === 413 ? 'Richiesta troppo grande.' : 'Il corpo della richiesta deve essere un oggetto JSON.'); });
       const c = checkContact(body, { known: !!t });
-      contacts.add(c, { ipHash: ipHash(req), sessionId: t?.id });
-      if (cfg.adminEmail) mailer.send(adminMail({ to: cfg.adminEmail, subject: t ? `un cliente vuole parlare con voi (${t.row.project})` : 'una persona vuole parlare con voi', lines: [
+      const { today } = contacts.add(c, { ipHash: ipHash(req), sessionId: t?.id });
+      // Someone may flood the lobby form: after some mails in a day the admin reads the rest in /admin.
+      const lastMail = !t && today === LOBBY_MAILS;
+      if (cfg.adminEmail && (t || today <= LOBBY_MAILS)) mailer.send(adminMail({ to: cfg.adminEmail, subject: t ? `un cliente vuole parlare con voi (${t.row.project})` : 'una persona vuole parlare con voi', lines: [
         t ? `Dall’ufficio «${t.row.project}».` : 'Dalla lobby di Office3D.',
         `Nome: ${c.name || t?.row.client_name || '—'}`, `Email: ${c.email || t?.row.email || '—'}`, `Telefono: ${c.phone || '—'}`,
         '', c.message, '', `Le richieste sono in ${cfg.publicUrl}/admin, scheda «Richieste».`,
+        ...(lastMail ? [`Nelle ultime 24 ore ne sono arrivate ${LOBBY_MAILS} dalla lobby: le prossime non arrivano per email, le trovi solo lì.`] : []),
       ] })).catch(err => log.error('[mail] avviso di una richiesta di contatto non riuscito:', err.message));
       return json(res, 201, { ok: true });
     } catch (err) {

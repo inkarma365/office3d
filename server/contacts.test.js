@@ -7,6 +7,7 @@ import { loadTeam } from './tenants.js';
 import { createApp } from './server.js';
 import { config } from './config.js';
 import { validPhone } from './contacts.js';
+import { addressBlock } from './lib.js';
 import { GREETING, PERSON_CHECKS, NINA_SYSTEM_PROMPT } from './prompts.js';
 
 const lines = [];
@@ -108,6 +109,28 @@ test('limits: per address and per day, for the whole lobby, and a few tries a mi
   assert.equal(more.status, 429); assert.equal(more.headers.get('retry-after'), '60');
 });
 
+test('one IPv6 connection is one visitor, whatever address it takes', async () => {
+  const from = ip => call('POST', '/api/contact', good, { 'X-Real-IP': ip });
+  for (let i = 1; i <= 5; i++) assert.equal((await from(`2001:db8:1:2::${i}`)).status, 201);
+  assert.equal((await from('2001:db8:1:2:aaaa:bbbb:cccc:dddd')).status, 429, 'same block');
+  assert.equal((await from('2001:db8:1:3::1')).status, 201, 'another block');
+  assert.deepEqual(['203.0.113.7', '::ffff:203.0.113.7', '2001:DB8:1:2::9', '::1', 'fe80::1%eth0', '', 'boh:'].map(addressBlock),
+    ['203.0.113.7', '203.0.113.7', '2001:db8:1:2::/64', '0:0:0:0::/64', 'fe80:0:0:0::/64', '', 'boh:']);
+});
+
+test('many messages from the lobby do not fill the admin\'s mailbox, and all of them are kept', async () => {
+  for (let i = 0; i < 25; i++) assert.equal((await call('POST', '/api/contact', good)).status, 201);
+  assert.equal(sent.length, 20);
+  assert.doesNotMatch(sent[18].text, /non arrivano per email/); assert.match(sent[19].text, /le prossime non arrivano per email/);
+  assert.equal((await list()).open, 25);
+  const o = newOffice();                                             // a client is never held back by the lobby
+  await call('POST', `/api/s/${o.id}/contact`, { message: 'Ciao' }, { Authorization: 'Bearer ' + o.viewer });
+  assert.equal(sent.length, 21);
+  clock += 25 * 60 * 60 * 1000;
+  await call('POST', '/api/contact', good);
+  assert.equal(sent.length, 22, 'the next day is a new day');
+});
+
 test('a client writes from their office with their key: the server knows who they are', async () => {
   const a = newOffice(), b = newOffice(), path = `/api/s/${a.id}/contact`;
   for (const h of [{}, { Authorization: 'Bearer ' + b.viewer }, { Authorization: 'Bearer ' + a.orch }, { 'X-Office-Token': a.orch }, admin])
@@ -128,7 +151,8 @@ test('another site cannot post the form, and only the admin reads and closes the
   assert.equal((await call('GET', '/api/contact')).status, 405);
   await call('POST', '/api/contact', { ...good, message: 'Prima' }); clock += 1000;
   await call('POST', '/api/contact', { ...good, message: 'Seconda' });
-  const [second] = (await list()).requests, path = `/api/admin/contacts/${second.id}`;
+  const [first, second] = (await list()).requests, path = `/api/admin/contacts/${second.id}`;
+  assert.deepEqual([first.message, second.message], ['Prima', 'Seconda'], 'who has waited longest comes first');
   for (const [m, p] of [['GET', '/api/admin/contacts'], ['POST', path]]) for (const h of [{}, { Authorization: 'Bearer nope' }])
     assert.equal((await call(m, p, m === 'POST' ? { done: true } : undefined, h)).status, 401);
   // With the cookie of the page, a write must come from a page of this site.
@@ -139,7 +163,7 @@ test('another site cannot post the form, and only the admin reads and closes the
   assert.equal(done.status, 200); assert.equal(done.body.open, 1);
   assert.deepEqual(done.body.requests.map(r => [r.message, !!r.doneAt]), [['Prima', false], ['Seconda', true]], 'the open ones come first');
   const back = await call('POST', path, { done: false }, admin);
-  assert.deepEqual(back.body.requests.map(r => [r.message, r.doneAt]), [['Seconda', null], ['Prima', null]]);
+  assert.deepEqual(back.body.requests.map(r => [r.message, r.doneAt]), [['Prima', null], ['Seconda', null]]);
   for (const body of [{}, { done: 'sì' }, { done: true, extra: 1 }]) assert.equal((await call('POST', path, body, admin)).status, 400);
   assert.equal((await call('POST', '/api/admin/contacts/9999', { done: true }, admin)).status, 404);
 });
