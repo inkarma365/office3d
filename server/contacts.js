@@ -40,26 +40,27 @@ export function createContacts(raw, { limits, now = () => Date.now() }) {
     list: raw.prepare(`SELECT c.id, c.message, c.created_at, c.done_at, c.session_id, s.project, COALESCE(c.name, s.client_name) AS name,
         COALESCE(c.email, s.email) AS email, c.phone
       FROM contact_requests c LEFT JOIN sessions s ON s.id = c.session_id
-      ORDER BY c.done_at IS NOT NULL, c.created_at DESC, c.id DESC LIMIT ?`),
+      ORDER BY c.done_at IS NOT NULL, CASE WHEN c.done_at IS NULL THEN c.id ELSE -c.id END LIMIT ?`),
     open: raw.prepare('SELECT COUNT(*) AS n FROM contact_requests WHERE done_at IS NULL'),
     done: raw.prepare('UPDATE contact_requests SET done_at = ? WHERE id = ?'),
   };
   return {
-    /** Saves a checked request. The limits count what is saved, so they survive a restart. */
+    /** Saves a checked request. The limits count what is saved, so they survive a restart. -> { id, today }: how many came from the lobby in 24 hours. */
     add(request, { ipHash, sessionId = null }) {
       const since = now() - DAY;
       if (sessionId ? q.byOffice.get(sessionId, since).n >= limits.contactsPerIpPerDay : q.byIp.get(ipHash, since).n >= limits.contactsPerIpPerDay)
         throw new ContactError(429, 'Oggi ci hai già scritto più volte: abbiamo i tuoi messaggi. Per altro scrivi a info@inkarma.it.');
       if (!sessionId && q.lobby.get(since).n >= limits.contactsPerDay)
         throw new ContactError(503, 'Oggi non riusciamo a ricevere altri messaggi da qui. Scrivi a info@inkarma.it.');
-      return Number(q.add.run(sessionId, request.name, request.email, request.phone, request.message, ipHash, now()).lastInsertRowid);
+      const id = Number(q.add.run(sessionId, request.name, request.email, request.phone, request.message, ipHash, now()).lastInsertRowid);
+      return { id, today: q.lobby.get(since).n };
     },
     /**
      * A client's question that the agents could not answer (server/pipeline.js) becomes a request too, so the admin has
      * one list. The server writes it, not a person at the form: no address, and it uses up none of the office's messages.
      */
     addQuestion: (sessionId, question) => Number(q.add.run(sessionId, null, null, null, clip(`Domanda sul preventivo: ${question}`, MAX_MESSAGE), '', now()).lastInsertRowid),
-    /** For the admin: the open ones first, the newest on top. */
+    /** For the admin: the open ones first, and among them who has waited longest; then the done ones, the newest first. */
     list: (limit = 200) => ({
       open: q.open.get().n,
       requests: q.list.all(limit).map(r => ({ id: r.id, name: r.name, email: r.email, phone: r.phone, message: r.message, createdAt: r.created_at, doneAt: r.done_at,
