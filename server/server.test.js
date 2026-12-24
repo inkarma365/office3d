@@ -546,7 +546,7 @@ test('the team’s questions: a person sends them, the client answers with their
     for (const body of [undefined, {}, { questions: [] }, { questions: 'x' }, { questions: [{ id: q.id, text: 'Ok?' }], extra: 1 }]) assert.equal((await call('POST', `${at}/team-questions`, body, admin)).status, 400);
     assert.equal((await call('POST', `${at}/quote/redo`, {}, admin)).status, 409, 'no answers yet');
     assert.equal((await call('POST', `${at}/team-questions`, { questions: [{ id: q.id, text: q.question }] }, admin)).status, 200);
-    assert.deepEqual((await call('GET', `${mine}/project`, undefined, key)).body.teamQuestions, [{ id: q.id, question: 'Quante foto hai?', answer: null }]);
+    assert.deepEqual((await call('GET', `${mine}/project`, undefined, key)).body.teamQuestions.map(x => [x.id, x.question, x.answer]), [[q.id, 'Quante foto hai?', null]]);
     assert.equal((await call('GET', `${mine}/answers`, undefined, key)).status, 405);
     assert.equal((await call('POST', `${mine}/answers`, { answers: [{ id: q.id, text: 'Trenta' }], extra: 1 }, key)).status, 400);
     const ok = await call('POST', `${mine}/answers`, { answers: [{ id: q.id, text: 'Trenta' }] }, key);

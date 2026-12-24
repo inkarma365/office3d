@@ -298,10 +298,11 @@ test('the client view: no draft, no email, no errors, no hours; the quote and wh
   assert.equal(f.meeting.status, 'pending'); assert.ok(!JSON.stringify(f).includes('OpenRouter'));
   const { pipeline, s } = await drafted(o);
   let p = pipeline.publicView(s.id);
-  assert.deepEqual(Object.keys(p), ['stage', 'meeting', 'quote', 'decisions', 'teamQuestions', 'canAnswer', 'questions', 'questionsLeft', 'documents', 'terms', 'documentsWaiting', 'drafts', 'feed', 'chat', 'chatLeft', 'payments', 'canPay']);
+  assert.deepEqual(Object.keys(p), ['stage', 'meeting', 'quote', 'decisions', 'teamQuestions', 'canAnswer', 'questions', 'questionsLeft', 'documents', 'terms', 'documentsWaiting', 'drafts', 'feed', 'chat', 'chatLeft', 'payments', 'paidAt', 'canPay']);
   assert.equal(p.quote, null, 'the draft is not shown');
   assert.equal(p.meeting.status, 'done');
-  assert.deepEqual(p.meeting.procedure.fasi[0], { titolo: 'Design', responsabile: { id: 'marta', name: 'Marta' }, attivita: 'Bozze', consegna: 'Mockup' });
+  assert.deepEqual(p.meeting.procedure.fasi[0], { titolo: 'Design', responsabile: { id: 'marta', name: 'Marta' }, attivita: 'Bozze', consegna: 'Mockup', dopo: [] });
+  assert.deepEqual(p.meeting.procedure.fasi.map(f => f.dopo), [[], [1]], 'which phase waits for which');
   assert.deepEqual(p.meeting.interventi[0], { member: { id: 'marta', name: 'Marta' }, attivita: ['Analisi'] }, 'what, never how long');
   assert.ok(!JSON.stringify(p).includes('mario@') && !/"ore"|"hours"/.test(JSON.stringify(p)));
   assert.deepEqual(p.canPay, { deposit: false, balance: false, online: false });
@@ -311,7 +312,7 @@ test('the client view: no draft, no email, no errors, no hours; the quote and wh
   assert.equal(p.quote.balance_cents, 219601 - 109801);
   assert.equal(p.questionsLeft, 10);
   assert.deepEqual(p.canPay, { deposit: true, balance: false, online: false });
-  assert.deepEqual(p.payments, { deposit: 'none', balance: 'none' });
+  assert.deepEqual([p.payments, p.paidAt], [{ deposit: 'none', balance: 'none' }, { deposit: null, balance: null }]);
 });
 
 test('questions: Giulio answers with the quote in hand, a change request goes to the admin, at most 10 per quote', async () => {
@@ -357,6 +358,7 @@ test('deposit paid: thanks to the client, then the first piece is written, check
   assert.match(read.text, /«Bozza Design», versione 1/); assert.ok(!/più attenzione/.test(read.text));
   assert.equal(await pipeline.depositPaid(s.id), false, 'the work starts once');
   assert.deepEqual(pipeline.publicView(s.id).payments, { deposit: 'paid', balance: 'none' });
+  assert.deepEqual(pipeline.publicView(s.id).paidAt, { deposit: 2, balance: null });
 
   // The person sends it, the client approves it: the next piece reads it and starts.
   const [d] = v.drafts;
@@ -588,7 +590,9 @@ test('an agent asks the client: a person reads the question first, the agent sle
   // The owner trusts the agents: it reaches the client at once.
   const d = setup({ values: { client_direct: true } }); d.script.lavoro = [tool('chiedi_al_cliente', { domanda: 'Che colore?' })];
   const w = await working(d);
-  assert.equal(w.pipeline.publicView(w.s.id).teamQuestions.length, 1); assert.match(toClient(w.sent).at(-1).text, /Che colore\?/);
+  const [asked] = w.pipeline.publicView(w.s.id).teamQuestions; assert.deepEqual([asked.member, asked.answered_at], [{ id: 'marta', name: 'Marta' }, null], 'who asks');
+  assert.match(toClient(w.sent).at(-1).text, /Che colore\?/);
+  const told = (await w.pipeline.answerTeam(w.s.id, [{ id: asked.id, text: 'Verde' }])).teamQuestions[0]; assert.ok(told.answered_at >= told.at);
 });
 
 test('a restart in the middle of the work goes on from the saved lines and pays for nothing twice', async () => {
@@ -832,7 +836,9 @@ test('the client sees decisions only with a quote, questions only when a person 
   await rejects(pipeline.sendTeamQuestions(s.id, [{ id: first.id, text: 'x'.repeat(301) }]), 400);
   await pipeline.sendTeamQuestions(s.id, [{ id: first.id, text: 'Hai già le foto dei dolci?' }], open(pipeline, s.id).slice(1).map(x => x.id));
   p = pipeline.publicView(s.id);
-  assert.deepEqual(p.teamQuestions, [{ id: first.id, question: 'Hai già le foto dei dolci?', answer: null }]);
+  const [asked] = p.teamQuestions;
+  assert.deepEqual(asked, { id: first.id, question: 'Hai già le foto dei dolci?', answer: null, member: null, at: asked.at, answered_at: null });
+  assert.ok(asked.at > 0, 'the diary says when it was asked');
   assert.equal(pipeline.view(s.id).teamQuestions.length, 1, 'the one taken out is gone');
   assert.deepEqual(p.decisions, [], 'still no quote');
   const [mail] = toClient(sent);
