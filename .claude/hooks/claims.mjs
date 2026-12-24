@@ -10,7 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const TTL_MS = Number(process.env.CLAIMS_TTL_MS) || 15 * 60 * 1000;   // CLAIMS_* variables exist for the tests
-const BUSY_MS = 250;                                                  // a busy database is never waited on longer than this
+const BUSY_MS = Number(process.env.CLAIMS_BUSY_MS) || 250;            // a busy database is never waited on longer than this
 const FILE_TOOLS = new Set(['Edit', 'Write', 'MultiEdit', 'NotebookEdit']);
 const WIN = process.platform === 'win32';
 const nowMs = () => Number(process.env.CLAIMS_NOW) || Date.now();
