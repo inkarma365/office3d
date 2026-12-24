@@ -16,6 +16,8 @@ const ROBOT_BODIES = {
   modulo: { label: 'Modulo', R: .44, h: .65, taper: .86, crown: .189 },
 };
 const BODIES = { ...CLASSIC_BODIES, ...ROBOT_BODIES };
+// The pilot is selectable in the office while the tenant catalog keeps its existing body set.
+const OFFICE_BODIES = { ...BODIES, rocca: { label: 'Rocca', R: .37, h: .62, taper: .85, crown: .20 } };
 const FACE_STYLES = { classic: 'Classica', pixel: 'Pixel', anime: 'Occhioni', minimal: 'Essenziale' };
 const ACCESSORIES = { headphones: 'Cuffie', beanie: 'Berretto', cap: 'Cappellino', glasses: 'Occhiali', antenna: 'Antenna', scarf: 'Sciarpa', backpack: 'Zaino', mug: 'Tazza' };
 const HATS = ['beanie', 'cap'];
@@ -125,7 +127,7 @@ function buildRig(a) {
   const L = a.look = { ...a.look, color: a.color, accessories: [...(a.look.accessories || [])] };
   forgetFaces(a);                                       // a new look: the old portraits must not be shown again
   if (a.rig) { a.g.remove(a.rig); releaseRig(a.rig); }
-  const S = Object.hasOwn(BODIES, L.body) ? BODIES[L.body] : BODIES.round, rig = a.rig = new THREE.Group(); a.g.add(rig);
+  const S = Object.hasOwn(OFFICE_BODIES, L.body) ? OFFICE_BODIES[L.body] : BODIES.round, rig = a.rig = new THREE.Group(); a.g.add(rig);
   const animal = uiPrefs.crew === 'pets' ? ANIMALS[petSpecies(a)] : null;
   if (animal) L.species = petSpecies(a);
   const fur = animal ? M(animal.fur, { roughness: .95 }) : null;
@@ -133,18 +135,24 @@ function buildRig(a) {
   if (L.intern) rig.scale.setScalar(.9);
   const mBody = M(L.color, { roughness: .5 }), mTrim = M(L.trim, { roughness: .45 }), mAcc = M(L.accent, { roughness: .75 });
   const pelvis = a.pivot = new THREE.Group(); pelvis.position.y = a.pelvisY; rig.add(pelvis);
-  const pts = []; for (let i = 0; i <= 24; i++) { const t = i / 24; pts.push(new THREE.Vector2(Math.max(bodyRadius(S, t), .001), t * S.h)); }
-  const shell = !animal && Object.hasOwn(ROBOT_BODIES, L.body);
+  const tracked = !animal && L.body === 'rocca';
+  const shell = tracked || (!animal && Object.hasOwn(ROBOT_BODIES, L.body));
+  a.tracks = null;
   const torso = shell && S.sides ? mBody.clone() : mBody;
   if (torso !== mBody) torso.flatShading = true;
-  part(new THREE.LatheGeometry(pts, shell && S.sides || 32), torso, pelvis);
+  if (tracked) part(roundedBox(.65, S.h, .46, .10, .014), torso, pelvis, 0, S.h / 2);
+  else {
+    const pts = []; for (let i = 0; i <= 24; i++) { const t = i / 24; pts.push(new THREE.Vector2(Math.max(bodyRadius(S, t), .001), t * S.h)); }
+    part(new THREE.LatheGeometry(pts, shell && S.sides || 32), torso, pelvis);
+  }
   // status light on the chest
-  const zc = bodyRadius(S, .55);
+  const zc = tracked ? .248 : bodyRadius(S, .55);
   const badge = part(new THREE.CylinderGeometry(.085, .085, .03, 20), mTrim, pelvis, 0, S.h * .55, zc - .005); badge.rotation.x = Math.PI / 2;
   a.lightMat = new THREE.MeshBasicMaterial({ color: STATUS[a.state].hex });
   const light = part(new THREE.CylinderGeometry(.05, .05, .034, 16), a.lightMat, pelvis, 0, S.h * .55, zc + .002, false); light.rotation.x = Math.PI / 2;
   // legs
   a.hips = [-1, 1].map(s => { const hip = new THREE.Group(); hip.position.set(s * S.R * .42, .06, 0); pelvis.add(hip);
+    if (tracked) return hip;
     part(new THREE.CylinderGeometry(.075, .068, LEG - .06, 12), fur || JOINT, hip, 0, -(LEG - .06) / 2);
     const foot = part(new THREE.SphereGeometry(animal ? .12 : .095, 14, 10), fur || mTrim, hip, 0, -LEG + .07, .04); foot.scale.set(1, .6, 1.45); return hip; });
   // arms (office code drives armL/armR)
@@ -277,7 +285,7 @@ function releaseGeometry(g) {
 // Frees what a robot's objects hold on the GPU: geometries (shared ones by their count) and the robot's own materials.
 function releaseRig(root) {
   const shared = new Set([JOINT, ...Object.values(mats)]), owned = new Set();
-  root.traverse(o => { if (o.isSprite) return; if (o.geometry) releaseGeometry(o.geometry); if (o.material && !shared.has(o.material)) owned.add(o.material); });
+  root.traverse(o => { if (o.isSprite) return; if (o.isInstancedMesh) o.dispose(); if (o.geometry) releaseGeometry(o.geometry); if (o.material && !shared.has(o.material)) owned.add(o.material); });
   owned.forEach(m => m.dispose());
 }
 
@@ -286,6 +294,26 @@ function buildRobotShell(a, S, body, trim, accent) {
   const { head, pivot, look } = a;
   const chestY = S.h * .55, chestZ = bodyRadius(S, .55);
   const panel = (parent, mat, w, h, d, r, x, y, z) => part(roundedBox(w, h, d, r, .014), mat, parent, x, y, z);
+  if (look.body === 'rocca') {
+    panel(head, body, .72, .39, .38, .13, 0, 0, -.025);
+    panel(head, JOINT, .655, .29, .075, .085, 0, 0, .166);
+    for (const side of [-1, 1]) {
+      const belt = part(roundedBox(.456, .18, .174, .089, .009), JOINT, pivot, side * .30, -.183, 0);
+      belt.rotation.y = Math.PI / 2;
+      for (const z of [-.14, .14]) {
+        const hub = part(new THREE.CylinderGeometry(.075, .075, .025, 12), trim, pivot, side * .397, -.183, z, false);
+        hub.rotation.z = Math.PI / 2;
+      }
+    }
+    const links = new THREE.InstancedMesh(new THREE.BoxGeometry(.215, .018, .059), accent, 32);
+    links.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // The full orbit bounds every shoe, so culling never needs a per-frame bounds scan.
+    links.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -.183, 0), .54);
+    pivot.add(keepLive(links));
+    a.tracks = { links, phases: [0, 0], matrix: new THREE.Matrix4() };
+    updateRoccaTracks(a.tracks, 0, 0, true);
+    return [.59, .237, .223];
+  }
   if (look.body === 'orbita') {
     const helmet = part(new THREE.SphereGeometry(1, 32, 24), body, head, 0, 0, -.047);
     helmet.scale.set(.36, .277, .252);
@@ -324,6 +352,27 @@ function buildRobotShell(a, S, body, trim, accent) {
   const rim = [.075, .096, .117].map(y => new THREE.Vector2(bodyRadius(S, y / S.h) + .008, y));
   part(new THREE.LatheGeometry(rim, 32), trim, pivot);
   return [.407, .248, .225];
+}
+
+// Each side advances by distance plus its share of a turn. Both sides share one instance buffer.
+function updateRoccaTracks(tracks, travel, turn, initial = false) {
+  if (!initial && Math.abs(travel) + Math.abs(turn) < .00001) return;
+  const { links, phases, matrix } = tracks;
+  const half = .14, radius = .11, line = 2 * half, curve = Math.PI * radius, length = 2 * (line + curve);
+  for (let side = 0; side < 2; side++) {
+    const x = side === 0 ? -.30 : .30;
+    phases[side] = ((phases[side] + travel - x * turn) % length + length) % length;
+    for (let i = 0; i < 16; i++) {
+      let t = (phases[side] + i * length / 16) % length, y, z, angle;
+      if (t < line) { y = radius; z = t - half; angle = 0; }
+      else if ((t -= line) < curve) { angle = t / radius; y = radius * Math.cos(angle); z = half + radius * Math.sin(angle); }
+      else if ((t -= curve) < line) { y = -radius; z = half - t; angle = Math.PI; }
+      else { angle = Math.PI + (t - line) / radius; y = radius * Math.cos(angle); z = -half + radius * Math.sin(angle); }
+      matrix.makeRotationX(angle).setPosition(x, -.183 + y, z);
+      links.setMatrixAt(side * 16 + i, matrix);
+    }
+  }
+  links.instanceMatrix.needsUpdate = true;
 }
 
 function buildAnimal(a, animal, fur) {

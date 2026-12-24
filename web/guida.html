@@ -336,10 +336,10 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
   // Scheda keys that only feed the drawing or the tests: never shown as text to the reader.
   var NASCOSTE = { tipo: 1, R: 1, h: 1, taper: 1, crown: 1, sides: 1, forma: 1, citta: 1 };
   var TIPI = { robot: 'Il robot', luogo: 'Il luogo', oggetto: "L'oggetto", citta: 'La città', strumento: 'Lo strumento', edificio: "L'edificio", catalogo: 'Il catalogo' };
-  var MODELLI = { round: 'Rotondo', tall: 'Alto', compact: 'Compatto', orbita: 'Orbita', prisma: 'Prisma', modulo: 'Modulo' };
+  var MODELLI = { round: 'Rotondo', tall: 'Alto', compact: 'Compatto', orbita: 'Orbita', prisma: 'Prisma', modulo: 'Modulo', rocca: 'Rocca' };
   // Default colours per body model, from the office palette (team colours and trims), so each model looks different.
   var MODEL_COLORS = { round: ['#3FA7D6', '#15212A', '#FFB400'], tall: ['#F25F5C', '#F4F1EA', '#2B59C3'], compact: ['#59CD90', '#15212A', '#E4572E'],
-    orbita: ['#A78BFA', '#15212A', '#FFB400'], prisma: ['#FAC05E', '#15212A', '#2B59C3'], modulo: ['#2EC4B6', '#F4F1EA', '#E4572E'] };
+    orbita: ['#A78BFA', '#15212A', '#FFB400'], prisma: ['#FAC05E', '#15212A', '#2B59C3'], modulo: ['#2EC4B6', '#F4F1EA', '#E4572E'], rocca: ['#3FA7D6', '#F4F1EA', '#FFB400'] };
   var NEW_DAYS = 14;     // a voce linked from a news entry this recent gets the "Nuovo" badge
   var FOLD_OVER = 12, FOLD_SHOW = 9;   // a section with more voci than FOLD_OVER first shows FOLD_SHOW of them
   var OLD_DAYS = 60;     // the date stamp turns amber when the guide is older than this
@@ -413,8 +413,12 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
       right.push(x.toFixed(3) + ' ' + Y(t * S.h)); left.unshift((-x).toFixed(3) + ' ' + Y(t * S.h));
     }
     var p = [];
-    var hipX = S.R * .42;
-    [-1, 1].forEach(function (k) {
+    var hipX = S.R * .42, tracked = forma === 'rocca';
+    if (tracked) [-1, 1].forEach(function (k) {           // seen from the front: a dark belt with its shoes
+      p.push('<rect x="' + (k * .3 - .1).toFixed(3) + '" y="' + Y(-.07) + '" width=".2" height=".23" rx=".05" fill="#2A3035"/>');
+      [-.11, -.18, -.25].forEach(function (y) { p.push('<rect x="' + (k * .3 - .108).toFixed(3) + '" y="' + Y(y) + '" width=".216" height=".025" fill="' + C.acc + '"/>'); });
+    });
+    else [-1, 1].forEach(function (k) {
       p.push('<rect x="' + (k * hipX - .07).toFixed(3) + '" y="' + Y(.06) + '" width=".14" height="' + (LEG - .02) + '" rx=".05" fill="#2A3035"/>');
       p.push('<ellipse cx="' + (k * hipX).toFixed(3) + '" cy="' + Y(-LEG + .07) + '" rx=".12" ry=".065" fill="' + C.trim + '"/>');
     });
@@ -934,7 +938,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
 -->
 <script type="application/json" id="guida-dati">
 {
-  "aggiornato": "2026-12-03",
+  "aggiornato": "2026-12-23",
   "intro": {
     "titolo": "Office3D, spiegato bene",
     "sottotitolo": "Tutto quello che la piattaforma fa oggi, in una pagina.",
@@ -962,7 +966,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
       },
       {
         "etichetta": "modelli di robot",
-        "valore": "6"
+        "valore": "7"
       },
       {
         "etichetta": "città",
@@ -2836,7 +2840,7 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     {
       "id": "robot",
       "titolo": "I robot",
-      "descrizione": "Ogni agente è un piccolo robot con uno schermo al posto della faccia: sei corpi, tanti colori, accessori e movimenti.",
+      "descrizione": "Ogni agente è un piccolo robot con uno schermo al posto della faccia: sette corpi, tanti colori, accessori e movimenti.",
       "voci": [
         {
           "id": "robot-tondo",
@@ -3008,6 +3012,37 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
             "h": 0.65,
             "taper": 0.86,
             "crown": 0.189
+          }
+        },
+        {
+          "id": "robot-rocca",
+          "titolo": "Corpo Rocca",
+          "inBreve": "Un robot squadrato e solido che si muove su due cingoli, senza gambe.",
+          "dettagli": [
+            "I cingoli girano quando avanza o cambia direzione e si fermano quando sta fermo.",
+            "Si sceglie per i colleghi dell’ufficio; negli spazi in affitto non c’è."
+          ],
+          "dove": "Personalizza → Modello",
+          "per": [
+            "visitatore",
+            "cliente",
+            "agente",
+            "amministratore"
+          ],
+          "stato": "attivo",
+          "dal": "2026-12-23",
+          "etichette": [
+            "robot",
+            "modello",
+            "corpo"
+          ],
+          "scheda": {
+            "tipo": "robot",
+            "modello": "rocca",
+            "R": 0.37,
+            "h": 0.62,
+            "taper": 0.85,
+            "crown": 0.2
           }
         },
         {
@@ -3600,7 +3635,8 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
               "Compatto",
               "Orbita",
               "Prisma",
-              "Modulo"
+              "Modulo",
+              "Rocca"
             ],
             "nome al massimo": "18 caratteri",
             "dove lavora": [
@@ -5304,6 +5340,14 @@ mark{background:color-mix(in srgb,var(--lit) 45%,transparent);color:inherit;bord
     }
   ],
   "novita": [
+    {
+      "data": "2026-12-23",
+      "titolo": "Rocca, il robot con i cingoli",
+      "testo": "Un nuovo modello per i colleghi dell’ufficio: squadrato, con due cingoli che girano quando si muove.",
+      "voci": [
+        "robot-rocca"
+      ]
+    },
     {
       "data": "2026-12-03",
       "titolo": "Dalla chat con Nina al lavoro pagato",

@@ -12,7 +12,7 @@ test('the lobby: the whole team plus Nina, in Milan, and Nina greets you', async
   expect(await page.evaluate(() => uiPrefs.city)).toBe(await page.evaluate(() => O3D_CITY));
 });
 
-test('new robot models can be selected in the lobby and the choice survives a reload', async ({ page, office }) => {
+test('new robot models can be selected in the lobby and the choice survives a reload', async ({ page, office }, testInfo) => {
   await page.goto(office.url);
   const nina = page.locator('#cust-agents details').filter({ has: page.getByText('Nina', { exact: true }) });
   const openModels = async () => {
@@ -29,16 +29,38 @@ test('new robot models can be selected in the lobby and the choice survives a re
     return [screen.geometry.parameters.width, screen.geometry.parameters.height];
   });
   const screens = [await screenSize()];
-  for (const name of ['Orbita', 'Prisma', 'Modulo']) {
+  for (const name of ['Orbita', 'Prisma', 'Modulo', 'Rocca']) {
     const choice = nina.getByRole('button', { name, exact: true });
     await choice.click();
     await expect(choice).toHaveAttribute('aria-pressed', 'true');
     screens.push(await screenSize());
   }
-  expect(new Set(screens.map(size => size.join(','))).size).toBe(4);
+  expect(new Set(screens.map(size => size.join(','))).size).toBe(5);
+  const trackStats = await page.evaluate(() => {
+    const a = window.agentOffice.agents.find(agent => agent.name === 'Nina');
+    a.path = [new THREE.Vector2(a.g.position.x, a.g.position.z + 1)];
+    a.g.visible = true;
+    a.floor = curFloor;
+    a.yaw = a.yawT = 0;
+    const screen = a.head.children.find(part => part.material?.map === a.faceTex);
+    const bezel = a.head.children.find(part => part.material === JOINT);
+    bezel.geometry.computeBoundingBox();
+    const screenVisible = screen.position.z > bezel.position.z + bezel.geometry.boundingBox.max.z;
+    const instanceCount = a.tracks.links.count;
+    const version = a.tracks.links.instanceMatrix.version;
+    updateAgent(a, .04, .04);
+    const advanced = a.tracks.links.instanceMatrix.version > version;
+    a.path = []; a.spot = null;
+    const stoppedAt = a.tracks.links.instanceMatrix.version;
+    updateAgent(a, .04, .04);
+    renderer.render(scene, camera);
+    return { instanceCount, screenVisible, advanced, stopped: a.tracks.links.instanceMatrix.version === stoppedAt };
+  });
+  expect(trackStats).toEqual({ instanceCount: 32, screenVisible: true, advanced: true, stopped: true });
+  await page.screenshot({path: testInfo.outputPath('rocca-after.png')});
   await page.reload();
   await openModels();
-  await expect(nina.getByRole('button', { name: 'Modulo', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(nina.getByRole('button', { name: 'Rocca', exact: true })).toHaveAttribute('aria-pressed', 'true');
   expect(await screenSize()).toEqual(screens.at(-1));
 });
 

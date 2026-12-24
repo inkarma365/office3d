@@ -253,6 +253,8 @@ function animationPose(a, moving) {
 }
 function updateAgent(a, dt, sdt) {
   const g = a.g;
+  const trackMotion = a.tracks && !reduced;
+  const oldX = trackMotion ? g.position.x : 0, oldZ = trackMotion ? g.position.z : 0, oldYaw = a.yaw;
   // Thinking in a swivel chair: arms on the armrests, looking up, turning the chair slowly from side to side.
   const swivel = !a.path.length && !!a.spot && !!a.spot.chair && a.pose === 'think' && !(a.cheerUntil > performance.now());
   g.visible = a.onRoof ? roofGroup.visible : a.floor === curFloor;
@@ -285,6 +287,12 @@ function updateAgent(a, dt, sdt) {
   if (a.approval && simTime > a.approval.deadline) a.approval.resolve('auto');
   // The look (pose, limbs, face, lights) is only worth its work while the robot is drawn. It restarts from where the pose should be, not from an old one.
   if (!g.visible) { a.lookStale = true; return; }
+  if (trackMotion && (a.yaw !== oldYaw || g.position.x !== oldX || g.position.z !== oldZ)) {
+    const turn = Math.atan2(Math.sin(a.yaw - oldYaw), Math.cos(a.yaw - oldYaw));
+    const heading = oldYaw + turn / 2;
+    const travel = ((g.position.x - oldX) * Math.sin(heading) + (g.position.z - oldZ) * Math.cos(heading)) / bodyScale(a);
+    updateRoccaTracks(a.tracks, travel, turn);
+  }
   const snap = !!a.lookStale; a.lookStale = false;
   animateLook(a, dt, sdt, swivel, moving, snap);
 }
@@ -408,7 +416,7 @@ function animateLook(a, dt, sdt, swivel, moving, snap) {
   }
   a.legs.l += (legL - a.legs.l) * k; a.legs.r += (legR - a.legs.r) * k; a.hips[0].rotation.x = a.legs.l; a.hips[1].rotation.x = a.legs.r;
   a.tilt += (tilt - a.tilt) * k; a.head.rotation.x = a.tilt; a.head.rotation.y += (headYaw - a.head.rotation.y) * k;
-  a.pivot.position.y = a.pelvisY + bob;
+  a.pivot.position.y = a.pelvisY + (a.tracks ? 0 : bob);
   a.lean = (a.lean || 0) + (lean - (a.lean || 0)) * k; a.pivot.rotation.x = a.lean;
   a.carry.visible = carrying;
   if (a.cupDown) a.cupDown.visible = cupDown;
