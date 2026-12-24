@@ -233,6 +233,8 @@ export function createEngine({ db, llm, settings, tools, kinds, systemFor, onEve
       for (;;) {
         run = get(id);
         if (run.status !== 'running') return;                      // stopped by somebody meanwhile
+        // «Ferma tutti» counts for the answer that was on its way, too: it is saved, and is carried out afterwards.
+        if (settings.get('agents_paused') === true) { if (q.stop.run('queued', now(), id).changes) say(run, 'paused'); return; }
         const kind = kindOf(run), available = toolsOf(run);
         let messages = messagesOf(id);
         const sleeping = new Set(q.waits.all(id).map(w => w.call_id));
@@ -317,10 +319,10 @@ export function createEngine({ db, llm, settings, tools, kinds, systemFor, onEve
      * waits for somebody outside the office of the agents. The promise lives in this process; the run does not need it.
      */
     settled: id => new Promise(resolve => { watchers.add({ id, office: get(id).session_id, resolve }); soon(); setImmediate(settle); }),
-    /** Runs that stopped for a reason from outside start again where they were. */
+    /** Runs that stopped for a reason from outside start again where they were, unless a person took over (`retry: false`). */
     retry(office) {
       return tx(() => {
-        const rows = q.office.all(office).filter(r => r.status === 'failed' && r.code);
+        const rows = q.office.all(office).filter(r => r.status === 'failed' && r.code && kindOf(r).retry !== false);
         for (const r of rows) q.status.run('queued', null, now(), r.id);
         if (rows.length) soon();
         return rows.length;

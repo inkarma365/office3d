@@ -48,6 +48,9 @@ export function checkClosing(d) {
   return { sintesi, decisioni, domande: [...new Set(strings(d.domande_cliente, MAX_TEAM_QUESTIONS, TEAM_QUESTION_CHARS))] };
 }
 
+/** Our hours and amounts: never in a text that reaches the client as it is. Narrower than INTERNAL: a site may have a page of prices. */
+export const SAID_INSIDE = /€|\d\s*(?:euro|h|or[ae])\b/i;
+
 /** The check of a document -> { esito, problemi }. A problem counts more than an "ok" beside it; neither one is not an answer. */
 export function checkReview(d) {
   const problemi = (Array.isArray(d?.problemi) ? d.problemi : []).filter(isObject)
@@ -66,11 +69,15 @@ export function checkProcedure(d, owners) {
     if (!owners.has(responsabile)) bad(`Fase ${i + 1}: «${str(f.responsabile, 40)}» non può esserne il responsabile. Scegli tra: ${[...owners.keys()].join(', ')}.`);
     const out = { titolo: str(f.titolo, 200), responsabile, attivita: str(f.attivita, 1000), consegna: str(f.consegna, 500), ore: hours(f.ore, 0, 2000) ?? 0,
       dopo: [...new Set((Array.isArray(f.dopo) ? f.dopo : []).map(n => hours(n, 1, i)).filter(n => n !== null))] };
-    for (const [k, what] of [['titolo', 'il titolo'], ['attivita', 'che cosa si fa'], ['consegna', 'quando è fatta']]) if (!out[k]) bad(`Fase ${i + 1}: manca ${what}.`);
+    for (const [k, what] of [['titolo', 'il titolo'], ['attivita', 'che cosa si fa'], ['consegna', 'quando è fatta']]) {
+      if (!out[k]) bad(`Fase ${i + 1}: manca ${what}.`);
+      if (SAID_INSIDE.test(out[k])) bad(`Fase ${i + 1}: ${what} lo legge il cliente, togli ore e importi. Le ore vanno solo nel campo «ore».`);
+    }
     return out;
   });
   if (!fasi.length) bad('Il piano non contiene fasi.');
   if (fasi.length > 10) bad('Il piano ha troppe fasi: al massimo 10.');
+  if (SAID_INSIDE.test(str(d.tempi, 300))) bad('La durata la legge il cliente: scrivila in giorni o settimane, non in ore.');
   return { fasi, tempi: str(d.tempi, 300) };
 }
 

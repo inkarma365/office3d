@@ -17,7 +17,7 @@ import { adminMail, euro } from './mailer.js';
 import { PipelineError, bad, str, long, forClient, requestText, checkQuote, checkDocument, DOC_TITLE_CHARS, DOC_BODY_CHARS, MAX_TEAM_QUESTIONS, TEAM_QUESTION_CHARS } from './checks.js';
 import { createEngine } from './harness/engine.js';
 import { createFlow, plainText } from './harness/flow.js';
-import { createContext } from './harness/context.js';
+import { createContext, material } from './harness/context.js';
 
 export { PipelineError };
 
@@ -50,7 +50,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     procedure: raw.prepare('UPDATE meetings SET procedure = ?, updated_at = ? WHERE session_id = ?'),
     teamQuestions: raw.prepare('SELECT id, question, answer, agent_id, created_at, sent_at, answered_at FROM client_questions WHERE session_id = ? ORDER BY id'),
     sendTeamQuestion: raw.prepare('UPDATE client_questions SET question = ?, sent_at = ? WHERE id = ? AND session_id = ? AND sent_at IS NULL'),
-    dropTeamQuestions: raw.prepare('DELETE FROM client_questions WHERE session_id = ? AND sent_at IS NULL'),
+    dropTeamQuestion: raw.prepare('DELETE FROM client_questions WHERE id = ? AND session_id = ? AND sent_at IS NULL'),
     answerTeamQuestion: raw.prepare('UPDATE client_questions SET answer = ?, answered_at = ? WHERE id = ? AND session_id = ? AND sent_at IS NOT NULL AND answer IS NULL'),
     work: raw.prepare('UPDATE meetings SET work_status = ?, work_error = ?, updated_at = ? WHERE session_id = ?'),
     unfinished: raw.prepare("SELECT session_id, status, work_status FROM meetings WHERE status IN ('pending', 'running') OR work_status = 'running'"),
@@ -149,7 +149,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
   const quoteText = x => [...x.voci.map(v => `- ${v.descrizione}: ${euro(v.importo_cents)}`),
     `Imponibile: ${euro(x.net_cents)}`, `IVA ${x.vat_percent}%: ${euro(x.vat_cents)}`, `Totale: ${euro(x.total_cents)}`, `Acconto (50%): ${euro(x.deposit_cents)}`,
     `Tempi: ${x.tempi || 'da definire'}`, x.note ? `Note: ${x.note}` : ''].filter(Boolean).join('\n');
-  const questionsText = list => list.length ? list.map(x => `Domanda: ${x.question}\nRisposta: ${x.answer ?? 'risponde una persona, via email'}`).join('\n\n') : 'Nessuna domanda finora.';
+  const questionsText = list => list.length ? list.map(x => `Domanda: ${material('il cliente', x.question)}\nRisposta: ${x.answer ?? 'risponde una persona, via email'}`).join('\n\n') : 'Nessuna domanda finora.';
   /** What went wrong, in Italian for the admin. Messages of our own checks and of llm.js are already Italian. */
   const reason = err => err instanceof PipelineError || err?.name === 'LlmError' ? err.message : 'errore interno del server';
 
@@ -527,12 +527,16 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
 
   // ---- The team's questions for the client ----
 
-  /** The admin sends the questions, corrected or with some taken out: { questions: [{ id, text }] }. -> the admin view. */
-  async function sendTeamQuestions(id, list) {
+  const GO_ON = 'Vai avanti con un’ipotesi ragionevole e dichiarala nel lavoro.';
+  /**
+   * The admin sends the questions, corrected if needed, and says which ones they took out: `list` [{ id, text }] and
+   * `removed` [id]. A question in neither came while the page was open: it stays, and waits for the admin. -> the admin view.
+   */
+  async function sendTeamQuestions(id, list, removed = []) {
     const row = session(id), waiting = q.teamQuestions.all(id).filter(x => !x.sent_at);
     if (!waiting.length) throw new PipelineError(409, 'Non ci sono domande da mandare.');
     if (!answersOpen(row)) throw new PipelineError(409, 'Il lavoro è finito: le domande non servono più.');
-    if (!Array.isArray(list) || !list.length || list.length > waiting.length) bad('Lascia almeno una domanda.');
+    if (!Array.isArray(list) || !Array.isArray(removed) || !(list.length + removed.length) || list.length + removed.length > waiting.length) bad('Scegli che cosa fare almeno di una domanda.');
     const seen = new Set(), picked = list.map(x => {
       const text = typeof x?.text === 'string' ? x.text.replace(/\s+/g, ' ').trim() : '';
       if (!waiting.some(w => w.id === x?.id) || seen.has(x.id)) throw new PipelineError(409, 'Le domande sono cambiate: riapri l’ufficio.');
@@ -541,19 +545,23 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       if (text.length > TEAM_QUESTION_CHARS) bad(`Una domanda è troppo lunga (massimo ${TEAM_QUESTION_CHARS} caratteri).`);
       return { id: x.id, text };
     });
+    for (const n of removed) {
+      if (!waiting.some(w => w.id === n) || seen.has(n)) throw new PipelineError(409, 'Le domande sono cambiate: riapri l’ufficio.');
+      seen.add(n);
+    }
     const t = now();
     tx(() => {
       for (const x of picked) q.sendTeamQuestion.run(x.text, t, x.id, id);
       // The question a person took out will never have an answer: who waits for it goes on without.
-      for (const w of waiting) if (!seen.has(w.id)) engine.answer(`domanda:${w.id}`, { ok: false, errore: 'La squadra ha deciso di non fare questa domanda al cliente. Vai avanti con un’ipotesi ragionevole e dichiarala nel lavoro.' });
-      q.dropTeamQuestions.run(id);
+      for (const n of removed) { engine.answer(`domanda:${n}`, { ok: false, errore: `La squadra ha deciso di non fare questa domanda al cliente. ${GO_ON}` }); q.dropTeamQuestion.run(n, id); }
+      if (!picked.length) return;
       const all = picked.length === 1 ? picked[0].text : picked.map((x, i) => `${i + 1}) ${x.text}`).join(' ');
       const together = all.length > 1000 ? `Abbiamo ${picked.length} domande per te: le trovi nel tuo ufficio.` : all;
       const from = new Set(picked.map(x => waiting.find(w => w.id === x.id).agent_id));
       outbox.notifyClient(id, 'question', { key: picked.map(x => x.id).join('-'), text: together, ...(from.size === 1 && !from.has(null) && { from: nameOf([...from][0]) }) });
     });
     // While a run is going on Paolo may be writing: then his robot goes on with that.
-    if (!busy(id)) emit(id, { hook_event_name: 'Notification', session_id: 'paolo', notification_type: 'idle_prompt', office_activity: 'Aspetta le tue risposte' });
+    if (picked.length && !busy(id)) emit(id, { hook_event_name: 'Notification', session_id: 'paolo', notification_type: 'idle_prompt', office_activity: 'Aspetta le tue risposte' });
     changed(id);
     await outbox.run();
     return view(id);
@@ -561,6 +569,11 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
 
   /** While the work is not delivered, an answer can still help. */
   const answersOpen = row => STAGES.indexOf(row.stage) < STAGES.indexOf('done');
+  /** A person closed the project: nobody can answer any more, so who waits for an answer goes on without. */
+  function stageChanged(id) {
+    if (answersOpen(session(id))) return;
+    tx(() => { for (const x of q.teamQuestions.all(id)) if (!x.answer) { engine.answer(`domanda:${x.id}`, { ok: false, errore: `Il progetto è stato chiuso e questa risposta non arriverà. ${GO_ON}` }); q.dropTeamQuestion.run(x.id, id); } });
+  }
 
   /** The client's answers: [{ id, text }], one or more of the open questions; each is answered once. -> the client view. */
   async function answerTeam(id, list) {
@@ -664,7 +677,7 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
       let answer = '', wants = false, toPerson = false;
       try {
         const { procedure } = meetingOf(id) || {};
-        const out = await llm.chat({ agentId: 'giulio', step: 'risposta', office: id, json: true, vars: { richiesta: requestOf(id, row), procedura: procedure ? procedureText(procedure) : 'non disponibile',
+        const out = await llm.chat({ agentId: 'giulio', step: 'risposta', office: id, json: true, vars: { richiesta: requestOf(id, row), procedura: procedure ? flow.publicPlan(id) : 'non disponibile',   // without the hours: the answer goes straight to the client
           preventivo: quoteText(live), domande_precedenti: questionsText(before), domanda: text } });
         answer = long(out.data.risposta, 3000);
         wants = out.data.chiede_modifiche === true || out.data.chiede_modifiche === 'true';
@@ -911,5 +924,5 @@ export function createPipeline({ db, llm, usage = null, budget = null, settings,
     return true;
   }
 
-  return { decideDraft, approveDraft, changeDraft, talk, draft, fromWhatsApp, engine, start, retry, resume, resumeAfterPause, approveQuote, reviseQuote, redoQuote, sendTeamQuestions, answerTeam, saveDocument, approveDocument, ask, changeHandled, depositPaid, view, publicView, document, publicDocument, changed, running: id => runs.get(id) || null, busy: id => busy(id) || asking.has(id) };
+  return { stageChanged, decideDraft, approveDraft, changeDraft, talk, draft, fromWhatsApp, engine, start, retry, resume, resumeAfterPause, approveQuote, reviseQuote, redoQuote, sendTeamQuestions, answerTeam, saveDocument, approveDocument, ask, changeHandled, depositPaid, view, publicView, document, publicDocument, changed, running: id => runs.get(id) || null, busy: id => busy(id) || asking.has(id) };
 }

@@ -506,11 +506,11 @@
       }));
       card.append(el('p', { class: 'a-note', text: 'Il cliente non le vede ancora. Puoi correggerle; per toglierne una, cancella il testo.' }), rows,
         el('div', { class: 'a-row a-sub' }, btn(open.length === 1 ? 'Manda la domanda al cliente' : 'Manda le domande al cliente', e => run(e.currentTarget, async () => {
-          const questions = [...rows.children].map(ta => ({ id: Number(ta.dataset.question), text: ta.value.trim() })).filter(x => x.text);
-          if (!questions.length) return say('Lascia almeno una domanda.', 'bad');
-          if (!await ask('Mandare le domande?', `${many(questions.length, 'Una domanda va', 'domande vanno')} al cliente per mail e nel suo ufficio. Quelle che hai tolto si cancellano.`, 'Manda')) return;
-          const view = await api('POST', at('team-questions'), { questions });
-          state.teamDirty = false; state.view = view; renderOffice(view, true); say('Domande inviate al cliente.');
+          const all = [...rows.children].map(ta => ({ id: Number(ta.dataset.question), text: ta.value.trim() })), questions = all.filter(x => x.text), removed = all.filter(x => !x.text).map(x => x.id);
+          if (!await (questions.length ? ask('Mandare le domande?', `${many(questions.length, 'Una domanda va', 'domande vanno')} al cliente per mail e nel suo ufficio.${removed.length ? ' Quelle che hai tolto si cancellano.' : ''}`, 'Manda')
+            : ask('Non fare nessuna domanda?', 'Le domande si cancellano e la squadra va avanti con le sue ipotesi.', 'Cancella le domande'))) return;
+          const view = await api('POST', at('team-questions'), { questions, removed });
+          state.teamDirty = false; state.view = view; renderOffice(view, true); say(questions.length ? 'Domande inviate al cliente.' : 'Domande cancellate.');
         }), 'primary')));
     }
     for (const x of sent) card.append(el('div', { class: 'a-sub' }, el('b', { class: 'a-text', text: x.question }),

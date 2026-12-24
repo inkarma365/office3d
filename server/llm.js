@@ -28,28 +28,37 @@ export function readJsonAnswer(text) {
 
 /**
  * `cfg` is the server config (cfg.openrouter: key, url). `sleep` and `retryDelays` are there so tests do not wait.
- * Each attempt may take `timeoutMs`; network errors, timeouts, 429 and 5xx get two more attempts.
+ * Each attempt may take `timeoutMs`, and an agent that writes a whole page more: see patience(). Network errors, 429 and
+ * 5xx get two more attempts. A timeout gets none: the lost answer was probably paid for, and the next would be as slow.
  * `usage` (server/usage.js) gets the cost of each answer; `budget` (server/budget.js) holds the spending cap of each
  * office. Both «Ferma tutti» and the cap are checked here, before every attempt, so no caller can forget them.
  */
 export function createLlm({ cfg, settings, usage = null, budget = null, fetchImpl = fetch, sleep = ms => new Promise(r => setTimeout(r, ms)), retryDelays = [1000, 3000], timeoutMs = 60_000 }) {
   const or = cfg.openrouter;
 
-  async function once(body) {
+  // A page of 16.000 tokens takes minutes. More than 5 is no use: fetch itself gives up there.
+  const patience = body => Math.min(290_000, timeoutMs + body.max_tokens * 15);
+  const tooSlow = err => err?.name === 'TimeoutError' || /^UND_ERR_(HEADERS|BODY)_TIMEOUT$/.test(err?.cause?.code || '');
+  const SLOW = 'Il modello non ha finito in tempo. Riprova, oppure scegli per questo agente un modello più veloce.';
+
+  async function once(body, ms) {
     let r;
     try {
       r = await fetchImpl(or.url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${or.key}`, 'X-Title': 'Office3D' },
-        body: JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs),
+        body: JSON.stringify(body), signal: AbortSignal.timeout(ms),
       });
-    } catch (err) { throw new LlmError(`OpenRouter non raggiungibile: ${err.message}`, { retryable: true, maybePaid: err.name === 'TimeoutError' || LOST_AFTER_SENDING.has(err.cause?.code) }); }
+    } catch (err) {
+      if (tooSlow(err)) throw new LlmError(SLOW, { maybePaid: true });
+      throw new LlmError(`OpenRouter non raggiungibile: ${err.message}`, { retryable: true, maybePaid: LOST_AFTER_SENDING.has(err.cause?.code) });
+    }
     if (!r.ok) {
       const text = await r.text().catch(() => '');
       throw new LlmError(`OpenRouter ${r.status}: ${text.slice(0, 200)}`, { status: r.status, retryable: r.status === 429 || r.status >= 500 });
     }
     let maybePaid = false;                                         // the answer began, then the line or the time ran out
-    const data = await r.json().catch(() => { maybePaid = true; return null; });
+    const data = await r.json().catch(err => { if (tooSlow(err)) throw new LlmError(SLOW, { maybePaid: true }); maybePaid = true; return null; });
     const msg = data?.choices?.[0]?.message;
     // OpenRouter can answer 200 with an error from the provider behind it: that is worth another try.
     if (!isObject(msg)) throw new LlmError(`OpenRouter: risposta vuota${data?.error?.message ? ` (${String(data.error.message).slice(0, 200)})` : ''}`, { retryable: true, usage: data?.usage, maybePaid });
@@ -66,7 +75,7 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
   }
 
   /** Sends one request, with the cap, the pause, the attempts and the costs. Every call to the model goes through here. */
-  async function request(body, { office, agentId, step }) {
+  async function request(body, { office, agentId, step, ms = timeoutMs }) {
     const save = (used, assumed) => usage?.record({ office, agentId, step, model: body.model, usage: used, assumed });
     let answer;
     for (let attempt = 0; !answer; attempt++) {
@@ -74,7 +83,7 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
       // The likely highest cost of this attempt is set aside until its real cost is saved. Throws at the cap.
       const hold = office === null ? null : budget?.reserve(office, body);
       try {
-        answer = await once(body);
+        answer = await once(body, ms);
         // Before the answer is read: an answer that is not usable was paid for too. A cost that could not be saved
         // stays set aside, so the cap still counts it.
         if (save(answer.usage, hold?.assumed) !== false) hold?.release();
@@ -106,7 +115,7 @@ export function createLlm({ cfg, settings, usage = null, budget = null, fetchImp
       const body = { model: agent.model, messages: [systemMessage(agent.model, system), ...messages.map(({ nudge, by, reasoning_details: thoughts, ...m }) => thoughts && by === agent.model ? { ...m, reasoning_details: thoughts } : m)], max_tokens: Math.max(agent.max_tokens, minTokens), temperature: agent.temperature };
       if (agent.effort) body.reasoning = { effort: agent.effort };
       if (tools.length) { body.tools = tools; body.tool_choice = toolChoice; }
-      const { msg, cut } = await request(body, { office, agentId, step });
+      const { msg, cut } = await request(body, { office, agentId, step, ms: patience(body) });
       const message = { role: 'assistant', content: typeof msg.content === 'string' ? msg.content : '' };
       const calls = (Array.isArray(msg.tool_calls) ? msg.tool_calls : []).filter(c => typeof c?.function?.name === 'string')
         .map(c => ({ id: typeof c.id === 'string' ? c.id : '', type: 'function', function: { name: c.function.name, arguments: typeof c.function.arguments === 'string' ? c.function.arguments : JSON.stringify(c.function.arguments ?? {}) } }));

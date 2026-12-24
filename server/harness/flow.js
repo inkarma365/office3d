@@ -15,11 +15,11 @@ import { createTools, STATES } from './tools.js';
 import { material } from './context.js';
 import { hasItems, servicesText, priceChoice } from '../services.js';
 import { gapsIn } from '../legal.js';
-import { PipelineError, checkContribution, checkClosing, checkProcedure, checkDraft, checkReview, checkQuote, requestText, strings, INTERNAL } from '../checks.js';
+import { PipelineError, SAID_INSIDE, checkContribution, checkClosing, checkProcedure, checkDraft, checkReview, checkQuote, requestText, strings, INTERNAL } from '../checks.js';
 import { fillTemplate } from '../prompts.js';
 import { clip } from '../lib.js';
 
-const MAX_EXPERTS = 5, CHECK_ROUNDS = 2, DRAFT_SHOWN = 40_000, DONE_SHOWN = 2500;
+const MAX_EXPERTS = 5, CHECK_ROUNDS = 2, DRAFT_SHOWN = 60_000, DONE_SHOWN = 2500;
 const QUOTE_VALID_MS = 30 * 24 * 60 * 60 * 1000;
 const OWN = ['leggi_skill', 'leggi_appunti', 'annota'];
 
@@ -97,7 +97,7 @@ export function createFlow({ db, settings, team, skills, engine, on, now = () =>
   };
   const taskText = t => `Fase ${t.n}: ${t.title}\nChe cosa si fa: ${t.goal}\nÈ fatta quando: ${t.done_when}\nOre previste: ${t.hours}`;
   const doneText = office => q.drafts.all(office).filter(d => d.status === 'approved').map(d => `Fase ${d.n}, «${d.title}» di ${nameOf(d.owner_id)}: ${d.summary}\n${clip(plainText(d), DONE_SHOWN)}`).join('\n\n') || 'Nessuno finora.';
-  const commentText = c => `- ${c.author === 'client' ? 'Il cliente' : 'La persona che controlla'}${c.x === null ? '' : ` (nel punto a ${Math.round(c.x * 100)}% da sinistra e ${Math.round(c.y * 100)}% dall’alto)`}: ${c.text}`;
+  const commentText = c => `- ${c.author === 'client' ? 'Il cliente' : 'La persona che controlla'}${c.x === null ? '' : ` (nel punto a ${Math.round(c.x * 100)}% da sinistra e ${Math.round(c.y * 100)}% dall’alto)`}: ${c.author === 'client' ? material('il cliente', c.text) : c.text}`;
   /** Why there must be a new version: what the client or the admin wrote, or what the colleague found. */
   function corrections(d) {
     if (!d) return '';
@@ -137,7 +137,7 @@ export function createFlow({ db, settings, team, skills, engine, on, now = () =>
       q.addChat.run(office, agent, 'client', text, draft?.id ?? null, 0, now());
       return engine().start({ office, agent, kind: 'cliente', data: { draft: draft?.id ?? null }, goal: goal(agent, 'messaggio', {
         messaggio: material('il cliente', text), richiesta: request(office), procedura: publicPlan(office), documento: draft ? `«${draft.title}», versione ${draft.version}: ${draft.summary}\n${plainText(draft).slice(0, 8000)}` : 'Nessuna.',
-        domande_precedenti: before.map(c => `${c.author === 'client' ? 'Cliente' : 'Tu'}: ${c.text}`).join('\n') || 'Nessuno.' }) });
+        domande_precedenti: before.map(c => `${c.author === 'client' ? `Cliente: ${material('il cliente', c.text)}` : `Tu: ${c.text}`}`).join('\n') || 'Nessuno.' }) });
     },
   };
 
@@ -231,7 +231,8 @@ export function createFlow({ db, settings, team, skills, engine, on, now = () =>
         q.review.run(JSON.stringify({ da: run.agent_id, esito: 'non_riuscito', problemi: [] }), d.id);
         handOver(d, { clean: false });
       } },
-    cliente: { tools: ['leggi_skill'], finish: 'rispondi_al_cliente', steps: 4,
+    // When it fails a person answers the client: starting it again later would answer twice.
+    cliente: { tools: ['leggi_skill'], finish: 'rispondi_al_cliente', steps: 4, retry: false,
       onDone(run, r) { q.addChat.run(run.session_id, run.agent_id, 'agent', r.testo, run.data.draft, r.serve_una_persona ? 1 : 0, now()); on.answered(run.session_id, run.agent_id, r); },
       onFailed: (run, why) => on.unanswered(run.session_id, run.agent_id, why) },
   };
@@ -307,7 +308,11 @@ export function createFlow({ db, settings, team, skills, engine, on, now = () =>
     rispondi_al_cliente: {
       description: 'Manda la tua risposta al cliente.',
       parameters: O({ testo: { ...T('La risposta.', 1500), minLength: 1 }, serve_una_persona: { type: 'boolean', description: 'true se serve una decisione che tu non puoi prendere.' } }),
-      run: (ctx, a) => ({ finish: { ...a, testo: a.testo.trim() } }),
+      run(ctx, a) {
+        // Nobody reads this answer before the client does.
+        if (SAID_INSIDE.test(a.testo) || gapsIn(a.testo)) throw new ToolError('Al cliente non si scrivono ore di lavoro, importi in euro o parti da completare. Riscrivi la risposta senza, e se serve una decisione metti serve_una_persona.');
+        return { finish: { ...a, testo: a.testo.trim() } };
+      },
     },
   };
 
@@ -374,5 +379,5 @@ export function createFlow({ db, settings, team, skills, engine, on, now = () =>
     }),
   };
 
-  return { tools, kinds, start, makeTasks, advance, again, ...people, tasksOf: office => q.tasks.all(office), draftsOf: office => q.drafts.all(office).map(d => ({ ...d, review: json(d.review), comments: q.comments.all(d.id) })), chatOf: office => q.chat.all(office), owners, planText };
+  return { tools, kinds, start, makeTasks, advance, again, ...people, tasksOf: office => q.tasks.all(office), draftsOf: office => q.drafts.all(office).map(d => ({ ...d, review: json(d.review), comments: q.comments.all(d.id) })), chatOf: office => q.chat.all(office), owners, planText, publicPlan };
 }

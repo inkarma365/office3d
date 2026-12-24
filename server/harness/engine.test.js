@@ -127,6 +127,12 @@ test('stopped by the admin: nothing is asked, nothing fails, and it goes on afte
   assert.equal(o.engine.get(run.id).status, 'queued');
   o.settings.set('agents_paused', false); o.engine.pump(); await o.engine.idle();
   assert.equal(o.engine.get(run.id).status, 'done');
+  // An answer that was on its way when the admin stopped everybody: saved, not carried out, not paid for twice.
+  o.script.marta.push(() => { o.settings.set('agents_paused', true); return calls(call('annota', { testo: 'dopo' }), call('consegna', { esito: 'dopo' })); });
+  const late = go(o), n = o.asked.length; await o.engine.idle();
+  assert.deepEqual([o.engine.get(late.id).status, o.notes()], ['queued', []]);
+  o.settings.set('agents_paused', false); o.engine.pump(); await o.engine.idle();
+  assert.deepEqual([o.engine.get(late.id).status, o.notes(), o.asked.length], ['done', ['dopo'], n + 1]);
   o.script.marta.push(calls(call('cliente'))); const w = go(o); await o.engine.idle();
   o.engine.cancel(o.office); assert.equal(o.engine.get(w.id).status, 'cancelled'); assert.equal(o.engine.answer('cliente:1', {}), 0);
 });

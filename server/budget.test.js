@@ -161,11 +161,11 @@ test('the real cost replaces the reservation, and a failed request frees it', as
 test('a request whose answer got lost counts for its likely highest cost, a refused one for nothing', async () => {
   const o = setup(), id = o.office();
   o.before = async () => { throw Object.assign(new Error('timed out'), { name: 'TimeoutError' }); };
-  await assert.rejects(o.ask(id), /non raggiungibile/);
-  assert.equal(o.calls.length, 3);
+  await assert.rejects(o.ask(id), /non ha finito in tempo/);
+  assert.equal(o.calls.length, 1, 'the same slow answer is not paid for twice');
   const late = o.budget.of(id);
-  assert.ok(late.spent > 0 && late.spent === late.estimated, 'three attempts, all estimated');
-  assert.equal(o.usageOf.ofOffice(id).unpriced, 3);
+  assert.ok(late.spent > 0 && late.spent === late.estimated, 'estimated');
+  assert.equal(o.usageOf.ofOffice(id).unpriced, 1);
   const cut = o.office();
   o.before = async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_SOCKET' } }); };
   await assert.rejects(o.ask(cut), /non raggiungibile/);
@@ -353,7 +353,7 @@ test('«Ferma tutti» during a run: it stops at the next request, with no error 
   await o.pipeline.start(id);
   let v = o.pipeline.view(id);
   assert.equal(o.calls.length, 8, 'the answer already on its way is kept, nothing else leaves');
-  assert.ok(v.meeting.procedure);
+  assert.equal(v.meeting.procedure, null, 'and is carried out only afterwards');
   assert.equal(v.meeting.status, 'pending'); assert.equal(v.meeting.error, null); assert.equal(v.agents_paused, true);
   assert.deepEqual(o.sent, []);
   assert.throws(() => o.pipeline.retry(id), e => e.status === 409 && /Riaccendi/.test(e.message));

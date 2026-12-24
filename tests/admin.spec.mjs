@@ -307,7 +307,7 @@ test('objections and decisions are read before the quote; the questions are corr
   await expect(page.locator('#a-dlg')).toContainText('ha un costo');
   await page.locator('#a-dlg-yes').click();
   await expect(page.locator('#a-msg')).toContainText('sta rifacendo il preventivo');
-  expect(posts).toEqual([['/team-questions', { questions: [{ id: 5, text: 'Hai le foto dei dolci?' }] }], ['/quote/redo', {}]]);
+  expect(posts).toEqual([['/team-questions', { questions: [{ id: 5, text: 'Hai le foto dei dolci?' }], removed: [6] }], ['/quote/redo', {}]]);
 });
 
 test('text from a client or a model is shown as text, never as HTML', async ({ page, office }) => {

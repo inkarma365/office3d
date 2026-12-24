@@ -526,8 +526,8 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
         return json(res, 200, payments.markManual(id, body?.kind));
       }
       if (what === 'team-questions') {
-        if (!isObject(body) || Object.keys(body).some(k => k !== 'questions')) throw new PipelineError(400, 'Manda solo { questions }.');
-        return json(res, 200, await pipeline.sendTeamQuestions(id, body.questions));
+        if (!isObject(body) || Object.keys(body).some(k => k !== 'questions' && k !== 'removed')) throw new PipelineError(400, 'Manda solo { questions, removed }.');
+        return json(res, 200, await pipeline.sendTeamQuestions(id, body.questions, body.removed));
       }
       if (what === 'question' || what === 'aside') {
         const key = what === 'aside' ? 'aside' : 'done';
@@ -803,6 +803,7 @@ export function createApp({ cfg, db, team, mailer, fetchImpl = fetch, log = cons
       db.setStage(row.id, body.stage); const t = tenants.open.get(row.id);
       if (t) { t.row = db.getSession(row.id); tenants.broadcast(t, { type: 'office', office: { id: t.id, brief: publicBrief(t.row) } }); }
       payments.stageChanged(row.id, row.stage, body.stage);         // into `done`: the client is told, and asked for the balance
+      pipeline.stageChanged(row.id);
       return json(res, 200, { ok: true });
     }
     if (p.startsWith('/api/')) return deny(req, res, 404);

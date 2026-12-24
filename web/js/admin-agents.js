@@ -282,6 +282,7 @@ Prima di consegnare, rileggi il lavoro: nomi, date e importi devono essere giust
     ta.addEventListener('input', mark);
     put(page.rules, el('div', { class: 'a-row' }, el('h2', { text: 'Istruzioni per tutti' }), flag),
       el('section', { class: 'a-card a-stack' }, el('p', { class: 'a-text', text: 'Le regole della casa. Ogni agente le legge prima delle sue istruzioni, in ogni lavoro: anche gli agenti che aggiungerai in futuro.' }),
+        el('p', { class: 'a-note', text: 'Le legge anche chi risponde in chat ai clienti: qui non scrivere margini, password o altre cose riservate.' }),
         el('div', { class: 'a-field' }, el('label', { class: 'a-label', for: 'a-rules', text: 'Che cosa vale per tutti' }), ta, size),
         el('div', { class: 'a-row' }, save, undo)),
       el('section', { class: 'a-card a-stack' }, el('h3', { text: 'Un esempio' }), el('p', { class: 'a-doc', text: RULES }),
