@@ -6,6 +6,7 @@
 // database and creates it on an empty one). Never edit step 1: a test builds that old schema by hand and upgrades it.
 // Step 2 adds Karma: wallets, the ledger, leases, and the rent price of each unit.
 // Step 3 adds the agents' settings and the path from Nina's brief to the paid work.
+// Step 4 adds what each call to the model costs, and the mails a client must get only once.
 import { ROBOT_MODELS, KINDS, STATUSES, rentKarmaFor } from './catalog.js';
 import { LEASE_STATES, END_REASONS, ACTORS, MAX_AMOUNT, MINT, TREASURY } from './karma.js';
 
@@ -380,7 +381,30 @@ const STEP_3 = `
   );
 `;
 
-const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3)];
+const STEP_4 = `
+  CREATE TABLE model_calls (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT REFERENCES sessions(id),        -- NULL: Nina's chat before the office exists
+    agent_id TEXT NOT NULL CHECK (${agentId('agent_id')}),
+    step TEXT NOT NULL CHECK (${oneWord('step', 30)}),
+    model TEXT NOT NULL CHECK (length(model) BETWEEN 1 AND 100),
+    prompt_tokens INTEGER NOT NULL CHECK (${int('prompt_tokens')} AND prompt_tokens >= 0),
+    completion_tokens INTEGER NOT NULL CHECK (${int('completion_tokens')} AND completion_tokens >= 0),
+    cost_usd REAL CHECK (cost_usd IS NULL OR cost_usd >= 0),     -- NULL: OpenRouter did not say
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX model_calls_office ON model_calls(session_id);
+  CREATE INDEX model_calls_created ON model_calls(created_at);
+
+  CREATE TABLE mails_once (
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    kind TEXT NOT NULL CHECK (${oneWord('kind', 30)}),
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (session_id, kind)
+  );
+`;
+
+const STEPS = [db => db.exec(STEP_1), step2, db => db.exec(STEP_3), db => db.exec(STEP_4)];
 export const SCHEMA_VERSION = STEPS.length;
 
 /** Brings the database to SCHEMA_VERSION. Each step and its version number commit together, or not at all. */

@@ -112,3 +112,14 @@ test('an office with no meeting has a button that starts it, after a confirmatio
   await page.locator('#a-dlg-yes').click();
   await expect.poll(() => started).toBe(1);
 });
+
+test('the admin sees the cost of the models, and a warning when the hours of the quote and of the procedure differ', async ({ page, office }) => {
+  const o = await office.newOffice();
+  await page.route(/\/api\/admin\/sessions\/[^/]+$/, r => r.fulfill({ json: detail(o.id, { cost: { calls: 8, usd: 0.4215, unpriced: 0 }, hours: { procedura: 30, preventivo: 72, differ: true } }) }));
+  await login(page, office);
+  await page.locator('.a-item').first().click();
+  await expect(page.locator('#a-cost')).toContainText('0,42 $ in 8 risposte');
+  await expect(page.locator('#a-hours')).toContainText('ne prevede 30, il preventivo ne conta 72');
+  await page.getByRole('tab', { name: 'Impostazioni' }).click();
+  await expect(page.locator('#st-cost')).toHaveText('Nessuna risposta');
+});

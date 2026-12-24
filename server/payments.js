@@ -27,6 +27,8 @@ export function createPayments({ db, stripe, pipeline, mailer, cfg, log = consol
                           VALUES (?, ?, ?, ?, 'stripe', 'pending', ?, ?) ON CONFLICT(stripe_session_id) DO NOTHING`),
     markPaid: raw.prepare("UPDATE payments SET status = 'paid', paid_at = ?, stripe_event_id = ? WHERE id = ? AND status = 'pending'"),
     manual: raw.prepare("INSERT INTO payments (session_id, quote_id, kind, amount_cents, method, status, created_at, paid_at) VALUES (?, ?, ?, ?, 'manual', 'paid', ?, ?)"),
+    claimMail: raw.prepare('INSERT INTO mails_once (session_id, kind, created_at) VALUES (?, ?, ?) ON CONFLICT(session_id, kind) DO NOTHING'),
+    releaseMail: raw.prepare('DELETE FROM mails_once WHERE session_id = ? AND kind = ?'),
     accept: raw.prepare("UPDATE quotes SET status = 'accepted' WHERE id = ? AND status = 'sent'"),
   };
   const tx = fn => {
@@ -185,13 +187,17 @@ export function createPayments({ db, stripe, pipeline, mailer, cfg, log = consol
 
   /**
    * The admin moved the stage by hand (POST .../stage). On the way into `done`, the client gets one mail: the work is
-   * delivered and the balance can be paid from the office (or we write to them when Stripe is not set up).
+   * delivered and the balance can be paid from the office (or we write to them when Stripe is not set up). Going back
+   * to `review` and again to `done` does not send it twice; a mail that did not leave is tried again the next time.
    */
-  function stageChanged(id, from, to) {
-    if (to !== 'done' || from === 'done') return Promise.resolve(false);
+  async function stageChanged(id, from, to) {
+    if (to !== 'done' || from === 'done') return false;
     const row = db.getSession(id), quote = q.live.get(id);
-    if (!row || quote?.status !== 'accepted' || !q.paid.get(id, 'deposit') || q.paid.get(id, 'balance')) return Promise.resolve(false);
-    return send(balanceDueMail({ to: row.email, name: row.client_name, project: row.project, amountCents: quote.total_cents - quote.deposit_cents, online: online() }), 'invito al saldo');
+    if (!row || quote?.status !== 'accepted' || !q.paid.get(id, 'deposit') || q.paid.get(id, 'balance')) return false;
+    if (!q.claimMail.run(id, 'balance_due', now()).changes) return false;
+    const sent = await send(balanceDueMail({ to: row.email, name: row.client_name, project: row.project, amountCents: quote.total_cents - quote.deposit_cents, online: online() }), 'invito al saldo');
+    if (!sent) q.releaseMail.run(id, 'balance_due');
+    return sent;
   }
 
   return { pay, webhook, markManual, stageChanged, online };

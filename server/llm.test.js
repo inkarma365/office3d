@@ -6,6 +6,7 @@ import { loadTeam } from './tenants.js';
 import { config } from './config.js';
 import { createSettings } from './settings.js';
 import { createLlm, LlmError } from './llm.js';
+import { createUsage } from './usage.js';
 
 // A fake OpenRouter that answers from a queue: a message, an HTTP status, or a thrown network error.
 function setup({ key = 'test-key' } = {}) {
@@ -84,4 +85,25 @@ test('no key, an unknown agent or an unknown step: an error before any request',
   await assert.rejects(llm.chat({ agentId: 'nessuno', step: 'riunione' }), /Agente sconosciuto/);
   await assert.rejects(llm.chat({ agentId: 'sara', step: 'preventivo' }), /Passo sconosciuto/);
   assert.equal(none.calls.length + calls.length, 0);
+});
+
+test('each answer saves its tokens and cost, with or without an office; a cost that is missing or odd is "unknown", never zero', async () => {
+  const db = openDb(':memory:'), cfg = config({ OPENROUTER_API_KEY: 'k' }), errors = [];
+  const settings = createSettings(db.raw, { team: loadTeam(), defaults: { model: 'base/model-1' } });
+  let t = 100 * 24 * 3600 * 1000;
+  const usage = createUsage(db.raw, { now: () => t, log: { error: (...a) => errors.push(a.join(' ')) } });
+  const costs = [{ prompt_tokens: 50, completion_tokens: 5, cost: 0.002 }, undefined, { cost: -1, prompt_tokens: 1.5 }];
+  const llm = createLlm({ cfg, settings, usage, fetchImpl: async () => ({ ok: true, status: 200, json: async () => ({ choices: [{ message: { content: 'Ok' } }], usage: costs.shift() }) }) });
+  const { id } = db.createSession({ project: 'P', brief: {} });
+  await llm.chat({ agentId: 'nina', step: 'accoglienza', messages: [{ role: 'user', content: 'Ciao' }] });
+  for (let i = 0; i < 2; i++) await llm.chat({ agentId: 'paolo', step: 'procedura', office: id });
+  assert.deepEqual(usage.ofOffice(id), { calls: 2, usd: 0, unpriced: 2 });
+  assert.deepEqual(usage.lastDays(30), { calls: 3, usd: 0.002, unpriced: 2 });
+  const row = { ...db.raw.prepare('SELECT * FROM model_calls ORDER BY id LIMIT 1').get() };
+  assert.deepEqual([row.session_id, row.agent_id, row.step, row.model, row.prompt_tokens, row.completion_tokens], [null, 'nina', 'accoglienza', 'base/model-1', 50, 5]);
+  t += 31 * 24 * 3600 * 1000;
+  assert.equal(usage.lastDays(30).calls, 0);
+  // An office that does not exist cannot be saved, but the answer still arrives.
+  assert.equal((await llm.chat({ agentId: 'paolo', step: 'procedura', office: 'nessuno' })).content, 'Ok');
+  assert.equal(errors.length, 1);
 });

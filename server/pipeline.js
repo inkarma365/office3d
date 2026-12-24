@@ -100,9 +100,10 @@ export function requestText(row) {
 
 /**
  * `db` is openDb's object, `tenants` the open offices (their stores and pages), `mailer` sends mail, `cfg` the server
- * config (publicUrl, adminEmail, stripe), `now` the clock. All model calls go through `llm` (server/llm.js).
+ * config (publicUrl, adminEmail, stripe), `now` the clock. All model calls go through `llm` (server/llm.js);
+ * `usage` (server/usage.js) knows what they cost.
  */
-export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, log = console, now = () => Date.now() }) {
+export function createPipeline({ db, llm, usage = null, settings, team, tenants, mailer, cfg, log = console, now = () => Date.now() }) {
   const raw = db.raw, members = team.byId;
   const nameOf = id => members.get(id)?.name || id;
   const who = id => ({ id, name: nameOf(id) });
@@ -184,6 +185,14 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
   // ---- The texts the model reads ----
 
   const teamText = () => team.members.map(m => `- ${m.id}: ${m.name}, ${m.role}`).join('\n');
+  const hoursOf = list => list.reduce((n, x) => n + (Number(x.ore) || 0), 0);
+  // The experts read the price list too: its rules also limit the hours (for example of a small site).
+  const priceListText = () => settings.get('price_list').trim() || 'Non c’è ancora un listino: stima le ore con realismo.';
+  /** The hours of the procedure and of the quote, when both have some. `differ` tells the admin to look before sending. */
+  const hoursCheck = (procedure, quote) => {
+    const planned = procedure ? hoursOf(procedure.fasi) : 0, quoted = quote ? hoursOf(quote.voci) : 0;
+    return planned && quoted ? { procedura: planned, preventivo: quoted, differ: planned !== quoted } : null;
+  };
   const agendaText = agenda => agenda.length ? agenda.map(a => `- ${a}`).join('\n') : 'Nessun ordine del giorno: parlate della richiesta.';
   const contributionsText = list => list.length ? list.map(c => [
     `${nameOf(c.member)} (${members.get(c.member)?.role || ''}):`,
@@ -192,7 +201,7 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
     `- Domande per il cliente: ${c.domande.length ? c.domande.join('; ') : 'nessuna'}`,
   ].join('\n')).join('\n\n') : 'Nessun intervento finora: sei il primo a parlare.';
   const phaseText = (f, i) => `${i + 1}. ${f.titolo} (responsabile: ${nameOf(f.responsabile)}, ${f.ore} ore)\n   Attività: ${f.attivita || '-'}\n   Consegna: ${f.consegna || '-'}`;
-  const procedureText = p => `${p.fasi.map(phaseText).join('\n')}\nDurata complessiva: ${p.tempi || 'da definire'}`;
+  const procedureText = p => `${p.fasi.map(phaseText).join('\n')}\nOre totali: ${hoursOf(p.fasi)}\nDurata complessiva: ${p.tempi || 'da definire'}`;
   const quoteText = x => [...x.voci.map(v => `- ${v.descrizione}: ${euro(v.importo_cents)}`),
     `Imponibile: ${euro(x.net_cents)}`, `IVA ${x.vat_percent}%: ${euro(x.vat_cents)}`, `Totale: ${euro(x.total_cents)}`, `Acconto (50%): ${euro(x.deposit_cents)}`,
     `Tempi: ${x.tempi || 'da definire'}`, x.note ? `Note: ${x.note}` : ''].filter(Boolean).join('\n');
@@ -219,7 +228,7 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
 
   async function convene(id, row, richiesta) {
     let data = null;
-    try { data = (await llm.chat({ agentId: 'nina', step: 'convocazione', vars: { richiesta, squadra: teamText() }, json: true })).data; }
+    try { data = (await llm.chat({ agentId: 'nina', step: 'convocazione', office: id, vars: { richiesta, squadra: teamText() }, json: true })).data; }
     catch (err) { log.error(`[pipeline] ${id}: convocazione di Nina non usabile, uso la tabella dei servizi:`, err.message); }
     const ids = list => [...new Set(list.filter(x => typeof x === 'string').map(x => x.trim().toLowerCase()))].filter(x => members.has(x));
     let picked = ids(Array.isArray(data?.esperti) ? data.esperti : []);
@@ -252,7 +261,7 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
         if (contributions.some(c => c.member === member)) continue;
         speaker = member;
         working(id, member, 'riunione.md', 'In riunione: propone attività, ore e rischi');
-        const out = await llm.chat({ agentId: member, step: 'riunione', vars: { richiesta, ordine_del_giorno: agendaText(agenda), interventi: contributionsText(contributions) }, json: true });
+        const out = await llm.chat({ agentId: member, step: 'riunione', office: id, vars: { richiesta, listino: priceListText(), ordine_del_giorno: agendaText(agenda), interventi: contributionsText(contributions) }, json: true });
         const c = { member, ...checkContribution(out.data) };
         contributions.push(c);
         q.contributions.run(JSON.stringify(contributions), now(), id);
@@ -265,7 +274,7 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
       let procedure = m.procedure;
       if (!procedure) {
         working(id, 'paolo', 'procedura.md', 'Scrive la procedura di lavoro');
-        const out = await llm.chat({ agentId: 'paolo', step: 'procedura', vars: { richiesta, interventi: contributionsText(contributions) }, json: true });
+        const out = await llm.chat({ agentId: 'paolo', step: 'procedura', office: id, vars: { richiesta, listino: priceListText(), interventi: contributionsText(contributions) }, json: true });
         procedure = checkProcedure(out.data, members);
         q.procedure.run(JSON.stringify(procedure), now(), id);
         finished(id, 'paolo', `Procedura pronta: ${procedure.fasi.length} fasi`);
@@ -280,7 +289,7 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
         if (!listino) bad('Manca il listino: scrivi il listino e le regole di prezzo nelle impostazioni, poi premi «Riprova».');
         const vat = settings.get('vat_percent');
         working(id, 'giulio', 'preventivo.pdf', 'Scrive il preventivo');
-        const out = await llm.chat({ agentId: 'giulio', step: 'preventivo', vars: { richiesta, procedura: procedureText(procedure), listino, iva: vat }, json: true });
+        const out = await llm.chat({ agentId: 'giulio', step: 'preventivo', office: id, vars: { richiesta, procedura: procedureText(procedure), listino, iva: vat }, json: true });
         const x = checkQuote(out.data, vat), t = now();
         q.addQuote.run(id, 1, 'draft', JSON.stringify(x.voci), x.net_cents, x.vat_percent, x.vat_cents, x.total_cents, x.deposit_cents, x.tempi, x.note, t + QUOTE_VALID_MS, t, null);
       }
@@ -292,9 +301,11 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
         else {
           advance(id, 'quote_draft');
           finished(id, 'giulio', 'Preventivo pronto: lo controlla l’amministratore');
+          const hours = hoursCheck(procedure, draft);
           await notice(`preventivo da approvare per «${project}»`, [
             `Giulio ha scritto il preventivo per «${project}» (ufficio ${id}).`, '',
             quoteText(draft), '',
+            ...(hours?.differ ? [`Attenzione: la procedura prevede ${hours.procedura} ore, il preventivo ne conta ${hours.preventivo}.`, ''] : []),
             `Controllalo e approvalo dalla pagina di amministrazione: ${adminUrl}`,
           ]);
         }
@@ -330,7 +341,7 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
         owner = members.has(f.responsabile) ? f.responsabile : 'paolo'; phase = f;
         emit(id, { hook_event_name: 'UserPromptSubmit', session_id: owner, prompt: `Fase ${i + 1}: ${f.titolo}`, office_activity: `Lavora alla fase «${clip(f.titolo, 60)}»` });
         working(id, owner, `fase-${i + 1}.md`, `Scrive il documento della fase «${clip(f.titolo, 60)}»`);
-        const out = await llm.chat({ agentId: owner, step: 'lavoro', json: true,
+        const out = await llm.chat({ agentId: owner, step: 'lavoro', office: id, json: true,
           vars: { richiesta, procedura: procedureText(procedure), fase: phaseText(f, i), documenti_precedenti: documentsText(q.documents.all(id)) } });
         const body = long(out.data.testo, 20000);
         if (!body) bad('il documento è vuoto');
@@ -450,7 +461,7 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
       let answer = '', wants = false;
       try {
         const { procedure } = meetingOf(id) || {};
-        const out = await llm.chat({ agentId: 'giulio', step: 'risposta', json: true, vars: { richiesta: requestText(row), procedura: procedure ? procedureText(procedure) : 'non disponibile',
+        const out = await llm.chat({ agentId: 'giulio', step: 'risposta', office: id, json: true, vars: { richiesta: requestText(row), procedura: procedure ? procedureText(procedure) : 'non disponibile',
           preventivo: quoteText(live), domande_precedenti: questionsText(before), domanda: text } });
         answer = long(out.data.risposta, 3000);
         wants = out.data.chiede_modifiche === true || out.data.chiede_modifiche === 'true';
@@ -513,6 +524,8 @@ export function createPipeline({ db, llm, settings, team, tenants, mailer, cfg, 
         contributions: m.contributions.map(contributionOut),
         procedure: m.procedure && { fasi: m.procedure.fasi.map(f => ({ ...f, responsabile: who(f.responsabile) })), tempi: m.procedure.tempi } },
       quotes: quotesOf(id).map(quoteOut),
+      hours: hoursCheck(m?.procedure, quotesOf(id)[0]),
+      cost: usage ? usage.ofOffice(id) : null,
       questions: q.questions.all(id).map(x => ({ id: x.id, quote_version: x.quote_version, question: x.question, answer: x.answer, wants_change: !!x.wants_change, at: x.created_at })),
       payments: q.payments.all(id),
       documents: documentsOut(id),

@@ -128,8 +128,12 @@ Ordine del giorno:
 Interventi dei colleghi finora:
 {{interventi}}
 
+Listino e regole dell'agenzia:
+{{listino}}
+
 Fai il tuo intervento dal punto di vista del tuo ruolo. Non ripetere quello che i colleghi hanno già detto: aggiungi, correggi o completa.
 Elenca le attività che servono per la tua parte, con una stima onesta delle ore, i rischi che vedi e le domande da fare al cliente.
+Se il listino mette un limite alle ore, rispettalo tenendo conto anche delle ore dei colleghi. Non scrivere prezzi: li calcola Giulio.
 
 ${JSON_ONLY}
 {"attivita": [{"titolo": "Attività in poche parole", "ore": 6}], "rischi": ["Un rischio in una frase"], "domande": ["Una domanda per il cliente"]}
@@ -141,9 +145,14 @@ ${JSON_ONLY}
 Interventi della riunione:
 {{interventi}}
 
+Listino e regole dell'agenzia:
+{{listino}}
+
 Scrivi la procedura di lavoro: le fasi in ordine, dall'avvio alla consegna. Usa le attività e le ore proposte dai colleghi,
 unisci i doppioni e togli quello che non serve a questa richiesta. Ogni fase ha un solo responsabile, scelto tra questi id:
 ${TEAM_IDS}.
+La somma delle ore delle fasi deve rispettare i limiti di ore del listino, se ce ne sono: riduci le ore, non togliere quello che il cliente ha chiesto.
+Il cliente leggerà la procedura: non scrivere prezzi.
 
 ${JSON_ONLY}
 {"fasi": [{"titolo": "Analisi e progetto", "responsabile": "paolo", "attivita": "Cosa si fa, in 1-3 frasi", "consegna": "Cosa riceve il cliente alla fine della fase", "ore": 12}], "tempi": "Durata complessiva, per esempio 6 settimane"}
@@ -159,6 +168,7 @@ Listino e regole di prezzo (vincolanti):
 {{listino}}
 
 Scrivi il preventivo. Ogni voce corrisponde a una parte del lavoro della procedura.
+Le ore delle voci, sommate, devono essere uguali alle ore totali della procedura, anche quando il prezzo è a pacchetto.
 Calcola ogni importo solo con il listino e le regole qui sopra: non inventare tariffe e non fare sconti che il listino non prevede.
 Se il listino non copre una voce, usa la tariffa oraria del listino e scrivilo nelle note.
 Gli importi sono senza IVA: l'IVA ({{iva}}%), il totale e l'acconto li calcola il sistema, non scriverli.
@@ -218,8 +228,8 @@ const STEP = {
   saluto: { label: 'Primo messaggio di Nina (testo fisso, senza segnaposto)', placeholders: [], text: GREETING },
   accoglienza: { label: 'Messaggio del cliente nella chat', placeholders: ['messaggio'] },
   convocazione: { label: 'Convocazione della riunione', placeholders: ['richiesta', 'squadra'] },
-  riunione: { label: 'Intervento in riunione', placeholders: ['richiesta', 'ordine_del_giorno', 'interventi'] },
-  procedura: { label: 'Procedura di lavoro', placeholders: ['richiesta', 'interventi'] },
+  riunione: { label: 'Intervento in riunione', placeholders: ['richiesta', 'ordine_del_giorno', 'interventi', 'listino'] },
+  procedura: { label: 'Procedura di lavoro', placeholders: ['richiesta', 'interventi', 'listino'] },
   preventivo: { label: 'Preventivo', placeholders: ['richiesta', 'procedura', 'listino', 'iva'] },
   risposta: { label: 'Risposta alle domande sul preventivo', placeholders: ['richiesta', 'procedura', 'preventivo', 'domande_precedenti', 'domanda'] },
   lavoro: { label: 'Documento di lavoro dopo l’acconto', placeholders: ['richiesta', 'procedura', 'fase', 'documenti_precedenti'] },
