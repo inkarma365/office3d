@@ -292,6 +292,23 @@ test('admin login: wrong password 401, right one gives a strict session cookie, 
   assert.equal((await call('GET', '/api/admin/me', undefined, cookie)).status, 401);
 });
 
+test('the pages take their fonts from us, and may not ask another site for them', async () => {
+  for (const page of ['/', '/admin.html']) {
+    const r = await fetch(base + page), policy = r.headers.get('content-security-policy');
+    assert.match(policy, /style-src 'self' 'unsafe-inline';/); assert.match(policy, /font-src 'self';/);
+    const html = await r.text();
+    assert.match(html, /href="fonts\/fonts\.css"/); assert.doesNotMatch(html, /googleapis|gstatic/);
+  }
+  const css = await (await fetch(base + '/fonts/fonts.css')).text();
+  const files = new Set([...css.matchAll(/url\((.*?)\)/g)].map(m => m[1]));
+  assert.equal(files.size, 10);
+  for (const f of files) {
+    const r = await fetch(`${base}/fonts/${f}`);
+    assert.equal(r.status, 200, f); assert.equal(r.headers.get('content-type'), 'font/woff2');
+    assert.equal(Buffer.from(await r.arrayBuffer()).toString('latin1', 0, 4), 'wOF2', f);
+  }
+});
+
 test('admin login: 5 tries a minute per address', async () => {
   const ip = '203.0.113.77';
   for (let i = 0; i < 5; i++) assert.equal((await login('nope', ip)).status, 401);
