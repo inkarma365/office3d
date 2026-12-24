@@ -75,10 +75,42 @@
 
   <button class="panel-tab glass" id="panel-show" hidden title="Mostra il pannello  ]"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg><span>Squadra</span><span class="count" id="panel-wait" hidden>0</span></button>
 
+  <!-- Nina's speech bubble in the lobby: js/nina.js opens it, places it and folds it; js/office3d.js runs the chat inside. -->
+  <section class="nina lobby-only" id="nina" aria-labelledby="nina-name" hidden>
+    <div class="nina-box o3d-chat-wrap" id="nina-box">
+      <i class="nina-tail" id="nina-tail" aria-hidden="true" hidden></i>
+      <header class="nina-head">
+        <h2 id="nina-name" tabindex="-1">Nina <span>accoglienza</span></h2>
+        <button type="button" class="btn ghost sm" id="nina-log" aria-expanded="false" aria-controls="o3d-chat" hidden>Messaggi di prima</button>
+        <button type="button" class="btn sm" id="nina-fold">Guarda l’ufficio</button>
+      </header>
+      <div class="nina-read" id="nina-read">
+        <ol class="o3d-chat" id="o3d-chat" aria-live="polite" aria-label="Conversazione con Nina"></ol>
+        <p class="o3d-typing" id="o3d-typing" role="status" hidden><span></span><span></span><span></span><b id="nina-mood">Nina ti ascolta</b></p>
+      </div>
+      <div class="o3d-foot">
+        <div class="nina-chips" id="nina-chips" role="group" aria-label="Risposte pronte" hidden></div>
+        <form class="o3d-form" id="o3d-form">
+          <textarea id="o3d-input" rows="1" maxlength="2000" placeholder="Scrivi qui la tua risposta…" aria-label="Messaggio per Nina"></textarea>
+          <button class="btn primary" id="o3d-send" type="submit">Invia</button>
+        </form>
+        <div class="nina-ways">
+          <button type="button" class="btn sm" data-human>Parla con una persona</button>
+          <button type="button" class="btn sm" id="nina-services">Servizi e prezzi</button>
+        </div>
+        <p class="o3d-privacy" id="o3d-ai">Nina è un’assistente AI.<span id="o3d-checks" hidden> Una persona di inKarma controlla ogni preventivo prima dell’invio.</span></p>
+        <details class="nina-privacy"><summary>Cosa succede a quello che scrivi</summary>
+          <p class="o3d-privacy">Quello che scrivi a Nina viene elaborato da un servizio esterno di intelligenza artificiale. Lo usiamo solo per preparare la tua proposta. Nessun dato di pagamento qui.</p></details>
+      </div>
+    </div>
+    <p class="sr-only" id="nina-say" role="status"></p>
+  </section>
+  <button type="button" class="nina-pill" id="nina-pill" hidden><i aria-hidden="true"></i><span id="nina-pill-text">Torna a parlare con Nina</span></button>
+
   <aside class="panel glass" id="panel">
     <div class="panel-top">
     <div class="tabs" role="tablist">
-      <button role="tab" aria-selected="false" data-tab="o3d" class="o3d-only">Nina</button>
+      <button role="tab" aria-selected="false" data-tab="o3d" class="o3d-only">Servizi</button>
       <button role="tab" aria-selected="true" data-tab="agents">Squadra <span class="count" id="wait-count" hidden>0</span></button>
       <button role="tab" aria-selected="false" data-tab="feed">Diario</button>
       <button role="tab" aria-selected="false" data-tab="custom">Personalizza</button>
@@ -87,18 +119,7 @@
     <button class="icon-btn sm" id="panel-hide" aria-label="Nascondi il pannello" title="Nascondi il pannello  ]"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg></button>
     </div>
     <div class="tabpane o3d-pane" id="tab-o3d" hidden>
-      <div class="lobby-only o3d-chat-wrap">
-        <ol class="o3d-chat" id="o3d-chat" aria-live="polite" aria-label="Conversazione con Nina"></ol>
-        <p class="o3d-typing" id="o3d-typing" hidden><span></span><span></span><span></span> Nina sta scrivendo</p>
-        <div class="o3d-foot">
-        <form class="o3d-form" id="o3d-form">
-          <textarea id="o3d-input" rows="1" maxlength="2000" placeholder="Scrivi a Nina…" aria-label="Messaggio per Nina"></textarea>
-          <button class="btn primary" id="o3d-send" type="submit">Invia</button>
-        </form>
-        <p class="o3d-privacy" id="o3d-ai">Nina è un’assistente AI.<span id="o3d-checks" hidden> Una persona di inKarma controlla ogni preventivo prima dell’invio.</span></p>
-        <button type="button" class="btn sm" data-human>Parla con una persona</button>
-        </div>
-        <p class="o3d-privacy">Quello che scrivi a Nina viene elaborato da un servizio esterno di intelligenza artificiale. Lo usiamo solo per preparare la tua proposta. Nessun dato di pagamento qui.</p>
+      <div class="lobby-only o3d-lobby-pane">
         <div id="o3d-services" hidden>
           <h3>Servizi e prezzi</h3>
           <p class="o3d-privacy">Prezzi di partenza, IVA esclusa. Per il tuo progetto la squadra prepara un preventivo.</p>
@@ -287,6 +308,7 @@
 <script defer src="js/recap.js"></script>
 <script defer src="js/tour.js"></script>
 <script defer src="js/office3d.js"></script>
+<script defer src="js/nina.js"></script>
 <script defer src="js/project.js"></script>
 <script defer src="js/lectern.js"></script>
 <script defer src="js/contact.js"></script>

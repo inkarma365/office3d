@@ -16,16 +16,18 @@ const saveUi = () => {
   try { localStorage.setItem('agent-office:ui', JSON.stringify(stored)); uiChanged.clear(); } catch (_) {}
 };
 const panelOpen = () => isMobile() ? !panel.classList.contains('collapsed') : !appEl.classList.contains('panel-off');
-function setPanelOpen(open) {
+function showPanel(open) {
   if (isMobile()) { panel.classList.toggle('collapsed', !open); cardFolded = false; }
   else { appEl.classList.toggle('panel-off', !open); $('#panel-show').hidden = open; panel.inert = !open; }
-  uiPrefs.panel = open; saveUi(); layout();
+  layout();
 }
+function setPanelOpen(open) { uiPrefs.panel = open; saveUi(); showPanel(open); }   // the visitor's own choice, kept for the next time
 function setLiftOpen(open) {
   liftEl.classList.toggle('collapsed', !open);
   const b = $('#lift-toggle'); b.setAttribute('aria-expanded', open); b.setAttribute('aria-label', open ? 'Nascondi i piani' : 'Mostra i piani'); b.title = open ? 'Nascondi i piani  [' : 'Mostra i piani  [';
   uiPrefs.lift = open; saveUi();
   if (open) liftToCurrent();
+  if (typeof ninaPlace === 'function') ninaPlace();     // Nina's bubble stands next to the floors (nina.js loads later)
 }
 $('#lift-toggle').onclick = () => setLiftOpen(liftEl.classList.contains('collapsed'));
 $('#lift-current').onclick = () => setLiftOpen(true);
@@ -60,6 +62,7 @@ function layout() {
   Object.assign(vo, { tx: ox, ty: oy, w, h });
   if (!vo.init || reduced) { vo.x = ox; vo.y = oy; vo.init = true; }
   applyViewOffset();
+  if (typeof ninaPlace === 'function') ninaPlace();
 }
 new ResizeObserver(layout).observe(stage);
 addEventListener('resize', layout);

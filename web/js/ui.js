@@ -41,7 +41,7 @@ function endPtr(e) {
     if (viewMode === 'screen') {                                    // up close: a row opens that agent's changes, anywhere off the screens goes back
       const row = s && s.on === zoom.on && (s.on.rows || []).find(r => s.y >= r.y0 && s.y < r.y1);
       if (!s) unzoom(); else if (s.on !== zoom.on) zoomTo(s.on); else if (row) openReview(row.m);
-    } else if (a) select(a, true); else if (s) zoomTo(s.on);
+    } else if (a) { if (!ninaClicked(a)) select(a, true); } else if (s) zoomTo(s.on);
     else { const f = floorAt(e.clientX, e.clientY); if (f && (f !== curFloor || viewMode === 'building')) flyToFloor(f.i); else { select(null); cityPick(e.clientX, e.clientY); } } }
   ptrs.delete(e.pointerId); if (ptrs.size < 2) pinch = null;
 }
@@ -57,8 +57,8 @@ addEventListener('blur', dropPtrs); document.addEventListener('visibilitychange'
 canvas.addEventListener('contextmenu', e => e.preventDefault());
 canvas.addEventListener('wheel', e => { e.preventDefault(); zoomGoal(goal.radius * (1 + e.deltaY * .0012)); hideHint(); }, { passive:false });
 // The fixed views (Duomo, Via Torino) stand farther than 150: from there the zoom starts where the camera is, not with a
-// jump to the limit, and it never goes farther.
-function zoomGoal(r) { goal.radius = clamp(r, 7, Math.max(150, goal.radius)); }
+// jump to the limit, and it never goes farther. In front of Nina the camera is nearer than 7: there it only goes farther.
+function zoomGoal(r) { goal.radius = clamp(r, Math.min(7, goal.radius), Math.max(150, goal.radius)); }
 const keys = new Set();
 addEventListener('keydown', e => {
   if (e.target.closest('input,textarea,select,dialog')) return;
@@ -283,6 +283,7 @@ function showCard(a) {
   fitCardOnPhone();
 }
 function select(a, focus) {
+  if (a && typeof ninaAside === 'function') ninaAside();                // the visitor looks at someone else: Nina's bubble folds
   seeAgent(a);
   if (!a && flight && flight.then && flight.then.card) flight.then = null;   // closed mid-flight: don't reopen it on landing
   const arrive = () => select(a, true); arrive.card = true;

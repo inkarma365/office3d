@@ -87,7 +87,7 @@ function updateCafe(sdt) {
   const groups = new Map();
   for (const a of agents) {
     if (atCafe(a)) { (groups.get(a.floor) || groups.set(a.floor, []).get(a.floor)).push(a); continue; }
-    a.chat = a.chatYaw = null;
+    if (!a.stay) a.chat = a.chatYaw = null;                       // Nina at the welcome spot talks to the visitor (nina.js)
   }
   for (const fl of floors) if (fl.cafe && !groups.has(fl)) fl.cafe.speaker = null;
   for (const [fl, g] of groups) {
@@ -283,7 +283,7 @@ function updateAgent(a, dt, sdt) {
   if (a.chat && a.chat !== 'talk' && !moving && !reduced && a.nodT != null && a.nodT < 1.2) a.nodT += sdt;
   if (a.state === 'waiting' && a.spot && a.spot.screen && !a.gone && a.floor === curFloor) a.spot.screen.color.set(Math.sin(now / 200) > 0 ? STATUS.waiting.hex : sceneT.screenOff);
   // On the roof, hide tags of people working below the deck. In VR the tags are the only way to read status, so show them.
-  a.label.visible = (showLabels || renderer.xr.isPresenting) && (a.onRoof || viewMode !== 'roof');
+  a.label.visible = (showLabels || renderer.xr.isPresenting) && !hideTags && (a.onRoof || viewMode !== 'roof');
   if (a.approval && simTime > a.approval.deadline) a.approval.resolve('auto');
   // The look (pose, limbs, face, lights) is only worth its work while the robot is drawn. It restarts from where the pose should be, not from an old one.
   if (!g.visible) { a.lookStale = true; return; }
@@ -440,6 +440,9 @@ function animateLook(a, dt, sdt, swivel, moving, snap) {
 }
 
 /* ---------- camera ---------- */
+// Tags off while the camera stands close to Nina: at that distance they would cover her and the view (nina.js).
+let hideTags = false;
+let aimY = 0;                                    // height the camera looks at on a floor: 0, or Nina's height
 const cam = { theta:.36, phi:.9, radius:28, target:new THREE.Vector3(0, 0, -.3) };
 const goal = { theta:.36, phi:.9, radius:28, target:new THREE.Vector3(0, 0, -.3) };
 let view = '3d';
@@ -449,7 +452,7 @@ const defaultRadius = () => { const a = viewAspect(); return a < .8 ? 44 : a < 1
 const planRadius = () => { const a = viewAspect(); return a < .8 ? 52 : a < 1.3 ? 40 : 32; };
 function setView(v) {
   camera.fov = 40; camera.updateProjectionMatrix();
-  viewMode = 'floor'; renderLift();
+  viewMode = 'floor'; aimY = 0; renderLift();
   view = v; $('#view-3d').setAttribute('aria-pressed', v === '3d'); $('#view-plan').setAttribute('aria-pressed', v === 'plan');
   if (v === 'plan') { goal.phi = .02; goal.theta = 0; goal.radius = planRadius(); goal.target.set(0, 0, 0); }
   else { goal.phi = .9; goal.theta = .36; goal.radius = defaultRadius(); goal.target.set(0, 0, -.3); }
@@ -489,7 +492,7 @@ function updateCam(dt) {
   if (flight && !flight.landing) { applyCam(); return; }            // the flight drives the camera itself
   if (viewMode === 'building') goal.target.y = yOff + (floors.length - 1) * FLOOR_H / 2 + 1.7;
   else if (viewMode === 'roof') goal.target.y = yOff + (floors.length - 1) * FLOOR_H + ROOF_Y;
-  else if (viewMode !== 'screen') goal.target.y = 0;
+  else if (viewMode !== 'screen') goal.target.y = aimY;
   if (viewMode !== 'screen') followToNewPlace();
   if (follow && selected && !flight && viewMode !== 'screen') { const p = worldPos(selected); goal.target.x += (p.x - goal.target.x) * (1 - Math.exp(-dt * 4)); goal.target.z += (p.z - goal.target.z) * (1 - Math.exp(-dt * 4)); }
   const k = reduced ? 1 : 1 - Math.exp(-dt * 8);

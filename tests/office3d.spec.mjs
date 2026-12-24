@@ -29,7 +29,7 @@ test('the lobby shows only what a visitor needs, and says that the work is an ex
   test.setTimeout(180_000);   // three loads of the building in software WebGL
   await page.goto(office.url + '/');
   await expect.poll(() => robotNames(page), { timeout: 30_000 }).toHaveLength(10);
-  await expect(page.locator('#panel .tabs [role=tab]:visible')).toHaveText(['Nina', /Squadra/, 'Vista', 'Spazi']);
+  await expect(page.locator('#panel .tabs [role=tab]:visible')).toHaveText(['Servizi', /Squadra/, 'Vista', 'Spazi']);   // Nina's chat is in her own bubble (nina.spec.mjs)
   for (const hidden of ['#stats', '#view-plan', '#wall-btn', '#hint kbd']) await expect(page.locator(hidden).first()).toBeHidden();
   await expect(page.locator('.o3d-example')).toBeVisible();
   await expect(page.locator('.o3d-example')).toHaveText('Attività d’esempio');
@@ -52,7 +52,7 @@ test('the lobby shows only what a visitor needs, and says that the work is an ex
   })).toEqual({ lines: true, bell: false });
   // A client's office and the demo keep every tool.
   await page.goto((await office.newOffice()).url);
-  await expect.poll(() => robotNames(page), { timeout: 30_000 }).toHaveLength(8);
+  await expect.poll(() => robotNames(page), { timeout: 30_000 }).toHaveLength(9);
   await expect(page.locator('#panel .tabs [role=tab]:visible')).toHaveText(['Progetto', /Squadra/, 'Diario', 'Personalizza', 'Spazi']);
   for (const kept of ['#stats', '#view-plan', '#wall-btn']) await expect(page.locator(kept)).toBeVisible();
   await expect(page.locator('.o3d-example')).toBeHidden();

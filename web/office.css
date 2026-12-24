@@ -2,6 +2,7 @@
   --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:24px; --sp-6:32px;
   --r-sm:6px;   /* inside a control: segments, chips, badges, swatches, kbd, code */
   --r-md:10px;  /* inside a surface: rows, buttons, inputs, cards, avatars */
+  --r-xl:22px;  /* Nina's speech bubble, the one large and friendly surface of the lobby */
   --r-lg:14px;  /* floating on the 3D scene: panel, rail, brand, top-bar controls, detail, toasts, dialog, hint */
   --top:64px;   /* 12 top gap + 40 bar + 12 gap: every floating column starts here */
   --ground:#E6ECEE; --panel:#FFFFFF; --panel-2:#F3F6F7; --panel-3:#E6ECEF;
@@ -21,6 +22,7 @@
   --fs-body:12px;     /* most panel text */
   --fs-body-lg:13px;  /* inputs, toasts, longer reading */
   --fs-title:16px;    /* card and dialog titles */
+  --fs-talk:17px;     /* Nina's words in her bubble: read from a distance */
   --fs-display:20px;  /* the biggest headings and numbers */
   --panel-w:344px;
 }
@@ -491,19 +493,6 @@ body.o3d-lobby .lobby-hide,body.o3d-lobby .stats,body.o3d-lobby .tops{display:no
 body.o3d .cust .city-views:has(#milan-duomo:not([hidden])){display:flex!important}
 .o3d-pane{display:flex;flex-direction:column;background:var(--panel)}
 .o3d-pane[hidden]{display:none}
-.o3d-chat-wrap{display:flex;flex-direction:column;gap:var(--sp-2);min-height:100%}
-.o3d-chat{list-style:none;margin:0;padding:var(--sp-1);display:flex;flex-direction:column;gap:var(--sp-2);flex:1}
-.o3d-msg p{margin:0}
-.o3d-msg{max-width:90%;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-md);font:400 var(--fs-body-lg)/18px var(--font-b);color:var(--ink);overflow-wrap:anywhere}
-.o3d-msg.from-nina{align-self:flex-start;background:var(--panel-2);border:1px solid var(--line)}
-.o3d-msg.from-me{align-self:flex-end;background:color-mix(in srgb,var(--accent) 16%,transparent)}
-.o3d-msg.from-error{align-self:stretch;max-width:none;background:color-mix(in srgb,var(--s-err) 12%,transparent);color:var(--ink-2)}
-.o3d-open{margin-top:var(--sp-2)}
-.o3d-typing{margin:0 var(--sp-2);font:400 var(--fs-body)/16px var(--font-b);color:var(--muted);display:flex;align-items:center;gap:var(--sp-1)}
-.o3d-typing[hidden]{display:none}
-.o3d-typing span{width:5px;height:5px;border-radius:50%;background:var(--muted);animation:o3d-dot 1s infinite ease-in-out}
-.o3d-typing span:nth-child(2){animation-delay:.15s}.o3d-typing span:nth-child(3){animation-delay:.3s;margin-right:var(--sp-1)}
-@keyframes o3d-dot{0%,80%,100%{opacity:.25;transform:translateY(0)}40%{opacity:1;transform:translateY(-2px)}}
 .o3d-form{display:flex;gap:var(--sp-2);align-items:flex-end}
 /* Always in view under the chat (or the project): where to write, who Nina is, and the way to a person.
    `bottom` takes back the padding of .tabpane, or the chat would show below it. */
@@ -512,13 +501,12 @@ body.o3d .cust .city-views:has(#milan-duomo:not([hidden])){display:flex!importan
 body:not(.o3d-lobby) .o3d-pane{scroll-padding-bottom:calc(var(--sp-5) + var(--sp-6))}
 .o3d-foot .o3d-privacy{margin-block:var(--sp-2)}
 .o3d-privacy + .o3d-team{margin-top:var(--sp-1)}
-.o3d-msg .btn{margin-top:var(--sp-2)}
 body.o3d-lobby .o3d-example{display:flex;align-items:center;margin:0;padding:0 var(--sp-3);border-radius:var(--r-lg);font:500 var(--fs-body)/16px var(--font-b);color:var(--ink-2)}
 .o3d-form textarea{flex:1;min-width:0;resize:none;min-height:36px;max-height:140px;padding:var(--sp-2) var(--sp-3);border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel);color:var(--ink);font:400 var(--fs-body-lg)/18px var(--font-b)}
 .o3d-form textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 25%,transparent);outline:none}
 .o3d-form .btn{height:36px}
 .o3d-privacy{margin:0 var(--sp-1);font:400 var(--fs-caption)/16px var(--font-b);color:var(--muted)}
-.o3d-chat-wrap h3,.o3d-pane h3:not(.o3d-title){font:600 var(--fs-caption)/16px var(--font-b);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:var(--sp-4) var(--sp-2) 0}
+.o3d-pane h3:not(.o3d-title){font:600 var(--fs-caption)/16px var(--font-b);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:var(--sp-4) var(--sp-2) 0}
 .o3d-service{margin:var(--sp-2) var(--sp-1) 0;border:1px solid var(--line);border-radius:var(--r-md);background:var(--panel-2);font:400 var(--fs-body)/16px var(--font-b);color:var(--muted)}
 .o3d-service summary{padding:var(--sp-2) var(--sp-3);cursor:pointer}
 .o3d-service summary b{margin-right:var(--sp-2);font-size:var(--fs-body-lg);color:var(--ink)}
@@ -544,12 +532,89 @@ body.o3d-lobby .o3d-example{display:flex;align-items:center;margin:0;padding:0 v
 .o3d-brief dt{font:600 var(--fs-caption)/16px var(--font-b);letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-top:var(--sp-2)}
 .o3d-brief dd{margin:0;font:400 var(--fs-body-lg)/19px var(--font-b);color:var(--ink)}
 #o3d-project .note{margin:var(--sp-4) 0 0}
+
+/* ---------- Nina's speech bubble (lobby) ---------- */
+/* js/nina.js sets --nina-x and --nina-w from the free space between the floors and the side panel. The bubble grows
+   upwards, so the field to write in never moves under the visitor's hand. */
+.nina{position:absolute;left:var(--nina-x,252px);width:var(--nina-w,440px);top:var(--top);bottom:clamp(var(--sp-4),11vh,120px);flex-direction:column;justify-content:flex-end;z-index:5;pointer-events:none}
+body.o3d-lobby .nina{display:flex}
+.nina-box{position:relative;display:flex;flex-direction:column;min-height:0;max-height:100%;pointer-events:auto;border-radius:var(--r-xl);background:var(--panel);box-shadow:var(--e-2);transform-origin:0 60%;animation:nina-in .32s cubic-bezier(.2,.9,.3,1.15)}
+@keyframes nina-in{from{opacity:0;transform:translateX(-14px) scale(.95)}}
+.nina-tail{position:absolute;width:24px;height:28px;background:var(--panel)}
+.nina-tail[data-side="left"]{left:-22px;top:-14px;clip-path:polygon(100% 0,0 62%,100% 100%)}
+.nina-tail[data-side="right"]{right:-22px;top:-14px;clip-path:polygon(0 0,100% 62%,0 100%)}
+.nina-tail[data-side="top"]{top:-20px;left:-14px;width:28px;height:22px;clip-path:polygon(0 100%,50% 0,100% 100%)}
+.nina-tail[data-side="bottom"]{bottom:-20px;left:-14px;width:28px;height:22px;clip-path:polygon(0 0,50% 100%,100% 0)}
+.nina-head{display:flex;align-items:center;gap:var(--sp-2);padding:var(--sp-4) var(--sp-4) 0 var(--sp-5)}
+.nina-head h2{flex:1;margin:0;font:700 var(--fs-title)/24px var(--font-d);color:var(--ink);outline:none}
+.nina-head h2 span{margin-left:var(--sp-1);font:400 var(--fs-body-lg)/24px var(--font-b);color:var(--muted)}
+.nina-read{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding:var(--sp-3) var(--sp-5)}
+.o3d-chat{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:var(--sp-3)}
+.o3d-chat:not(.all) .old{display:none}
+.o3d-msg{font:400 var(--fs-talk)/26px var(--font-b);color:var(--ink-2);overflow-wrap:anywhere;animation:nina-say .2s ease-out}
+@keyframes nina-say{from{opacity:0;transform:translateY(4px)}}
+.o3d-msg p{margin:0}
 .o3d-msg p+p,.o3d-msg ul+p,.o3d-msg p+ul{margin-top:var(--sp-2)}
-.o3d-msg ul{margin:0;padding-left:var(--sp-4)}
-.o3d-msg b{font-weight:600}
-.o3d-msg p+p,.o3d-msg ul+p,.o3d-msg p+ul{margin-top:var(--sp-2)}
-.o3d-msg ul{margin:0;padding-left:var(--sp-4)}
-.o3d-msg b{font-weight:600}
+.o3d-msg ul{margin:0;padding-left:var(--sp-5)}
+.o3d-msg b{font-weight:600;color:var(--ink)}
+.o3d-msg .btn{margin-top:var(--sp-3)}
+.nina-ask{display:block;margin-block:var(--sp-2);font:600 var(--fs-display)/28px var(--font-d);color:var(--ink)}
+.nina-ask::first-letter{text-transform:uppercase}
+.o3d-msg.short:not(.old){font:500 var(--fs-display)/28px var(--font-d);color:var(--ink)}
+.o3d-msg.from-me{align-self:flex-end;max-width:85%;padding:var(--sp-2) var(--sp-3);border-radius:var(--r-lg);background:color-mix(in srgb,var(--accent) 12%,var(--panel));font-size:var(--fs-body-lg);line-height:20px;color:var(--ink)}
+.o3d-chat:not(.all) .from-me p{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}   /* the visitor knows what they wrote: the answer matters more */
+.o3d-chat .old{font-size:var(--fs-body-lg);line-height:20px}
+.o3d-chat .old .nina-ask{display:inline;font:inherit;color:inherit}
+.o3d-msg.from-error{padding:var(--sp-3) var(--sp-4);border-radius:var(--r-lg);background:color-mix(in srgb,var(--s-err) 10%,var(--panel));font-size:var(--fs-title);line-height:24px;color:var(--ink)}
+.o3d-open{height:44px;padding:0 var(--sp-5);font-size:var(--fs-title)}
+/* She thinks: three drops of colour breathe in turn, like someone about to speak. */
+.o3d-typing{margin:var(--sp-3) 0 var(--sp-1);display:flex;align-items:center;gap:6px;height:28px}
+.o3d-typing b{margin-left:var(--sp-2);font:500 var(--fs-title)/24px var(--font-d);color:var(--ink-2)}
+.o3d-typing span{width:12px;height:12px;border-radius:50%;background:var(--accent);animation:nina-breathe 1.5s infinite ease-in-out}
+.o3d-typing span:nth-child(2){background:var(--s-work);animation-delay:.18s}.o3d-typing span:nth-child(3){background:var(--s-done);animation-delay:.36s}
+@keyframes nina-breathe{0%,70%,100%{transform:scale(.55);opacity:.45}35%{transform:scale(1.15);opacity:1}}
+.nina .o3d-foot{position:static;margin:0;padding:var(--sp-1) var(--sp-5) var(--sp-4);background:none}
+.nina-chips{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-bottom:var(--sp-3)}
+.nina-chip{min-height:36px;padding:6px var(--sp-3);border:1px solid color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:var(--r-xl);background:var(--panel);color:var(--accent);font:500 var(--fs-body-lg)/20px var(--font-b);text-align:left;cursor:pointer}
+.nina-chip:hover{background:color-mix(in srgb,var(--accent) 10%,var(--panel));border-color:var(--accent)}
+.nina .o3d-form textarea{min-height:48px;padding:var(--sp-3) var(--sp-4);border-color:color-mix(in srgb,var(--ink) 30%,var(--line));border-radius:var(--r-lg);font-size:var(--fs-title);line-height:22px}
+.nina .o3d-form textarea:focus{border-color:var(--accent)}
+.nina .o3d-form .btn{height:48px;padding:0 var(--sp-5);border-radius:var(--r-lg);font-size:var(--fs-title)}
+.nina-ways{display:flex;flex-wrap:wrap;gap:var(--sp-2);margin-top:var(--sp-3)}
+.nina .o3d-privacy{margin:var(--sp-2) 0 0;font-size:var(--fs-body)}
+.nina-privacy{font:400 var(--fs-body)/16px var(--font-b);color:var(--muted)}
+.nina-privacy summary{width:max-content;margin-top:var(--sp-1);cursor:pointer;text-decoration:underline;text-underline-offset:2px}
+.nina-pill{position:absolute;left:calc(var(--nina-x,252px) + var(--nina-w,440px)/2);bottom:var(--sp-5);transform:translateX(-50%);z-index:5;display:inline-flex;align-items:center;gap:var(--sp-2);height:44px;padding:0 var(--sp-4);border:0;border-radius:var(--r-xl);background:var(--panel);color:var(--ink);box-shadow:var(--e-2);font:600 var(--fs-body-lg)/1 var(--font-b);white-space:nowrap;cursor:pointer;animation:tin .25s ease-out}
+.nina-pill:hover{background:var(--panel-2)}
+.nina-pill i{width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.nina-pill.news i{background:var(--s-done);box-shadow:0 0 0 4px color-mix(in srgb,var(--s-done) 25%,transparent)}
+/* The services are in the side panel: the button is only for when the panel is not on screen. */
+@media (min-width:761px){#app:not(.panel-off) #nina-services{display:none}}
+.no-3d{position:absolute;inset:0 0 auto;margin:0}
+.flat :is(.hint,.city-credit){display:none}   /* no picture: nothing to turn, no map to credit */
+/* On a phone, and without 3D: a sheet on the bottom edge, above the tabs and above the keyboard. */
+.nina.sheet{bottom:max(var(--nina-bar,0px),var(--nina-kb,0px))}
+.nina.sheet .nina-box{max-height:min(100%,62vh);border-radius:var(--r-xl) var(--r-xl) 0 0;transform-origin:50% 100%;animation-name:nina-up}
+@keyframes nina-up{from{opacity:0;transform:translateY(24px)}}
+@media (max-width:760px){
+  .nina.sheet{left:0;right:0;width:auto}
+  .nina-head{padding:var(--sp-3) var(--sp-3) 0 var(--sp-4)}
+  .nina-read{padding:var(--sp-2) var(--sp-4)}
+  .nina .o3d-foot{padding:var(--sp-1) var(--sp-4) var(--sp-3)}
+  .nina-chips{flex-wrap:nowrap;margin-inline:calc(-1*var(--sp-4));padding-inline:var(--sp-4);overflow-x:auto;scrollbar-width:none}
+  .nina-chip{flex:none;min-height:44px}
+  .o3d-msg{font-size:var(--fs-title);line-height:24px}
+  .nina.typing{top:auto;height:calc(var(--nina-vh) - var(--sp-4))}
+  .nina.typing .nina-box{max-height:100%}
+  .nina.typing :is(.nina-ways,.nina-chips,.nina-privacy,#o3d-ai){display:none}
+  .nina-pill{left:50%;bottom:calc(var(--nina-bar,48px) + var(--sp-3))}
+  .panel:not(.collapsed) ~ .nina-pill,#app:has(.panel:not(.collapsed)) .nina-pill{bottom:calc(var(--sheet) + var(--sp-3))}
+  /* Next to Nina the phone shows her, not the floors: they come back with "Guarda l'ufficio". */
+  .nina-on .lift{display:none}
+  .nina-on .city-credit{bottom:auto!important;top:var(--top)}
+  .nina-on .toasts{bottom:auto!important;top:var(--top)}
+}
+@media (prefers-reduced-motion:reduce){.nina-box,.nina-pill,.o3d-msg,.o3d-typing span{animation:none}}
 
 /* ---------- Spazi in affitto (lobby) ---------- */
 .tabs button[hidden]{display:none}

@@ -86,7 +86,7 @@ function poseFor(a) {
   if (a.state === 'waiting') return 'raise';
   if (a.stuck && a.busy) return panicOf(a) > 1 && !reduced ? 'pace' : 'frazzled';   // going in circles: the red beacon says look; the body says why
   if (a.state === 'thinking') return 'think';
-  if (a.state === 'working') return a.spot && a.spot.type === 'library' ? 'read' : 'type';
+  if (a.state === 'working') return a.stay ? 'think' : a.spot && a.spot.type === 'library' ? 'read' : 'type';   // no desk at the welcome spot
   if (a.spot && a.spot.type === 'hoops') return 'shoot';
   if (a.spot && a.spot.type === 'arcade') return 'arcade';
   if (canDance(a)) return 'dance';
@@ -111,7 +111,7 @@ function onBreak(a) {
 }
 function place(a, spot, force) {
   if (a.spot && a.spot === a.wanderSpot) { force = true; a.wanderSpot = null; }
-  if (!spot || a.leaving) return;
+  if (!spot || a.leaving || a.stay) return;                          // a.stay: Nina does not leave the visitor (nina.js)
   if (a.review) { a.afterReview = spot; a.nextSpot = null; return; }   // busy reviewing a subagent: go there afterwards
   if (a.onRoof) { a.nextSpot = spot; if (!a.comingDown) { a.comingDown = true; leaveRoof(a).then(() => { a.comingDown = false; const n = a.nextSpot; a.nextSpot = null; if (n) place(a, n, true); }); } return; }
   if (a.spot === spot || a.dest === spot) { a.nextSpot = null; return; }

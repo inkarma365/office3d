@@ -335,10 +335,7 @@ function catAsk(buildingId, unitId) {
   const sentence = `Vorrei informazioni sull’unità ${u.label} (${(catKind[u.kind] || u.kind).toLowerCase()} di ${u.areaM2} m², ${where}) in ${b.name}, a ${catPrice(u)}.`;
   const input = $('#o3d-input');
   if (input.disabled) { $('#cat-status').hidden = false; $('#cat-status').textContent = 'La chat con Nina è chiusa: ti scriviamo via email.'; return; }
-  $('#panel .tabs [data-tab="o3d"]').click();
-  input.value = input.value.trim() ? input.value.trim() + '\n' + sentence : sentence;
-  input.dispatchEvent(new Event('input'));            // grows the box to fit
-  input.focus();
+  ninaTalk(input.value.trim() ? input.value.trim() + '\n' + sentence : sentence);
 }
 $('#cat-list').addEventListener('click', e => {
   const ask = e.target.closest('.cat-ask'); if (ask) { catAsk(ask.dataset.building, +ask.dataset.unit); return; }

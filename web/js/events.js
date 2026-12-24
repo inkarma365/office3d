@@ -226,7 +226,7 @@ function liveTick(dt) {
   const now = performance.now();
   for (const a of agents.slice()) if (a.awaitingReview && now - a.reviewSince > REVIEW_GIVEUP_MS) { a.awaitingReview = false; leaveOffice(a, `Ha riferito a ${a.parent.name}`); }
   for (const a of agents) {
-    if (!a.live || a.kind !== 'main' || a.exiting || a.comingDown || a.path.length || a.review) continue;
+    if (!a.live || a.kind !== 'main' || a.exiting || a.comingDown || a.path.length || a.review || a.stay) continue;
     // finished: take a break, then drift between break spots (lounge, coffee, ping-pong, rooftop)
     if (a.onRoof && a.spot && a.spot.night && !isParty()) { roam(a); continue; }
     if (a.idleSince) {

@@ -186,7 +186,7 @@ function drawBubble(a, kind, tag, text, drop = -1) {
   a.B.t.needsUpdate = true;
 }
 // Bubbles ride in the agent's group, so unlike bursts they can show on the terrace too, whenever the roof is shown.
-const bubView = a => a.onRoof ? roofGroup.visible && a.g.visible && !document.hidden : inView(a);
+const bubView = a => a.onRoof ? roofGroup.visible && a.g.visible && !document.hidden : !hideTags && inView(a);
 function say(a, kind, tag, text, drop) {
   if (!bubView(a)) return;
   if (!a.bub || a.bub.parent !== a.g) {
