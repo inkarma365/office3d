@@ -5,7 +5,7 @@ const TEAM = ['Alessi', 'Davide', 'Elena', 'Giulio', 'Livia', 'Luca', 'Marta', '
 test('the lobby: the whole team plus Nina, in Milan, and Nina greets you', async ({ page, office }) => {
   await page.goto(office.url + '/');
   // Milan takes a few seconds to build in software WebGL, like the other office loads below.
-  await expect.poll(() => robotNames(page), { timeout: 15_000 }).toEqual([...TEAM, 'Nina'].sort());
+  await expect.poll(() => robotNames(page), { timeout: 60_000 }).toEqual([...TEAM, 'Nina'].sort());
   await expect(page.locator('#o3d-chat .from-nina').first()).toContainText('Nina');
   await expect(page.locator('#panel .tabs [data-tab="o3d"]')).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#o3d-team li')).toHaveCount(9);
@@ -69,7 +69,7 @@ test('new robot models can be selected in a client office and the choice survive
   const openModels = async () => {
     // Keep the 3D scene still while testing the controls and inspecting the live rig.
     await page.evaluate(() => renderer.setAnimationLoop(null));
-    await expect(page.locator('#cust-agents details')).toHaveCount(8, { timeout: 30_000 });
+    await expect(page.locator('#cust-agents details')).toHaveCount(9, { timeout: 30_000 });
     await page.getByRole('tab', { name: 'Personalizza' }).click();
     await robot.locator('summary').click();
   };
@@ -142,7 +142,7 @@ test('talking to Nina ends with a link to your own office, which shows your proj
 
   await open.evaluate(a => a.click());                               // same reason as Enter above
   await expect(page).toHaveURL(/\/s\/[A-Za-z0-9_-]{22}$/);          // the key left the address bar
-  await expect.poll(() => robotNames(page), { timeout: 15_000 }).toEqual(TEAM);
+  await expect.poll(() => robotNames(page), { timeout: 60_000 }).toEqual(TEAM);
   await expect(page.locator('#o3d-project .o3d-title')).toHaveText('E-commerce Bianchi');
   await expect(page.locator('#o3d-project')).not.toContainText('marco@example.com');
   await expect(page).toHaveTitle(/E-commerce Bianchi/);
@@ -151,7 +151,7 @@ test('talking to Nina ends with a link to your own office, which shows your proj
 test('the orchestrator moves the team: a prompt, a tool, a helper, a finished job', async ({ page, office }) => {
   const o = await office.newOffice('Gestionale Rossi');
   await page.goto(o.url);
-  await expect.poll(() => robotNames(page), { timeout: 15_000 }).toEqual(TEAM);
+  await expect.poll(() => robotNames(page), { timeout: 60_000 }).toEqual(TEAM);
   const state = name => page.evaluate(n => { const a = window.agentOffice.agents.find(x => x.name === n && x.kind === 'main'); return a && [a.state, a.activity]; }, name);
   expect((await state('Giulio'))[0]).toBe('working');               // Giulio starts on the quote
   await office.hook(o, { hook_event_name: 'UserPromptSubmit', session_id: 'sara', prompt: 'Analisi dei concorrenti' });
@@ -170,7 +170,7 @@ test('the orchestrator moves the team: a prompt, a tool, a helper, a finished jo
 test('agents write to each other and wait for a file without asking the client for anything', async ({ page, office }) => {
   const o = await office.newOffice('Gestionale Verdi');
   await page.goto(o.url);
-  await expect.poll(() => robotNames(page), { timeout: 15_000 }).toEqual(TEAM);
+  await expect.poll(() => robotNames(page), { timeout: 60_000 }).toEqual(TEAM);
   const state = name => page.evaluate(n => { const a = window.agentOffice.agents.find(x => x.name === n && x.kind === 'main'); return a && [a.state, a.activity]; }, name);
   await office.hook(o, { hook_event_name: 'UserPromptSubmit', session_id: 'sara', prompt: 'Analisi dei concorrenti' });
   await office.hook(o, { hook_event_name: 'UserPromptSubmit', session_id: 'luca', prompt: 'Pagina dei prezzi' });
@@ -207,7 +207,7 @@ test('a client sees only their own office', async ({ page, office }) => {
   await expect(page.locator('#o3d-project .o3d-title')).toHaveText('Progetto A', { timeout: 60_000 });
   await office.hook(b, { hook_event_name: 'SessionStart', session_id: 'thread:extra', office_name: 'Esterno B' });
   await office.hook(a, { hook_event_name: 'SessionStart', session_id: 'thread:extra', office_name: 'Esterno A' });
-  await expect.poll(() => robotNames(page), { timeout: 15_000 }).toContain('Esterno A');
+  await expect.poll(() => robotNames(page), { timeout: 60_000 }).toContain('Esterno A');
   expect(await robotNames(page)).not.toContain('Esterno B');
 });
 
